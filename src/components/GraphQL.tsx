@@ -2,7 +2,7 @@
 // run it on the active connection with `sf api request graphql`. Results show
 // as a table of records or as the JSON response.
 
-import { Copy, Download, Waypoints } from 'lucide-react';
+import { Copy, Download } from 'lucide-react';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { graphqlErrors, graphqlProblem, graphqlTables, jsonName, STARTER_GRAPHQL } from '../lib/graphql';
 import { csvName, toCsv } from '../lib/soql';
@@ -11,6 +11,7 @@ import { isSfError } from '../lib/types';
 import { useStore } from '../state/store';
 import { useUi } from '../theme/theme';
 import { CodeEditor } from './CodeEditor';
+import { GraphqlIcon } from './icons';
 import { DataTable, ErrorAlert, NoConnection, PageShell, Placeholder, RunButton, RunError, ShowSaved, ToolButton, Working, rowsText, seconds, useCopy, useRemembered } from './Page';
 import { Spinner } from './ui';
 
@@ -59,7 +60,7 @@ export function GraphqlView({ visible }: { visible: boolean }) {
   if (!active) {
     return (
       <PageShell visible={visible} title="GraphQL" org={null}>
-        <NoConnection Icon={Waypoints} what="run GraphQL queries" />
+        <NoConnection Icon={GraphqlIcon} what="run GraphQL queries" />
       </PageShell>
     );
   }

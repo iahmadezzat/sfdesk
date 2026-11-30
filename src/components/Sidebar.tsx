@@ -1,5 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react';
-import { ChevronsUpDown, Cloud, Download, Menu, PanelLeftClose, PanelLeftOpen, Settings as Gear, SquareCode, SquareTerminal, Table2, Waypoints } from 'lucide-react';
+import { ChevronsUpDown, Cloud, Download, Menu, PanelLeftClose, PanelLeftOpen, Settings as Gear, SquareCode, SquareTerminal, Table2 } from 'lucide-react';
+import { GraphqlIcon } from './icons';
 import { useStore, type View } from '../state/store';
 import { useUi } from '../theme/theme';
 import { AppIcon, KindAvatar, StatusDot } from './ui';
@@ -7,7 +8,7 @@ import { AppIcon, KindAvatar, StatusDot } from './ui';
 /** The pages after Connections, in sidebar order. */
 const PAGES: { view: View; label: string; Icon: typeof Table2 }[] = [
   { view: 'query', label: 'Query', Icon: Table2 },
-  { view: 'graphql', label: 'GraphQL', Icon: Waypoints },
+  { view: 'graphql', label: 'GraphQL', Icon: GraphqlIcon },
   { view: 'apex', label: 'Anonymous Apex', Icon: SquareCode },
 ];
 
