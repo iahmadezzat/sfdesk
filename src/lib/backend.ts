@@ -4,6 +4,7 @@
 // screenshots) the same calls go to an in-memory mock.
 
 import type { AppUpdate, CliInfo, Ran, Settings } from './types';
+import type { Cell } from './soql';
 
 export type SaveKind = 'csv' | 'json' | 'log';
 
@@ -43,6 +44,8 @@ export interface Backend {
   apexCancel(): Promise<void>;
   /** Saves a CSV, JSON or log file in the Downloads folder and returns its file name. */
   saveFile(name: string, ext: SaveKind, content: string): Promise<string>;
+  /** Saves a table as an Excel workbook (.xlsx) in the Downloads folder and returns its file name. */
+  saveXlsx(name: string, sheet: string, columns: string[], rows: Cell[][]): Promise<string>;
   /** Shows the last saved file in Finder or File Explorer. */
   revealSaved(): Promise<void>;
 
@@ -121,6 +124,7 @@ async function tauriBackend(): Promise<Backend> {
     apexRun: (target, code) => invoke('apex_run', { target, code }),
     apexCancel: () => invoke('apex_cancel'),
     saveFile: (name, ext, content) => invoke('save_file', { name, ext, content }),
+    saveXlsx: (name, sheet, columns, rows) => invoke('save_xlsx', { name, sheet, columns, rows }),
     revealSaved: () => invoke('reveal_saved'),
 
     settingsGet: () => invoke('settings_get'),

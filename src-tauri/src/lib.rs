@@ -3,6 +3,7 @@ mod icon;
 mod install;
 mod settings;
 mod sf;
+mod xlsx;
 
 use commands::AppState;
 use settings::Settings;
@@ -59,6 +60,7 @@ pub fn run() {
             commands::apex_run,
             commands::apex_cancel,
             commands::save_file,
+            commands::save_xlsx,
             commands::reveal_saved,
             commands::settings_get,
             commands::settings_set,

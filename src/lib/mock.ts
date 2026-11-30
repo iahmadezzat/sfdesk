@@ -349,6 +349,8 @@ export function mockBackend(): Backend {
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       return file;
     },
+    // The preview can't write workbooks; the app does that in its Rust core.
+    saveXlsx: async (name) => `${name.replace(/[^A-Za-z0-9 ._-]/g, '-').slice(0, 80) || 'sfdesk'}.xlsx`,
     revealSaved: async () => {},
 
     settingsGet: async () => settings,

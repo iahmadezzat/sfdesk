@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addRecent, csvName, flattenRecords, oneLine, parseSelect, selectedFields, soqlProblem, sortFields, sortRows, splitTopLevel, starterFields, toCsv, toggleField, withFields, type RecentQuery } from './soql';
+import { addRecent, resultName, flattenRecords, oneLine, parseSelect, selectedFields, soqlProblem, sortFields, sortRows, splitTopLevel, starterFields, toCsv, toTsv, toggleField, withFields, type RecentQuery } from './soql';
 
 describe('soql', () => {
   it('puts a query on one line like the Rust core', () => {
@@ -73,6 +73,12 @@ describe('soql', () => {
     );
   });
 
+  it('copies tab-separated text that pastes into Excel cells', () => {
+    expect(toTsv(['Id', 'Note', 'Amount'], [['1', 'has, comma', 3.5], ['2', 'tab\there', null], ['3', 'say "hi"\nok', true]])).toBe(
+      'Id\tNote\tAmount\r\n1\thas, comma\t3.5\r\n2\t"tab\there"\t\r\n3\t"say ""hi""\nok"\ttrue\r\n',
+    );
+  });
+
   it('keeps 20 recent queries without duplicates', () => {
     let list: RecentQuery[] = Array.from({ length: 20 }, (_, i) => ({ query: `SELECT Id FROM A${i}`, tooling: false, allRows: false, at: i, rows: 1 }));
     list = addRecent(list, { query: 'SELECT  Id\nFROM A5', tooling: false, allRows: false, at: 99, rows: 3 });
@@ -85,7 +91,7 @@ describe('soql', () => {
   });
 
   it('names saved files by object and time', () => {
-    expect(csvName('Account', new Date(2026, 10, 30, 14, 5))).toBe('Account 2026-11-30 14.05');
-    expect(csvName(null, new Date(2026, 0, 2, 3, 4))).toBe('query 2026-01-02 03.04');
+    expect(resultName('Account', new Date(2026, 10, 30, 14, 5))).toBe('Account 2026-11-30 14.05');
+    expect(resultName(null, new Date(2026, 0, 2, 3, 4))).toBe('query 2026-01-02 03.04');
   });
 });

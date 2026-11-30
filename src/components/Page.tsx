@@ -1,10 +1,10 @@
 // Pieces shared by the pages that run something on the active connection:
 // Query, GraphQL and Anonymous Apex.
 
-import { ArrowDown, ArrowUp, FolderOpen, Play, Square, TriangleAlert, type LucideIcon } from 'lucide-react';
-import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
+import { ArrowDown, ArrowUp, ChevronDown, FolderOpen, Play, Square, TriangleAlert, type LucideIcon } from 'lucide-react';
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { KINDS } from '../lib/orgs';
-import { cellText, sortRows, type Cell } from '../lib/soql';
+import { cellText, resultName, sortRows, toCsv, toTsv, type Cell } from '../lib/soql';
 import { errorText, isSfError, type Org } from '../lib/types';
 import { useStore } from '../state/store';
 import { useUi } from '../theme/theme';
@@ -180,6 +180,90 @@ export function ToolButton({ Icon, children, onClick, disabled, title }: { Icon:
   );
 }
 
+export interface MenuItem {
+  label: string;
+  onPick: () => void;
+}
+
+/** A toolbar button that opens a short menu, like Copy with "for Excel" and "as CSV". */
+export function MenuButton({ Icon, label, items }: { Icon: LucideIcon; label: string; items: MenuItem[] }) {
+  const { t } = useUi();
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLSpanElement | null>(null);
+  const id = useId();
+  const close = (refocus: boolean) => {
+    setOpen(false);
+    if (refocus) box.current?.querySelector<HTMLButtonElement>('button')?.focus();
+  };
+  useEffect(() => {
+    if (!open) return;
+    box.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
+    const away = (e: MouseEvent) => {
+      if (!box.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', away);
+    return () => document.removeEventListener('mousedown', away);
+  }, [open]);
+  return (
+    <span ref={box} style={{ position: 'relative' }}>
+      <SecondaryButton
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? id : undefined}
+        onClick={() => setOpen(!open)}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowDown' && !open) {
+            e.preventDefault();
+            setOpen(true);
+          }
+        }}
+        style={{ height: 28, padding: '0 8px 0 10px', fontSize: 12.5 }}
+      >
+        <Icon size={13} strokeWidth={2} aria-hidden />
+        {label}
+        <ChevronDown size={12} strokeWidth={2.2} aria-hidden style={{ marginLeft: -1, opacity: 0.7 }} />
+      </SecondaryButton>
+      {open && (
+        <div
+          id={id}
+          role="menu"
+          aria-label={label}
+          onKeyDown={(e) => {
+            const list = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
+            const i = list.indexOf(document.activeElement as HTMLButtonElement);
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+              e.preventDefault();
+              list[(i + (e.key === 'ArrowDown' ? 1 : list.length - 1)) % list.length]?.focus();
+            }
+            if (e.key === 'Escape') {
+              e.stopPropagation();
+              close(true);
+            }
+            if (e.key === 'Tab') close(false);
+          }}
+          style={{ position: 'absolute', zIndex: 9, right: 0, top: 32, minWidth: 190, padding: 4, borderRadius: t.fieldRadius, background: t.glassBgStrong, border: t.glassBorder, boxShadow: t.glassShadow, backdropFilter: t.glassBlur, WebkitBackdropFilter: t.glassBlur, animation: 'od-in 0.12s ease-out' }}
+        >
+          {items.map((it) => (
+            <button
+              key={it.label}
+              type="button"
+              role="menuitem"
+              className="od-act"
+              onClick={() => {
+                close(true);
+                it.onPick();
+              }}
+              style={{ display: 'block', width: '100%', height: 28, padding: '0 10px', border: 0, borderRadius: 6, background: 'transparent', color: t.text, fontSize: 13, textAlign: 'left', whiteSpace: 'nowrap' }}
+            >
+              {it.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </span>
+  );
+}
+
 /** "Show in Finder" for the file saved last, in the app. */
 export function ShowSaved() {
   const { act, native } = useStore();
@@ -247,6 +331,43 @@ export function DataTable({ columns, rows, max }: { columns: string[]; rows: Cel
       </tbody>
     </table>
   );
+}
+
+export type TableFormat = 'excel' | 'csv';
+
+export const copyItems = (onCopy: (as: TableFormat) => void): MenuItem[] => [
+  { label: 'Copy for Excel', onPick: () => onCopy('excel') },
+  { label: 'Copy as CSV', onPick: () => onCopy('csv') },
+];
+
+export const saveItems = (onSave: (as: TableFormat) => void): MenuItem[] => [
+  { label: 'Save as Excel (.xlsx)', onPick: () => onSave('excel') },
+  { label: 'Save as CSV', onPick: () => onSave('csv') },
+];
+
+/**
+ * Copy and Save for a table of results. "For Excel" copies tab-separated text, which
+ * pastes into Excel, Numbers or Google Sheets as cells; saving as Excel writes a
+ * workbook with each value as its own type.
+ */
+export function useTableExport(onSaved: (file: string) => void) {
+  const { act } = useStore();
+  const copy = useCopy();
+  return {
+    copy(as: TableFormat, columns: string[], rows: Cell[][], what: string) {
+      if (as === 'excel') copy(toTsv(columns, rows), `${what} for Excel`);
+      else copy(toCsv(columns, rows), `${what} as CSV`);
+    },
+    async save(as: TableFormat, object: string | null, columns: string[], rows: Cell[][]) {
+      const name = resultName(object, new Date());
+      const file =
+        as === 'excel'
+          ? await act.saveXlsx(name, object ?? 'Results', columns, rows)
+          : // The byte order mark tells Excel the file is UTF-8, so accents and other scripts show correctly.
+            await act.saveFile(name, 'csv', `﻿${toCsv(columns, rows)}`);
+      if (file) onSaved(file);
+    },
+  };
 }
 
 /** Copies text, with a toast either way. */

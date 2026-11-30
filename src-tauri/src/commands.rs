@@ -666,7 +666,6 @@ pub async fn save_file(
     ext: String,
     content: String,
 ) -> R<String> {
-    use tauri::Manager;
     if !SAVE_KINDS.contains(&ext.as_str()) {
         return Err(SfError::Invalid(
             "sfDesk doesn't save that kind of file.".into(),
@@ -677,6 +676,43 @@ pub async fn save_file(
             "That's too much to save as one file.".into(),
         ));
     }
+    save_download(&app, &state, name, ext, content.into_bytes()).await
+}
+
+/// Saves a table of results as an Excel workbook in the Downloads folder. Returns
+/// the file name.
+#[tauri::command]
+pub async fn save_xlsx(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    name: String,
+    sheet: String,
+    columns: Vec<String>,
+    rows: Vec<Vec<Value>>,
+) -> R<String> {
+    let bytes = tauri::async_runtime::spawn_blocking(move || {
+        crate::xlsx::workbook(&sheet, &columns, &rows)
+    })
+    .await
+    .map_err(join_err)??;
+    if bytes.len() > MAX_SAVE {
+        return Err(SfError::Invalid(
+            "That's too much to save as one file.".into(),
+        ));
+    }
+    save_download(&app, &state, name, "xlsx".into(), bytes).await
+}
+
+/// Writes a new file in Downloads, adding " (2)" and so on rather than replacing a
+/// file, and remembers it for "Show in Finder".
+async fn save_download(
+    app: &AppHandle,
+    state: &State<'_, AppState>,
+    name: String,
+    ext: String,
+    bytes: Vec<u8>,
+) -> R<String> {
+    use tauri::Manager;
     let dir = app
         .path()
         .download_dir()
@@ -693,7 +729,7 @@ pub async fn save_file(
                     .open(&path)
                 {
                     Ok(mut f) => {
-                        f.write_all(content.as_bytes())?;
+                        f.write_all(&bytes)?;
                         return Ok((path, file_name));
                     }
                     Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,

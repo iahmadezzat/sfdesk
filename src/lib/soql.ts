@@ -346,6 +346,17 @@ export function toCsv(columns: string[], rows: Cell[][]): string {
   return [columns.map(csvField).join(','), ...rows.map((r) => r.map(csvField).join(','))].join('\r\n') + '\r\n';
 }
 
+/** A field for tab-separated text, quoted the way Excel quotes when it holds a tab, a line break or a quote. */
+function tsvField(v: Cell): string {
+  const s = cellText(v);
+  return /[\t\r\n"]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+/** Tab-separated rows with a header: what Excel itself puts on the clipboard, so a paste fills cells. */
+export function toTsv(columns: string[], rows: Cell[][]): string {
+  return [columns.map(tsvField).join('\t'), ...rows.map((r) => r.map(tsvField).join('\t'))].join('\r\n') + '\r\n';
+}
+
 /** One entry in the recent queries list. */
 export interface RecentQuery {
   query: string;
@@ -362,7 +373,7 @@ export function addRecent(list: RecentQuery[], entry: RecentQuery): RecentQuery[
 }
 
 /** A file name for saved results: the object and the time, like "Account 2026-11-30 14.05". */
-export function csvName(object: string | null, at: Date): string {
+export function resultName(object: string | null, at: Date): string {
   const p = (n: number) => String(n).padStart(2, '0');
   return `${object ?? 'query'} ${at.getFullYear()}-${p(at.getMonth() + 1)}-${p(at.getDate())} ${p(at.getHours())}.${p(at.getMinutes())}`;
 }

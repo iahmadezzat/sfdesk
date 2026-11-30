@@ -7,7 +7,6 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { plural, relTime } from '../lib/orgs';
 import {
   addRecent,
-  csvName,
   flattenRecords,
   isApiName,
   oneLine,
@@ -17,7 +16,6 @@ import {
   sortFields,
   starterFields,
   starterQuery,
-  toCsv,
   toggleField,
   TOOLING_OBJECTS,
   withFields,
@@ -31,7 +29,7 @@ import { errorText, isSfError, type Org } from '../lib/types';
 import { useStore } from '../state/store';
 import { useUi } from '../theme/theme';
 import { CodeEditor } from './CodeEditor';
-import { DataTable, ErrorAlert, NoConnection, PageShell, Placeholder, RunButton, ShowSaved, SignInAgain, ToolButton, Working, needsSignIn, rowsText, seconds, useCopy } from './Page';
+import { DataTable, ErrorAlert, MenuButton, NoConnection, PageShell, Placeholder, RunButton, ShowSaved, SignInAgain, Working, copyItems, needsSignIn, rowsText, saveItems, seconds, useTableExport, type TableFormat } from './Page';
 import { PopHeader, Popover, SecondaryButton, Spinner, srOnly } from './ui';
 
 const STORE_KEY = 'sfdesk.query';
@@ -98,7 +96,6 @@ const lower = (s: string) => s.toLowerCase();
 export function QueryView({ visible }: { visible: boolean }) {
   const { s, act } = useStore();
   const { t, seg } = useUi();
-  const copy = useCopy();
   const active = s.orgs.find((o) => o.username === s.settings.activeUsername) ?? null;
   const [saved, save] = useSaved();
   const { text, tooling, allRows } = saved;
@@ -113,6 +110,7 @@ export function QueryView({ visible }: { visible: boolean }) {
   const [signInFix, setSignInFix] = useState(false);
   const [result, setResult] = useState<Result | null>(null);
   const [savedFile, setSavedFile] = useState<string | null>(null);
+  const table = useTableExport(setSavedFile);
   const runId = useRef(0);
   /** The query sfDesk wrote when an object was picked; it gets the name field once the fields load. */
   const autoText = useRef<string | null>(null);
@@ -363,13 +361,8 @@ export function QueryView({ visible }: { visible: boolean }) {
             org={active}
             signIn={signInFix && active.kind !== 'scratch'}
             savedFile={savedFile}
-            onCopy={() => result && copy(toCsv(result.columns, result.rows), `${rowsText(result.rows.length)} as CSV`)}
-            onSave={async () => {
-              if (!result) return;
-              // The byte order mark tells Excel the file is UTF-8, so accents and other scripts show correctly.
-              const file = await act.saveFile(csvName(result.object, new Date()), 'csv', `﻿${toCsv(result.columns, result.rows)}`);
-              if (file) setSavedFile(file);
-            }}
+            onCopy={(as) => result && table.copy(as, result.columns, result.rows, rowsText(result.rows.length))}
+            onSave={(as) => result && table.save(as, result.object, result.columns, result.rows)}
           />
         </div>
       </div>
@@ -644,8 +637,8 @@ function Results({
   org: Org;
   signIn: boolean;
   savedFile: string | null;
-  onCopy: () => void;
-  onSave: () => void;
+  onCopy: (as: TableFormat) => void;
+  onSave: (as: TableFormat) => void;
 }) {
   const { t, mac } = useUi();
   const count = result ? (result.columns.length ? result.rows.length : result.totalSize) : 0;
@@ -674,12 +667,8 @@ function Results({
           {result && !running && result.columns.length > 0 && (
             <span style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
               {savedFile && <ShowSaved />}
-              <ToolButton Icon={Copy} onClick={onCopy}>
-                Copy CSV
-              </ToolButton>
-              <ToolButton Icon={Download} onClick={onSave}>
-                Save CSV
-              </ToolButton>
+              <MenuButton Icon={Copy} label="Copy" items={copyItems(onCopy)} />
+              <MenuButton Icon={Download} label="Save" items={saveItems(onSave)} />
             </span>
           )}
         </div>

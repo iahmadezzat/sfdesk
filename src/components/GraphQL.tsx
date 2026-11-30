@@ -5,14 +5,13 @@
 import { Copy, Download } from 'lucide-react';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { graphqlErrors, graphqlProblem, graphqlTables, jsonName, STARTER_GRAPHQL } from '../lib/graphql';
-import { csvName, toCsv } from '../lib/soql';
 import { offsetOf } from '../lib/apex';
 import { isSfError } from '../lib/types';
 import { useStore } from '../state/store';
 import { useUi } from '../theme/theme';
 import { CodeEditor } from './CodeEditor';
 import { GraphqlIcon } from './icons';
-import { DataTable, ErrorAlert, NoConnection, PageShell, Placeholder, RunButton, RunError, ShowSaved, ToolButton, Working, rowsText, seconds, useCopy, useRemembered } from './Page';
+import { DataTable, ErrorAlert, MenuButton, NoConnection, PageShell, Placeholder, RunButton, RunError, ShowSaved, ToolButton, Working, copyItems, rowsText, saveItems, seconds, useCopy, useRemembered, useTableExport } from './Page';
 import { Spinner } from './ui';
 
 const SHOW_ROWS = 500;
@@ -48,6 +47,7 @@ export function GraphqlView({ visible }: { visible: boolean }) {
   const [res, setRes] = useState<Response | null>(null);
   const [tableIndex, setTableIndex] = useState(0);
   const [savedFile, setSavedFile] = useState<string | null>(null);
+  const tableExport = useTableExport(setSavedFile);
   const runId = useRef(0);
   const editor = useRef<HTMLTextAreaElement | null>(null);
 
@@ -185,18 +185,8 @@ export function GraphqlView({ visible }: { visible: boolean }) {
                   {savedFile && <ShowSaved />}
                   {view === 'table' && table ? (
                     <>
-                      <ToolButton Icon={Copy} onClick={() => copy(toCsv(table.columns, table.rows), `${rowsText(table.rows.length, 'record', 'records')} as CSV`)}>
-                        Copy CSV
-                      </ToolButton>
-                      <ToolButton
-                        Icon={Download}
-                        onClick={async () => {
-                          const file = await act.saveFile(csvName(table.name.split('.').pop() ?? 'graphql', new Date()), 'csv', `﻿${toCsv(table.columns, table.rows)}`);
-                          if (file) setSavedFile(file);
-                        }}
-                      >
-                        Save CSV
-                      </ToolButton>
+                      <MenuButton Icon={Copy} label="Copy" items={copyItems((as) => tableExport.copy(as, table.columns, table.rows, rowsText(table.rows.length, 'record', 'records')))} />
+                      <MenuButton Icon={Download} label="Save" items={saveItems((as) => tableExport.save(as, table.name.split('.').pop() ?? 'graphql', table.columns, table.rows))} />
                     </>
                   ) : (
                     <>

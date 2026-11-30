@@ -4,7 +4,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { getBackend, type Backend, type SaveKind } from '../lib/backend';
 import { mergeKnownStatus, nameList, normalizeOrgs, plural, slug, STATUS, statusFromDisplay, type FilterKey } from '../lib/orgs';
-import { oneLine, type ObjectInfo } from '../lib/soql';
+import { oneLine, type Cell, type ObjectInfo } from '../lib/soql';
 import { buildDefinition, canonicalFeature, chosen, featureProblem, findFeature, parseScratchDef, withFeature, withoutFeature, type EditionKey, type ScratchFile } from '../lib/scratch';
 import { DEFAULT_SETTINGS, errorText, isSfError, type AppUpdate, type CliInfo, type Org, type Ran, type Settings } from '../lib/types';
 
@@ -243,6 +243,8 @@ export interface Actions {
   cancelApex(): void;
   /** Saves a file in Downloads. Returns the file name, or null if it failed (a toast says why). */
   saveFile(name: string, ext: SaveKind, content: string): Promise<string | null>;
+  /** Saves a table as an Excel workbook in Downloads. Returns the file name, or null if it failed. */
+  saveXlsx(name: string, sheet: string, columns: string[], rows: Cell[][]): Promise<string | null>;
   revealSaved(): void;
 }
 
@@ -950,6 +952,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       async saveFile(name, ext, content) {
         try {
           const file = await b().saveFile(name, ext, content);
+          toast(`Saved ${file} in Downloads`);
+          return file;
+        } catch (e) {
+          toast(`Couldn't save: ${errorText(e)}`, 'error');
+          return null;
+        }
+      },
+
+      async saveXlsx(name, sheet, columns, rows) {
+        try {
+          const file = await b().saveXlsx(name, sheet, columns, rows);
           toast(`Saved ${file} in Downloads`);
           return file;
         } catch (e) {
