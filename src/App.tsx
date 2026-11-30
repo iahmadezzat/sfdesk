@@ -63,6 +63,13 @@ function Shell() {
     document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
   }, [dark]);
 
+  // The Mac app keeps macOS's own scroll bars, which already show only while
+  // scrolling (as the system setting says). WebKit doesn't redraw styled scroll
+  // bars when they change, so the styled ones in styles.css would stay hidden.
+  useEffect(() => {
+    document.documentElement.toggleAttribute('data-native-scroll', native && mac);
+  }, [native, mac]);
+
   // Scroll bars show only while an area scrolls, then fade after a moment (see styles.css).
   useEffect(() => {
     const timers = new WeakMap<Element, number>();

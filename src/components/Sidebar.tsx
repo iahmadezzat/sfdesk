@@ -167,8 +167,8 @@ export function Sidebar() {
                       <StatusDot status={active.status} size={8} />
                     </span>
                   </span>
-                  <span style={{ maxWidth: '100%', minHeight: '2.5em', fontSize: 11, lineHeight: 1.25, fontWeight: 600, textAlign: 'center', overflowWrap: 'anywhere', display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden' }}>
-                    {/* Two lines, always reserved so the pages below don't move when the connection changes. Names break at natural points ("Mountain / View3"); a part too long for the rail breaks anywhere. */}
+                  <span style={{ maxWidth: '100%', fontSize: 11, lineHeight: 1.25, fontWeight: 600, textAlign: 'center', overflowWrap: 'anywhere', display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden' }}>
+                    {/* Two lines at most, broken at natural points ("Mountain / View3"); a part too long for the rail breaks anywhere. */}
                     {nameBreaks(active.name).map((part, i) => (
                       <Fragment key={i}>
                         {i > 0 && <wbr />}
