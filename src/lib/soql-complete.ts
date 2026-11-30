@@ -4,7 +4,7 @@
 
 import { sortFields, type FieldInfo, type ObjectInfo } from './soql';
 
-export type SuggestKind = 'field' | 'relationship' | 'object' | 'child' | 'keyword' | 'function' | 'value';
+export type SuggestKind = 'field' | 'relationship' | 'object' | 'child' | 'keyword' | 'function' | 'value' | 'variable' | 'class' | 'method';
 
 export interface Suggestion {
   label: string;
@@ -135,7 +135,7 @@ const AFTER_FROM = [
 ];
 
 /** How well a suggestion matches what was typed. 0 means no match. */
-function score(s: Suggestion, prefix: string): number {
+export function score(s: Suggestion, prefix: string): number {
   if (!prefix) return 1;
   const p = prefix.toLowerCase();
   const l = s.label.toLowerCase();

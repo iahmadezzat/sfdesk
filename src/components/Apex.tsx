@@ -4,11 +4,14 @@
 
 import { CircleCheck, Copy, Download, Pin, PinOff, Plus, Search, SquareCode, TriangleAlert, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { completeApex, opensApexSuggestions } from '../lib/apex-complete';
+import { formatApex } from '../lib/format';
 import { afterClose, debugText, filterLog, isDebug, logName, nextTitle, offsetOf, orderTabs, parseLog, scriptLine, STARTER_APEX, type ApexResult, type ApexTab, type LogEntry } from '../lib/apex';
 import { isSfError, type ProductionOrg } from '../lib/types';
 import { useStore } from '../state/store';
 import { useUi } from '../theme/theme';
 import { CodeEditor } from './CodeEditor';
+import { useSchema } from './useSchema';
 import { ErrorAlert, NoConnection, PageShell, Placeholder, RunButton, RunError, ShowSaved, ToolButton, Working, seconds, useCopy, useRemembered } from './Page';
 import { PrimaryButton, SecondaryButton, Spinner, SwitchTrack, srOnly } from './ui';
 
@@ -65,6 +68,8 @@ export function ApexView({ visible }: { visible: boolean }) {
   const [savedFile, setSavedFile] = useState<string | null>(null);
   /** Confirmations this session: username → the org the person confirmed. */
   const confirmed = useRef(new Map<string, string>());
+  // Autocomplete knows the org's objects and their fields.
+  const schema = useSchema(active, visible);
   const runId = useRef(0);
   const editor = useRef<HTMLTextAreaElement | null>(null);
   const strip = useRef<HTMLDivElement | null>(null);
@@ -312,6 +317,8 @@ export function ApexView({ visible }: { visible: boolean }) {
             <CodeEditor
               key={tab.id}
               id="apex"
+              format={formatApex}
+              copyWhat="script"
               label={`Apex script, ${tab.title}`}
               editorRef={editor}
               value={tab.code}
@@ -322,6 +329,9 @@ export function ApexView({ visible }: { visible: boolean }) {
               lineNumbers
               noWrap
               markLine={failedAt?.line ?? null}
+              complete={(text, caret) => completeApex(text, caret, { objects: schema.names, describe: schema.lookup })}
+              onNeed={schema.need}
+              opensOn={opensApexSuggestions}
               placeholder={"System.debug('Hello from sfDesk');"}
               toolbar={
                 <>

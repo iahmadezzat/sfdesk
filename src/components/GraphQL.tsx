@@ -4,6 +4,7 @@
 
 import { Copy, Download } from 'lucide-react';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { formatGraphql } from '../lib/format';
 import { graphqlErrors, graphqlProblem, graphqlTables, jsonName, STARTER_GRAPHQL } from '../lib/graphql';
 import { offsetOf } from '../lib/apex';
 import { isSfError } from '../lib/types';
@@ -130,6 +131,8 @@ export function GraphqlView({ visible }: { visible: boolean }) {
       <div style={{ flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column', borderTop: `1px solid ${t.divider}` }}>
         <div style={{ padding: '14px 18px 0' }}>
           <CodeEditor
+            format={formatGraphql}
+            copyWhat="query"
             id="graphql"
             label="GraphQL query"
             editorRef={editor}

@@ -4,6 +4,7 @@
 
 import { ChevronLeft, Copy, Download, History, Search, Table2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { formatSoql } from '../lib/format';
 import { plural, relTime } from '../lib/orgs';
 import {
   addRecent,
@@ -313,6 +314,8 @@ export function QueryView({ visible }: { visible: boolean }) {
         <div style={{ flex: '1 1 auto', minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
           <div style={{ padding: '14px 18px 0' }}>
             <CodeEditor
+              format={(q) => formatSoql(q)}
+              copyWhat="query"
               id="soql"
               label="SOQL query"
               editorRef={editor}

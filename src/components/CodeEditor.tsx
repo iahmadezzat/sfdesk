@@ -1,9 +1,10 @@
 // A plain-text code editor (a textarea) with optional line numbers, Tab and
 // Enter indentation, ⌘↵ to run, and an autocomplete list at the caret.
 
-import { Box, Calendar, Code, Fingerprint, Hash, Key, Layers, Link2, List, Quote, Sigma, ToggleLeft, Type, Braces, type LucideIcon } from 'lucide-react';
+import { Box, Calendar, Code, Copy, Fingerprint, Hash, Key, Layers, Link2, List, Package, Quote, Sigma, SquareFunction, ToggleLeft, Type, Braces, Variable, WandSparkles, type LucideIcon } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import type { Completion, Suggestion } from '../lib/soql-complete';
+import { useStore } from '../state/store';
 import { useUi } from '../theme/theme';
 import { Spinner, srOnly } from './ui';
 
@@ -29,10 +30,14 @@ interface Props {
   editorRef?: RefObject<HTMLTextAreaElement | null>;
   /** The bar under the text: Run and the page's switches. */
   toolbar: ReactNode;
+  /** Lays the text out. Adds a Format button (and ⇧⌥F) at the end of the bar. */
+  format?: (text: string) => string;
+  /** What Copy copies, for its message: "query", "script". Adds a Copy button at the end of the bar. */
+  copyWhat?: string;
   style?: CSSProperties;
 }
 
-const ICONS: Record<string, LucideIcon> = { object: Box, child: Layers, relationship: Link2, keyword: Code, function: Sigma, value: Quote };
+const ICONS: Record<string, LucideIcon> = { object: Box, child: Layers, relationship: Link2, keyword: Code, function: Sigma, value: Quote, variable: Variable, class: Package, method: SquareFunction };
 
 function fieldIcon(type: string | undefined): LucideIcon {
   switch (type) {
@@ -110,8 +115,9 @@ function insertText(ta: HTMLTextAreaElement, from: number, to: number, text: str
   }
 }
 
-export function CodeEditor({ id, label, value, onChange, onRun, placeholder, height, indent, lineNumbers, markLine, noWrap, complete, onNeed, opensOn, editorRef, toolbar, style }: Props) {
-  const { t, a, dark, selBg } = useUi();
+export function CodeEditor({ id, label, value, onChange, onRun, placeholder, height, indent, lineNumbers, markLine, noWrap, complete, onNeed, opensOn, editorRef, toolbar, format, copyWhat, style }: Props) {
+  const { t, a, dark, selBg, mac } = useUi();
+  const { act } = useStore();
   const ownRef = useRef<HTMLTextAreaElement | null>(null);
   const ta = editorRef ?? ownRef;
   const gutter = useRef<HTMLDivElement | null>(null);
@@ -179,6 +185,31 @@ export function CodeEditor({ id, label, value, onChange, onRun, placeholder, hei
     setOpen(!!s.again);
   };
 
+  /** Formats the whole text the way typing would, so Undo brings the old layout back. */
+  const runFormat = () => {
+    const el = ta.current;
+    if (!format || !el || !value.trim()) return;
+    let next: string;
+    try {
+      next = format(value);
+    } catch {
+      act.toast("Couldn't format this", 'error');
+      return;
+    }
+    if (next === value) return;
+    setOpen(false);
+    insertText(el, 0, value.length, next, onChange);
+    el.setSelectionRange(0, 0);
+    el.scrollTop = 0;
+  };
+  const copyAll = () => {
+    if (!copyWhat) return;
+    navigator.clipboard
+      .writeText(value)
+      .then(() => act.toast(`Copied the ${copyWhat}`))
+      .catch(() => act.toast("Couldn't copy to the clipboard", 'error'));
+  };
+
   const lines = useMemo(() => (lineNumbers ? value.split('\n').length : 0), [lineNumbers, value]);
   const fontSize = 13;
   const lineHeight = 1.55;
@@ -241,6 +272,11 @@ export function CodeEditor({ id, label, value, onChange, onRun, placeholder, hei
               e.preventDefault();
               setOpen(false);
               onRun();
+              return;
+            }
+            if (format && e.code === 'KeyF' && e.shiftKey && e.altKey && !e.metaKey && !e.ctrlKey) {
+              e.preventDefault();
+              runFormat();
               return;
             }
             if (complete && e.key === ' ' && e.ctrlKey) {
@@ -411,7 +447,41 @@ export function CodeEditor({ id, label, value, onChange, onRun, placeholder, hei
         </div>
       )}
 
-      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px 12px', padding: '8px 10px', borderTop: `1px solid ${t.divider}` }}>{toolbar}</div>
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px 12px', padding: '8px 10px', borderTop: `1px solid ${t.divider}` }}>
+        {toolbar}
+        {(format || copyWhat) && (
+          <span style={{ display: 'inline-flex', gap: 2 }}>
+            {format && (
+              <BarButton Icon={WandSparkles} onClick={runFormat} disabled={!value.trim()} title={`Format (${mac ? '⇧⌥F' : 'Shift+Alt+F'})`}>
+                Format
+              </BarButton>
+            )}
+            {copyWhat && (
+              <BarButton Icon={Copy} onClick={copyAll} disabled={!value} title={`Copy the ${copyWhat}`}>
+                Copy
+              </BarButton>
+            )}
+          </span>
+        )}
+      </div>
     </div>
+  );
+}
+
+/** A quiet button for the editor's bar, like Pin on the Apex page. */
+function BarButton({ Icon, children, onClick, disabled, title }: { Icon: LucideIcon; children: ReactNode; onClick: () => void; disabled?: boolean; title: string }) {
+  const { t } = useUi();
+  return (
+    <button
+      type="button"
+      className="od-act"
+      onClick={onClick}
+      disabled={disabled}
+      title={title}
+      style={{ display: 'inline-flex', alignItems: 'center', gap: 6, height: 28, padding: '0 10px', border: 0, borderRadius: t.btnRadius, background: 'transparent', color: t.text, fontSize: 12.5, opacity: disabled ? 0.45 : 1 }}
+    >
+      <Icon size={14} strokeWidth={2} aria-hidden />
+      {children}
+    </button>
   );
 }
