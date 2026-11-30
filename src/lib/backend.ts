@@ -26,6 +26,8 @@ export interface Backend {
   orgLoginWeb(instanceUrl: string, alias: string | null, setDefault: boolean): Promise<Ran>;
   orgLoginCancel(): Promise<void>;
   orgLogout(target: string): Promise<Ran>;
+  orgCreateScratch(hub: string, alias: string | null, days: number, definition: Record<string, unknown>, setDefault: boolean): Promise<Ran>;
+  orgCreateScratchCancel(): Promise<void>;
   aliasSet(alias: string, username: string, oldAlias: string | null): Promise<Ran>;
   configDefault(kind: 'org' | 'devhub', target: string | null): Promise<Ran>;
 
@@ -90,6 +92,8 @@ async function tauriBackend(): Promise<Backend> {
     orgLoginWeb: (instanceUrl, alias, setDefault) => invoke('org_login_web', { instanceUrl, alias, setDefault }),
     orgLoginCancel: () => invoke('org_login_cancel'),
     orgLogout: (target) => invoke('org_logout', { target }),
+    orgCreateScratch: (hub, alias, days, definition, setDefault) => invoke('org_create_scratch', { hub, alias, days, definition, setDefault }),
+    orgCreateScratchCancel: () => invoke('org_create_scratch_cancel'),
     aliasSet: (alias, username, oldAlias) => invoke('alias_set', { alias, username, oldAlias }),
     configDefault: (kind, target) => invoke('config_default', { kind, target }),
 

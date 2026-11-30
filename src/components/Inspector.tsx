@@ -1,4 +1,4 @@
-import { Check, CircleDot, EyeOff, ExternalLink, RefreshCw, Settings as Gear } from 'lucide-react';
+import { Check, CircleDot, EyeOff, ExternalLink, FlaskConical, RefreshCw, Settings as Gear } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { canSignInAgain, formatDay, KINDS, relTime, slug } from '../lib/orgs';
 import type { Org } from '../lib/types';
@@ -42,6 +42,9 @@ export function Inspector({ o, overlay }: { o: Org; overlay: boolean }) {
       run: () => act.setActive(o.username),
     },
     { key: 'check', label: 'Check status now', icon: <RefreshCw size={16} strokeWidth={1.8} />, cmd: cmd.display(o), disabled: busy || expired, run: () => act.checkOne(o) },
+    ...(o.isDevHub && o.kind !== 'scratch'
+      ? [{ key: 'scratch', label: 'New scratch org from this Dev Hub', icon: <FlaskConical size={16} strokeWidth={1.8} />, cmd: cmd.scratch(o.target, null, 7, false, null), disabled: busy, run: () => act.openScratch(o.username) }]
+      : []),
   ];
 
   const aliasValue = s.aliasDraft ?? o.alias ?? '';

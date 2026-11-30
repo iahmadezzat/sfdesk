@@ -271,6 +271,57 @@ pub fn check_target(t: &str) -> Result<String, SfError> {
     }
 }
 
+/// Editions a scratch org can be created as (the values `sf org create scratch --edition` takes).
+pub const EDITIONS: &[&str] = &[
+    "developer",
+    "enterprise",
+    "group",
+    "professional",
+    "partner-developer",
+    "partner-enterprise",
+    "partner-group",
+    "partner-professional",
+];
+
+/// Largest scratch org definition sfDesk will write for sf. Real ones are a few KB.
+const MAX_DEFINITION: usize = 64 * 1024;
+
+/// A scratch org definition, built in the app or read from a file the person chose.
+/// It must be a JSON object; the edition must be a known one and features plain names
+/// (optionally with a number, like `MaxCustomLabels:5000`). Returns the JSON to write.
+pub fn check_definition(def: &Value) -> Result<String, SfError> {
+    let bad = |m: &str| SfError::Invalid(m.to_owned());
+    let obj = def.as_object().ok_or_else(|| bad("The scratch org definition must be a JSON object."))?;
+    if let Some(e) = obj.get("edition") {
+        let e = e.as_str().unwrap_or_default().trim().to_ascii_lowercase().replace(' ', "-");
+        if !EDITIONS.contains(&e.as_str()) {
+            return Err(bad("That edition isn't one a scratch org can use."));
+        }
+    }
+    if let Some(f) = obj.get("features") {
+        let list = f.as_array().ok_or_else(|| bad("Features must be a list of names."))?;
+        for item in list {
+            let name = item.as_str().unwrap_or_default();
+            let (base, qty) = name.split_once(':').unwrap_or((name, ""));
+            let ok = !base.is_empty()
+                && base.len() <= 80
+                && base.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
+                && base.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+                && (qty.is_empty() == !name.contains(':'))
+                && qty.len() <= 9
+                && qty.chars().all(|c| c.is_ascii_digit());
+            if !ok {
+                return Err(SfError::Invalid(format!("\"{name}\" isn't a valid scratch org feature name.")));
+            }
+        }
+    }
+    let text = serde_json::to_string_pretty(def).map_err(|e| bad(&e.to_string()))?;
+    if text.len() > MAX_DEFINITION {
+        return Err(bad("That definition file is too large."));
+    }
+    Ok(text)
+}
+
 /// Sign-in URLs must be https and point at a Salesforce domain.
 pub fn check_instance_url(u: &str) -> Result<String, SfError> {
     const SUFFIXES: &[&str] = &[
@@ -457,6 +508,23 @@ mod tests {
         assert!(check_instance_url("https://evil.example.com").is_err());
         assert!(check_instance_url("https://salesforce.com.evil.io").is_err());
         assert!(check_instance_url("https://a.salesforce.com/path?x=1").is_err());
+    }
+
+    #[test]
+    fn checks_scratch_definitions() {
+        let ok = json!({ "edition": "Developer", "features": ["MultiCurrency", "MaxCustomLabels:5000"], "settings": { "lightningExperienceSettings": { "enableS1DesktopEnabled": true } } });
+        assert!(check_definition(&ok).unwrap().contains("MultiCurrency"));
+        assert!(check_definition(&json!({ "edition": "Partner Developer" })).is_ok());
+        assert!(check_definition(&json!({})).is_ok());
+        assert!(check_definition(&json!([])).is_err());
+        assert!(check_definition(&json!({ "edition": "ultimate" })).is_err());
+        assert!(check_definition(&json!({ "features": "MultiCurrency" })).is_err());
+        assert!(check_definition(&json!({ "features": ["Multi Currency"] })).is_err());
+        assert!(check_definition(&json!({ "features": ["--flag"] })).is_err());
+        assert!(check_definition(&json!({ "features": ["Labels:"] })).is_err());
+        assert!(check_definition(&json!({ "features": ["Labels:5:6"] })).is_err());
+        let big = "x".repeat(70 * 1024);
+        assert!(check_definition(&json!({ "description": big })).is_err());
     }
 
     #[test]

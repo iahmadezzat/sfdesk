@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Header, Filters, ExpiredBanner, OrgTable } from './components/Connections';
-import { AddDialog, RemoveDialog } from './components/Dialogs';
+import { AddDialog, RemoveDialog, ScratchDialog } from './components/Dialogs';
 import { FirstRun } from './components/FirstRun';
 import { Inspector } from './components/Inspector';
 import { ActivePicker, BulkBar, LastCommand, SettingsPopover, Toast, UpdatesPopover } from './components/Overlays';
@@ -183,6 +183,7 @@ function Shell() {
       <SettingsPopover />
       {s.dialog === 'add' && <AddDialog />}
       {s.dialog === 'remove' && <RemoveDialog />}
+      {s.dialog === 'scratch' && <ScratchDialog />}
       {s.firstRun && <Toast />}
     </div>
   );

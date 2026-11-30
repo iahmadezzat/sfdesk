@@ -205,6 +205,8 @@ export function tokens(platform: Platform, theme: Theme, a: Accent): Tokens {
   t.dlgShadow = '0 30px 80px rgba(0,0,0,0.35)';
   t.dlgFoot = mac ? 'transparent' : dark ? '#202024' : '#f3f3f3';
   t.dlgFootBorder = mac ? '0' : `1px solid ${t.divider}`;
+  // Behind the footer when a tall dialog scrolls under it.
+  t.dlgFootSticky = mac ? (dark ? 'rgba(42,42,48,0.985)' : 'rgba(250,250,252,0.985)') : t.dlgFoot;
   t.dlgBtnFlex = mac ? '0 0 auto' : '1 1 0';
   return t;
 }

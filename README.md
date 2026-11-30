@@ -30,8 +30,9 @@ The app updates itself: it checks once a day, or whenever you press **Check for 
 
 sfDesk shows every Salesforce org your computer is signed in to, and lets you work with them without typing commands.
 
-- **See all your connections** grouped by type (Production, Developer orgs, Sandboxes, Scratch orgs), with a clear status for each: connected, needs sign-in, expires soon, expired, unreachable or unused for a long time.
+- **See all your connections** grouped by type (Production, Developer orgs, Sandboxes, Scratch orgs), with a clear status for each: connected, needs sign-in, expires soon, expired, unreachable or unused for a long time. Sort by any column, or show only the ones that need attention.
 - **Add a connection** with the **+** button. You sign in on Salesforce's own page in your browser; your password never touches sfDesk.
+- **Create scratch orgs** from any of your Dev Hubs: pick the edition, how many days it lasts and its features, or import your project's definition file.
 - **Open an org** in your browser, open its Setup, or open it in a private window, with one click.
 - **Rename, remove and clean up**: change an alias, sign out of one or many orgs at once, and clear out expired scratch orgs.
 - **Pick an active connection** for sfDesk. Upcoming tools, such as running queries, will work against it. It is separate from the sf CLI's own default org, which you can also set with a switch.

@@ -20,6 +20,7 @@ pub fn run() {
                 settings: std::sync::Mutex::new(settings),
                 dir,
                 login_cancel: std::sync::Mutex::new(None),
+                scratch_cancel: std::sync::Mutex::new(None),
             });
             Ok(())
         })
@@ -35,6 +36,8 @@ pub fn run() {
             commands::org_open,
             commands::org_login_web,
             commands::org_login_cancel,
+            commands::org_create_scratch,
+            commands::org_create_scratch_cancel,
             commands::org_logout,
             commands::alias_set,
             commands::config_default,

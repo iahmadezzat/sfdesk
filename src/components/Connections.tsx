@@ -1,8 +1,8 @@
-import { ChevronDown, ChevronUp, CloudUpload, Ellipsis, ExternalLink, Plus, RefreshCw, Search, TriangleAlert, X } from 'lucide-react';
-import { useState } from 'react';
+import { ChevronDown, ChevronUp, CloudUpload, Ellipsis, ExternalLink, FlaskConical, Plus, RefreshCw, Search, TriangleAlert, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { CATS, DEFAULT_SORT, FILTERS, FIRST_DIR, KINDS, matches, nameList, plural, relTime, sortOrgs, type Sort, type SortKey } from '../lib/orgs';
 import type { Org } from '../lib/types';
-import { liveStatus, useStore } from '../state/store';
+import { devHubs, liveStatus, useStore } from '../state/store';
 import { useUi } from '../theme/theme';
 import { Chip, IconButton, KindAvatar, PrimaryButton, SecondaryButton, Spinner, StatusPill, SwitchTrack, srOnly } from './ui';
 
@@ -72,6 +72,12 @@ export function Header() {
       >
         <RefreshCw size={15} strokeWidth={2} aria-hidden style={s.refreshing ? { animation: 'od-spin 1s linear infinite' } : undefined} />
       </button>
+      {devHubs(s.orgs).length > 0 && (
+        <SecondaryButton onClick={() => act.openScratch()} style={{ padding: '0 12px 0 10px' }}>
+          <FlaskConical size={15} strokeWidth={2} aria-hidden />
+          <span>New scratch org</span>
+        </SecondaryButton>
+      )}
       <PrimaryButton onClick={() => act.openAdd()} style={{ padding: '0 14px 0 10px' }}>
         <Plus size={15} strokeWidth={2.4} aria-hidden />
         <span>Add connection</span>
@@ -83,14 +89,20 @@ export function Header() {
 export function Filters() {
   const { s, act } = useStore();
   const { t, seg, switchStyle } = useUi();
+  // Tabs with nothing in them are hidden; if the open one empties (say after a clean up), go back to All.
+  const counts = Object.fromEntries(FILTERS.map((f) => [f.key, s.orgs.filter((o) => matches(o, f.key)).length]));
+  const emptyOpen = s.filter !== 'all' && s.loaded && !counts[s.filter];
+  useEffect(() => {
+    if (emptyOpen) act.set({ filter: 'all' });
+  }, [emptyOpen, act]);
   if (!s.orgs.length) return null;
   const group = s.settings.groupByType;
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px 14px', padding: '0 18px 12px' }}>
       <div role="group" aria-label="Show" style={{ display: 'flex', flexWrap: 'wrap', gap: 2, padding: t.segPad, borderRadius: t.segRadius, background: t.segTrack }}>
-        {FILTERS.map((f) => {
+        {FILTERS.filter((f) => f.key === 'all' || counts[f.key] > 0).map((f) => {
           const on = s.filter === f.key;
-          const count = s.orgs.filter((o) => matches(o, f.key)).length;
+          const count = counts[f.key];
           return (
             <button
               key={f.key}

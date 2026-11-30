@@ -21,6 +21,8 @@ pub struct AppState {
     pub dir: PathBuf,
     /// Stops a browser sign-in that is still waiting, when the person closes the dialog.
     pub login_cancel: std::sync::Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
+    /// Stops waiting for a scratch org that is still being created.
+    pub scratch_cancel: std::sync::Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
 }
 
 fn join_err(e: impl std::fmt::Display) -> SfError {
@@ -274,6 +276,78 @@ pub async fn org_login_web(
 #[tauri::command]
 pub fn org_login_cancel(state: State<'_, AppState>) -> R<()> {
     if let Some(tx) = state.login_cancel.lock().map_err(join_err)?.take() {
+        let _ = tx.send(());
+    }
+    Ok(())
+}
+
+/// A definition file sfDesk writes for one `sf org create scratch` run, removed afterwards.
+struct TempDefinition(PathBuf);
+
+impl TempDefinition {
+    fn write(text: &str) -> R<Self> {
+        use std::io::Write;
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or_default();
+        let path = std::env::temp_dir().join(format!("sfdesk-scratch-{}-{nanos}.json", std::process::id()));
+        let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&path)?;
+        f.write_all(text.as_bytes())?;
+        Ok(Self(path))
+    }
+}
+
+impl Drop for TempDefinition {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// Creates a scratch org from a Dev Hub. The definition (edition, features, settings) is
+/// checked, written to a temporary file for sf, and removed when sf is done.
+#[tauri::command]
+pub async fn org_create_scratch(
+    state: State<'_, AppState>,
+    hub: String,
+    alias: Option<String>,
+    days: u8,
+    definition: Value,
+    set_default: bool,
+) -> R<Ran> {
+    let hub = sf::check_target(&hub)?;
+    if !(1..=30).contains(&days) {
+        return Err(SfError::Invalid("A scratch org can last from 1 to 30 days.".into()));
+    }
+    let text = sf::check_definition(&definition)?;
+    let file = TempDefinition::write(&text)?;
+    let days = days.to_string();
+    let mut a = args(&["org", "create", "scratch", "--target-dev-hub", &hub, "--duration-days", &days, "--wait", "15"]);
+    a.extend(["--definition-file".to_string(), file.0.to_string_lossy().into_owned()]);
+    if let Some(al) = alias.filter(|s| !s.is_empty()) {
+        a.extend(["--alias".to_string(), sf::check_alias(&al)?]);
+    }
+    if set_default {
+        a.push("--set-default".into());
+    }
+    a.push("--json".into());
+    let s = get_sf(&state).await?;
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    if let Some(old) = state.scratch_cancel.lock().map_err(join_err)?.replace(tx) {
+        let _ = old.send(());
+    }
+    let out = tokio::select! {
+        r = s.run(&a, Duration::from_secs(20 * 60)) => r,
+        _ = rx => Err(SfError::Cancelled),
+    };
+    drop(file);
+    out
+}
+
+/// Stops waiting for a scratch org. Salesforce may still finish creating it in the Dev Hub.
+#[tauri::command]
+pub fn org_create_scratch_cancel(state: State<'_, AppState>) -> R<()> {
+    if let Some(tx) = state.scratch_cancel.lock().map_err(join_err)?.take() {
         let _ = tx.send(());
     }
     Ok(())

@@ -69,6 +69,7 @@ export function mockBackend(): Backend {
   };
   let appVersion = APP_VERSION;
   let loginCancelled = false;
+  let scratchCancelled = false;
 
   const ran = async (command: string, ms: number, result: unknown = null): Promise<Ran> => {
     await wait(ms);
@@ -205,6 +206,42 @@ export function mockBackend(): Backend {
     },
     orgLoginCancel: async () => {
       loginCancelled = true;
+    },
+    async orgCreateScratch(hub, alias, days, definition, setDefault) {
+      needCli();
+      const h = find(hub);
+      if (!h.isDevHub) fail(`${hub} is not a Dev Hub. Turn on Dev Hub in its Setup first.`, 'NotADevHubError');
+      let cmd = `sf org create scratch --target-dev-hub ${hub} --definition-file scratch-def.json --duration-days ${days} --wait 15`;
+      if (alias) cmd += ` --alias ${alias}`;
+      if (setDefault) cmd += ' --set-default';
+      scratchCancelled = false;
+      await wait(4200);
+      if (scratchCancelled) {
+        const e: SfError = { kind: 'cancelled', message: 'Cancelled.', name: null };
+        throw e;
+      }
+      const feats = Array.isArray(definition.features) ? (definition.features as string[]) : [];
+      if (feats.some((f) => /^fail/i.test(f))) fail(`The feature ${feats.find((f) => /^fail/i.test(f))} isn't available for this edition.`, 'ScratchOrgInfoError');
+      const n = Date.now().toString(36).slice(-6);
+      const o: MockOrg = {
+        username: `test-${n}@example.com`,
+        alias: alias ?? null,
+        orgId: `00DDn00000${n.toUpperCase().slice(0, 4)}EAZ`,
+        instanceUrl: `https://new-${n}.scratch.my.salesforce.com`,
+        scratch: true,
+        status: 'Active',
+        expirationDate: day(days),
+        devHubUsername: h.username,
+        health: 'Connected',
+        lastUsed: new Date().toISOString(),
+      };
+      if (setDefault) orgs.forEach((x) => (x.isDefaultUsername = false));
+      o.isDefaultUsername = setDefault;
+      orgs = [...orgs, o];
+      return ran(`${cmd} --json`, 0, { username: o.username, orgId: o.orgId });
+    },
+    orgCreateScratchCancel: async () => {
+      scratchCancelled = true;
     },
     async orgLogout(target) {
       needCli();

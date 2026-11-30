@@ -20,7 +20,8 @@ export const STATUS: Record<StatusKey, { label: string; tone: ToneKey; attention
   relogin: { label: 'Needs sign-in', tone: 'orange', attention: true },
   expired: { label: 'Expired', tone: 'red', attention: true },
   down: { label: 'Unreachable', tone: 'slate', attention: true },
-  stale: { label: 'Stale', tone: 'gray', attention: true },
+  // Unused for a long time is worth seeing, but nothing is broken, so it is not "needs attention".
+  stale: { label: 'Stale', tone: 'gray', attention: false },
 };
 
 export const KINDS: Record<Kind, { label: string; color: string; initial: string }> = {

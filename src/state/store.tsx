@@ -4,6 +4,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { getBackend, type Backend } from '../lib/backend';
 import { mergeKnownStatus, nameList, normalizeOrgs, plural, slug, STATUS, statusFromDisplay, type FilterKey } from '../lib/orgs';
+import { buildDefinition, canonicalFeature, parseScratchDef, validFeature, type EditionKey, type ScratchFile } from '../lib/scratch';
 import { DEFAULT_SETTINGS, errorText, isSfError, type AppUpdate, type CliInfo, type Org, type Ran, type Settings } from '../lib/types';
 
 export type FirstRun = 'checking' | 'missing' | 'locate' | 'installing' | 'done' | 'found';
@@ -21,6 +22,28 @@ export interface CliUpdState {
   state: 'idle' | 'checking' | 'available' | 'updating' | 'current' | 'error';
   latest?: string;
   error?: string;
+}
+
+export interface ScratchForm {
+  /** Username of the Dev Hub to create from. */
+  hub: string;
+  alias: string;
+  edition: EditionKey;
+  days: number;
+  features: string[];
+  file: ScratchFile | null;
+  setDefault: boolean;
+  phase: 'form' | 'creating';
+  error: string | null;
+  query: string;
+  custom: string;
+}
+
+const NEW_SCRATCH: ScratchForm = { hub: '', alias: '', edition: 'developer', days: 7, features: [], file: null, setDefault: false, phase: 'form', error: null, query: '', custom: '' };
+
+/** Orgs that can create scratch orgs. */
+export function devHubs(orgs: Org[]): Org[] {
+  return orgs.filter((o) => o.isDevHub && o.kind !== 'scratch');
 }
 
 export interface LastCommand {
@@ -53,7 +76,8 @@ export interface State {
   aliasDraft: string | null;
   filter: FilterKey;
   query: string;
-  dialog: 'add' | 'remove' | null;
+  dialog: 'add' | 'remove' | 'scratch' | null;
+  sc: ScratchForm;
   removeTargets: string[];
   removing: boolean;
   cleaning: boolean;
@@ -93,6 +117,7 @@ const initial: State = {
   filter: 'all',
   query: '',
   dialog: null,
+  sc: NEW_SCRATCH,
   removeTargets: [],
   removing: false,
   cleaning: false,
@@ -138,6 +163,8 @@ export const cmd = {
     `sf org login web --instance-url ${url}${alias ? ` --alias ${alias}` : ''}${setDefault ? ' --set-default' : ''}`,
   logout: (o: Org) => `sf org logout --target-org ${o.target} --no-prompt`,
   display: (o: Org) => `sf org display --target-org ${o.target} --json`,
+  scratch: (hub: string, alias: string | null, days: number, setDefault: boolean, file: string | null) =>
+    `sf org create scratch --target-dev-hub ${hub} --definition-file ${file ?? 'scratch-def.json'} --duration-days ${days}${alias ? ` --alias ${alias}` : ''}${setDefault ? ' --set-default' : ''} --wait 15`,
   setDefault: (o: Org | null) => (o ? `sf config set target-org=${o.target} --global` : 'sf config unset target-org --global'),
   setHub: (o: Org | null) => (o ? `sf config set target-dev-hub=${o.target} --global` : 'sf config unset target-dev-hub --global'),
   list: 'sf org list --all --json',
@@ -157,6 +184,12 @@ export interface Actions {
   openAdd(): void;
   startLogin(): void;
   closeDialog(): void;
+  openScratch(hubUsername?: string): void;
+  setScratch(patch: Partial<ScratchForm>): void;
+  toggleFeature(name: string): void;
+  addCustomFeature(): void;
+  importScratchFile(text: string, name: string): void;
+  createScratch(): void;
   saveAlias(): void;
   setCategory(o: Org, kind: 'prod' | 'dev'): void;
   toggleDefault(o: Org): void;
@@ -451,6 +484,72 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         }
       },
 
+      openScratch(hubUsername) {
+        const hubs = devHubs(ref.current.orgs);
+        const hub = hubs.find((o) => o.username === hubUsername) ?? hubs.find((o) => o.isDevHubDefault) ?? hubs[0];
+        set({ dialog: 'scratch', pop: null, sc: { ...NEW_SCRATCH, hub: hub?.username ?? '' } });
+      },
+
+      setScratch(patch) {
+        set((p) => ({ sc: { ...p.sc, ...patch } }));
+      },
+
+      toggleFeature(name) {
+        set((p) => {
+          const on = p.sc.features.includes(name);
+          return { sc: { ...p.sc, error: null, features: on ? p.sc.features.filter((f) => f !== name) : [...p.sc.features, name] } };
+        });
+      },
+
+      addCustomFeature() {
+        const name = canonicalFeature(ref.current.sc.custom);
+        if (!name) return;
+        if (!validFeature(name)) {
+          set((p) => ({ sc: { ...p.sc, error: `"${name}" isn't a feature name. Use letters and numbers, like PersonAccounts or MaxCustomLabels:5.` } }));
+          return;
+        }
+        set((p) => ({ sc: { ...p.sc, custom: '', error: null, features: p.sc.features.includes(name) ? p.sc.features : [...p.sc.features, name] } }));
+      },
+
+      importScratchFile(text, name) {
+        try {
+          const r = parseScratchDef(text, name);
+          set((p) => ({ sc: { ...p.sc, file: r.file, edition: r.edition ?? p.sc.edition, features: r.features, error: null } }));
+        } catch (e) {
+          set((p) => ({ sc: { ...p.sc, error: e instanceof Error ? e.message : String(e) } }));
+        }
+      },
+
+      async createScratch() {
+        const f = ref.current.sc;
+        const hub = find(f.hub);
+        if (!hub) {
+          set((p) => ({ sc: { ...p.sc, error: 'Choose the Dev Hub to create it from.' } }));
+          return;
+        }
+        const alias = slug(f.alias) || null;
+        const days = Math.min(30, Math.max(1, Math.round(f.days) || 7));
+        const definition = buildDefinition(f.file, f.edition, f.features);
+        const line = cmd.scratch(hub.target, alias, days, f.setDefault, f.file?.name ?? null);
+        set((p) => ({ sc: { ...p.sc, phase: 'creating', error: null, days } }));
+        started(line);
+        try {
+          const r = await b().orgCreateScratch(hub.target, alias, days, definition, f.setDefault);
+          record(r);
+          const username = String((r.result as { username?: string } | null)?.username ?? '');
+          await loadOrgs(false);
+          set((p) => ({ dialog: null, filter: 'all', query: '', inspect: username || null, aliasDraft: null, sc: { ...p.sc, phase: 'form' } }));
+          if (username) touch(username);
+          const o = username ? find(username) : null;
+          toast(`Created ${o?.name ?? alias ?? 'your scratch org'}. It lasts ${plural(days, 'day', 'days')}.`);
+        } catch (e) {
+          failed(line, e);
+          const cancelled = isSfError(e) && e.kind === 'cancelled';
+          set((p) => ({ sc: { ...p.sc, phase: 'form', error: cancelled ? null : errorText(e) } }));
+          if (cancelled) toast('Stopped waiting. If Salesforce still finishes it, it will be listed in your Dev Hub.');
+        }
+      },
+
       openAdd() {
         set({ dialog: 'add', pop: null, addPhase: 'form', addEnv: 'prod', addAlias: '', addDomain: '', addDefault: false, addError: null });
       },
@@ -489,6 +588,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       closeDialog() {
         const st = ref.current;
         if (st.dialog === 'add' && st.addPhase === 'waiting') b().orgLoginCancel().catch(() => {});
+        if (st.dialog === 'scratch' && st.sc.phase === 'creating') b().orgCreateScratchCancel().catch(() => {});
         set({ dialog: null });
       },
 

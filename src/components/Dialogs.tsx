@@ -1,12 +1,13 @@
-import { TriangleAlert } from 'lucide-react';
+import { FileJson, Plus, TriangleAlert, X } from 'lucide-react';
 import { useEffect, useRef, type ReactNode } from 'react';
-import { KINDS, slug } from '../lib/orgs';
+import { KINDS, plural, slug } from '../lib/orgs';
+import { buildDefinition, EDITIONS, FEATURES, settingsCount, type EditionKey } from '../lib/scratch';
 import type { Org } from '../lib/types';
-import { addInstanceUrl, cmd, useStore, type AddEnv } from '../state/store';
+import { addInstanceUrl, cmd, devHubs, useStore, type AddEnv } from '../state/store';
 import { useUi } from '../theme/theme';
-import { CmdLine, PrimaryButton, SecondaryButton, Spinner, fieldStyle } from './ui';
+import { CmdLine, IconButton, PrimaryButton, SecondaryButton, Spinner, fieldStyle, srOnly } from './ui';
 
-function Modal({ children, onClose, labelledBy }: { children: ReactNode; onClose: () => void; labelledBy: string }) {
+function Modal({ children, onClose, labelledBy, width = 520 }: { children: ReactNode; onClose: () => void; labelledBy: string; width?: number }) {
   const { t } = useUi();
   const box = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
@@ -16,7 +17,7 @@ function Modal({ children, onClose, labelledBy }: { children: ReactNode; onClose
       if (e.key === 'Escape') closeRef.current();
     };
     window.addEventListener('keydown', onKey);
-    box.current?.querySelector<HTMLElement>('button[role="radio"][aria-checked="true"], input, button:not([disabled])')?.focus();
+    box.current?.querySelector<HTMLElement>('button[role="radio"][aria-checked="true"], input:not([tabindex="-1"]), select, button:not([disabled])')?.focus();
     return () => window.removeEventListener('keydown', onKey);
   }, []);
   return (
@@ -27,7 +28,7 @@ function Modal({ children, onClose, labelledBy }: { children: ReactNode; onClose
         aria-modal="true"
         aria-labelledby={labelledBy}
         style={{
-          width: 520,
+          width,
           maxWidth: '100%',
           maxHeight: '100%',
           overflow: 'auto',
@@ -52,7 +53,12 @@ function Modal({ children, onClose, labelledBy }: { children: ReactNode; onClose
 
 function Footer({ children }: { children: ReactNode }) {
   const { t } = useUi();
-  return <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16, padding: '16px 24px', background: t.dlgFoot, borderTop: t.dlgFootBorder }}>{children}</div>;
+  // Stays at the bottom of a tall dialog so its buttons are always in reach.
+  return (
+    <div style={{ position: 'sticky', bottom: 0, zIndex: 1, display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16, padding: '16px 24px', background: t.dlgFootSticky, borderTop: t.dlgFootBorder }}>
+      {children}
+    </div>
+  );
 }
 
 function Note({ children }: { children: ReactNode }) {
@@ -230,6 +236,259 @@ export function RemoveDialog() {
           {one ? 'Remove' : `Remove ${list.length}`}
         </PrimaryButton>
       </Footer>
+    </Modal>
+  );
+}
+
+function Field({ id, label, children, hint }: { id: string; label: string; children: ReactNode; hint?: ReactNode }) {
+  const { t } = useUi();
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 }}>
+      <label htmlFor={id} style={{ fontSize: 12.5, fontWeight: 600 }}>
+        {label}
+      </label>
+      {children}
+      {hint && <span style={{ fontSize: 12, color: t.text2 }}>{hint}</span>}
+    </div>
+  );
+}
+
+export function ScratchDialog() {
+  const { s, act } = useStore();
+  const { t } = useUi();
+  const f = s.sc;
+  const fileInput = useRef<HTMLInputElement>(null);
+  const hubs = devHubs(s.orgs);
+  const hub = hubs.find((o) => o.username === f.hub) ?? null;
+  const alias = slug(f.alias) || null;
+  const creating = f.phase === 'creating';
+  const close = () => act.closeDialog();
+  const flex = t.dlgBtnFlex;
+  const q = f.query.trim().toLowerCase();
+  const shown = FEATURES.filter((x) => !q || x.name.toLowerCase().includes(q) || x.desc.toLowerCase().includes(q));
+  const groups = [...new Set(shown.map((x) => x.group))];
+  const nSettings = settingsCount(f.file);
+  const line = cmd.scratch(hub?.target ?? '<dev-hub>', alias, f.days, f.setDefault, f.file?.name ?? null);
+
+  const readFile = (file: File | undefined) => {
+    if (!file) return;
+    if (file.size > 64 * 1024) {
+      act.setScratch({ error: `${file.name} is too large to be a scratch org definition.` });
+      return;
+    }
+    file.text().then((text) => act.importScratchFile(text, file.name)).catch(() => act.setScratch({ error: `Couldn't read ${file.name}.` }));
+  };
+
+  return (
+    <Modal onClose={close} labelledBy="od-dlg-title" width={640}>
+      <form
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!creating) act.createScratch();
+        }}
+      >
+        <div style={{ padding: '22px 24px 4px', display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <div>
+            <h2 id="od-dlg-title" style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>
+              New scratch org
+            </h2>
+            <p style={{ margin: '4px 0 0', fontSize: 13, color: t.text2 }}>A fresh, temporary org made by your Dev Hub. Salesforce deletes it when it expires.</p>
+          </div>
+
+          {!creating && !hubs.length && <Note>None of your connections is a Dev Hub. Add your Dev Hub org first, or turn on Dev Hub in its Setup.</Note>}
+
+          {!creating && hubs.length > 0 && (
+            <>
+              <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 150px', gap: 12 }}>
+                <Field id="od-sc-hub" label="Dev Hub" hint={hub && hub.status !== 'connected' && hub.status !== 'stale' ? `${hub.name} shows "${hub.statusLabel}". Creating may fail until it is signed in.` : undefined}>
+                  <select id="od-sc-hub" value={f.hub} onChange={(e) => act.setScratch({ hub: e.target.value, error: null })} style={fieldStyle(t)}>
+                    {hubs.map((o) => (
+                      <option key={o.username} value={o.username}>
+                        {o.name === o.username ? o.username : `${o.name} (${o.username})`}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field id="od-sc-days" label="Lasts">
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <input
+                      id="od-sc-days"
+                      type="number"
+                      min={1}
+                      max={30}
+                      value={f.days}
+                      onChange={(e) => act.setScratch({ days: Number(e.target.value) })}
+                      style={{ ...fieldStyle(t), width: 70 }}
+                    />
+                    <span style={{ fontSize: 13, color: t.text2 }}>days</span>
+                  </div>
+                </Field>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: 12 }}>
+                <Field id="od-sc-alias" label="Name this connection" hint={f.alias && alias !== f.alias.trim() ? `It will be saved as ${alias ?? '(no name)'}.` : undefined}>
+                  <input id="od-sc-alias" type="text" value={f.alias} spellCheck={false} onChange={(e) => act.setScratch({ alias: e.target.value })} placeholder="e.g. feature-checkout" style={fieldStyle(t)} />
+                </Field>
+                <Field id="od-sc-edition" label="Edition">
+                  <select id="od-sc-edition" value={f.edition} onChange={(e) => act.setScratch({ edition: e.target.value as EditionKey })} style={fieldStyle(t)}>
+                    {EDITIONS.map((e) => (
+                      <option key={e.key} value={e.key}>
+                        {e.label}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <span style={{ fontSize: 12.5, fontWeight: 600 }}>Definition file</span>
+                <input
+                  ref={fileInput}
+                  id="od-sc-file"
+                  type="file"
+                  accept=".json,application/json"
+                  aria-label="Definition file"
+                  onChange={(e) => {
+                    readFile(e.target.files?.[0]);
+                    e.target.value = '';
+                  }}
+                  style={srOnly}
+                  tabIndex={-1}
+                />
+                {f.file ? (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 8px 8px 12px', borderRadius: t.cardRadius, background: t.fieldBg, border: t.fieldBorder }}>
+                    <FileJson size={18} strokeWidth={1.8} aria-hidden style={{ color: t.accentText, flex: '0 0 auto' }} />
+                    <span style={{ display: 'flex', flexDirection: 'column', minWidth: 0, flex: 1 }}>
+                      <span style={{ fontSize: 13, fontWeight: 600, overflowWrap: 'anywhere' }}>{f.file.name}</span>
+                      <span style={{ fontSize: 12, color: t.text2 }}>
+                        Edition and features below come from the file. {nSettings ? `It also sets ${plural(nSettings, 'org setting', 'org settings')}.` : ''}
+                      </span>
+                    </span>
+                    <SecondaryButton onClick={() => fileInput.current?.click()} style={{ height: 28, fontSize: 12.5 }}>
+                      Replace
+                    </SecondaryButton>
+                    <IconButton label={`Stop using ${f.file.name}`} onClick={() => act.setScratch({ file: null, features: [], edition: 'developer' })} style={{ width: 28, height: 28 }}>
+                      <X size={13} strokeWidth={2.2} aria-hidden />
+                    </IconButton>
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
+                    <SecondaryButton onClick={() => fileInput.current?.click()}>
+                      <FileJson size={15} strokeWidth={1.9} aria-hidden />
+                      Import a definition file…
+                    </SecondaryButton>
+                    <span style={{ fontSize: 12, color: t.text2 }}>Optional. For example config/project-scratch-def.json from your project.</span>
+                  </div>
+                )}
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <span style={{ fontSize: 12.5, fontWeight: 600, flex: 1 }}>
+                    Features <span style={{ fontWeight: 500, color: t.text2 }}>{f.features.length ? `· ${f.features.length} chosen` : '· optional'}</span>
+                  </span>
+                  <label style={{ display: 'flex', alignItems: 'center', ...fieldStyle(t), width: 220, height: 28 }}>
+                    <span style={srOnly}>Search features</span>
+                    <input type="search" value={f.query} onChange={(e) => act.setScratch({ query: e.target.value })} placeholder="Search features" spellCheck={false} style={{ flex: 1, minWidth: 0, border: 0, padding: 0, background: 'transparent', color: t.text, fontSize: 12.5, outline: 'none' }} />
+                  </label>
+                </div>
+                {f.features.length > 0 && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                    {f.features.map((n) => (
+                      <span key={n} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, height: 26, padding: '0 4px 0 10px', borderRadius: 999, background: t.chipBg, color: t.accentText, fontSize: 12, fontWeight: 600 }}>
+                        {n}
+                        <button type="button" onClick={() => act.toggleFeature(n)} aria-label={`Remove ${n}`} style={{ width: 20, height: 20, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', border: 0, borderRadius: 999, background: 'transparent', color: 'inherit' }}>
+                          <X size={12} strokeWidth={2.4} aria-hidden />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+                <div role="group" aria-label="Features" style={{ maxHeight: 210, overflowY: 'auto', padding: '2px 10px', borderRadius: t.cardRadius, background: t.fieldBg, border: t.fieldBorder }}>
+                  {groups.map((g) => (
+                    <div key={g}>
+                      <div style={{ padding: '10px 2px 4px', fontSize: 11.5, fontWeight: 600, color: t.text2 }}>{g}</div>
+                      {shown
+                        .filter((x) => x.group === g)
+                        .map((x) => (
+                          <label key={x.name} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '6px 2px', fontSize: 13 }}>
+                            <input type="checkbox" checked={f.features.includes(x.name)} onChange={() => act.toggleFeature(x.name)} style={{ width: 15, height: 15, margin: 0, accentColor: t.accent, flex: '0 0 auto' }} />
+                            <span style={{ fontWeight: 600, minWidth: 0 }}>{x.name}</span>
+                            <span style={{ color: t.text2, fontSize: 12, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{x.desc}</span>
+                          </label>
+                        ))}
+                    </div>
+                  ))}
+                  {!shown.length && <div style={{ padding: '14px 2px', fontSize: 12.5, color: t.text2 }}>No listed feature matches. You can add it by name below.</div>}
+                </div>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <label htmlFor="od-sc-custom" style={srOnly}>
+                    Add a feature by name
+                  </label>
+                  <input
+                    id="od-sc-custom"
+                    type="text"
+                    value={f.custom}
+                    spellCheck={false}
+                    onChange={(e) => act.setScratch({ custom: e.target.value, error: null })}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        act.addCustomFeature();
+                      }
+                    }}
+                    placeholder="Another feature by name, like MaxCustomLabels:5"
+                    style={{ ...fieldStyle(t), flex: 1 }}
+                  />
+                  <SecondaryButton onClick={() => act.addCustomFeature()} disabled={!f.custom.trim()}>
+                    <Plus size={14} strokeWidth={2.2} aria-hidden />
+                    Add
+                  </SecondaryButton>
+                </div>
+              </div>
+
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
+                <input type="checkbox" checked={f.setDefault} onChange={() => act.setScratch({ setDefault: !f.setDefault })} style={{ width: 15, height: 15, margin: 0, accentColor: t.accent }} />
+                Also make it the default org for sf in Terminal
+              </label>
+              {f.error && <Note>{f.error}</Note>}
+              {s.settings.showCommands && (
+                <>
+                  <CmdLine>{line}</CmdLine>
+                  <details style={{ fontSize: 12, color: t.text2 }}>
+                    <summary style={{ cursor: 'pointer' }}>Definition file sfDesk will use</summary>
+                    <pre style={{ margin: '6px 0 0', padding: '8px 10px', borderRadius: 6, background: t.codeBg, color: t.text, fontFamily: t.mono, fontSize: 11.5, whiteSpace: 'pre-wrap', userSelect: 'text' }}>
+                      {JSON.stringify(buildDefinition(f.file, f.edition, f.features), null, 2)}
+                    </pre>
+                  </details>
+                </>
+              )}
+            </>
+          )}
+
+          {creating && (
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12, padding: '14px 0 6px', textAlign: 'center' }}>
+              <Spinner size={28} width={3} color={t.accent} />
+              <strong style={{ fontSize: 15 }}>Creating your scratch org</strong>
+              <span style={{ maxWidth: 420, fontSize: 13, color: t.text2 }}>
+                {hub?.name ?? 'Your Dev Hub'} is setting it up. This usually takes 2 to 5 minutes, and this window updates on its own.
+              </span>
+              {s.settings.showCommands && <CmdLine label={null}>{line}</CmdLine>}
+            </div>
+          )}
+        </div>
+        <Footer>
+          <SecondaryButton onClick={close} style={{ flex }}>
+            {creating ? 'Stop waiting' : 'Cancel'}
+          </SecondaryButton>
+          {!creating && (
+            <PrimaryButton type="submit" disabled={!hub} style={{ flex }}>
+              Create scratch org
+            </PrimaryButton>
+          )}
+        </Footer>
+      </form>
     </Modal>
   );
 }
