@@ -4,7 +4,7 @@ import { canSignInAgain, KINDS, relTime } from '../lib/orgs';
 import { useStore } from '../state/store';
 import { ACCENTS, type AccentKey } from '../theme/tokens';
 import { useUi } from '../theme/theme';
-import { KindAvatar, LogoGlyph, PopHeader, Popover, Spinner, StatusDot, Switch } from './ui';
+import { APP_ICONS, AppIcon, KindAvatar, PopHeader, Popover, Spinner, StatusDot, Switch } from './ui';
 
 /** Re-renders every 30 seconds so "2 min ago" style text stays true. */
 export function useTick(ms = 30_000) {
@@ -180,8 +180,8 @@ export function UpdatesPopover() {
   const app = s.appUpd;
   const cli = s.cliUpd;
 
-  type Row = { key: string; title: string; icon: ReactNode; iconBg: string; detail: string; spin?: boolean; ok?: boolean; btn?: string; act?: () => void; bar?: number | null | 'indet'; cmd?: string; err?: boolean };
-  const appRow: Row = { key: 'app', title: 'sfDesk', icon: <LogoGlyph size={15} />, iconBg: t.logoBg, detail: '' };
+  type Row = { key: string; title: string; icon: ReactNode; iconBg?: string; detail: string; spin?: boolean; ok?: boolean; btn?: string; act?: () => void; bar?: number | null | 'indet'; cmd?: string; err?: boolean };
+  const appRow: Row = { key: 'app', title: 'sfDesk', icon: <AppIcon size={30} />, detail: '' };
   if (app.state === 'checking' || app.state === 'idle') Object.assign(appRow, { detail: 'Checking…', spin: true });
   else if (app.state === 'available') Object.assign(appRow, { detail: `Version ${app.version} is available · you have ${s.appVersion}`, btn: 'Update', act: () => act.runAppUpdate() });
   else if (app.state === 'downloading') Object.assign(appRow, { detail: `Downloading version ${app.version}…`, bar: app.pct ?? 'indet' });
@@ -204,9 +204,13 @@ export function UpdatesPopover() {
       {[appRow, cliRow].map((r) => (
         <div key={r.key} style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: 12, borderRadius: t.cardRadius, background: t.codeBg }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <span aria-hidden style={{ flex: '0 0 auto', width: 30, height: 30, borderRadius: t.avatarRadius, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: r.iconBg, color: '#ffffff' }}>
-              {r.icon}
-            </span>
+            {r.iconBg ? (
+              <span aria-hidden style={{ flex: '0 0 auto', width: 30, height: 30, borderRadius: t.avatarRadius, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: r.iconBg, color: '#ffffff' }}>
+                {r.icon}
+              </span>
+            ) : (
+              r.icon
+            )}
             <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 1 }}>
               <span style={{ fontSize: 13, fontWeight: 600 }}>{r.title}</span>
               <span style={{ fontSize: 12, color: r.err ? t.danger : t.text2, overflowWrap: 'anywhere' }}>{r.detail}</span>
@@ -247,7 +251,7 @@ export function UpdatesPopover() {
 
 export function SettingsPopover() {
   const { s, act } = useStore();
-  const { t, seg, dark } = useUi();
+  const { t, seg, dark, mac } = useUi();
   if (s.pop !== 'settings') return null;
   const themes = [
     { key: 'system', label: 'Match system' },
@@ -289,6 +293,28 @@ export function SettingsPopover() {
             );
           })}
         </div>
+      </div>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <span style={{ fontSize: 12, fontWeight: 600, color: t.text2 }}>App icon</span>
+        <div role="group" aria-label="App icon" style={{ display: 'flex', gap: 8 }}>
+          {APP_ICONS.map((i) => {
+            const on = s.settings.appIcon === i.key;
+            return (
+              <button
+                key={i.key}
+                type="button"
+                onClick={() => act.updateSettings({ appIcon: i.key })}
+                aria-pressed={on}
+                aria-label={`${i.label} icon`}
+                style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, width: 72, padding: '8px 0 6px', borderRadius: 12, border: `2px solid ${on ? t.accent : 'transparent'}`, background: on ? t.selBg : 'transparent', color: t.text }}
+              >
+                <img src={i.src} width={40} height={40} alt="" draggable={false} />
+                <span style={{ fontSize: 12, fontWeight: on ? 600 : 400 }}>{i.label}</span>
+              </button>
+            );
+          })}
+        </div>
+        <span style={{ fontSize: 11.5, lineHeight: 1.4, color: t.text2 }}>{mac ? 'Shows in the Dock while sfDesk is open.' : 'Shows in the taskbar while sfDesk is open.'}</span>
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', borderTop: `1px solid ${t.divider}`, paddingTop: 2 }}>
         <Switch

@@ -26,6 +26,8 @@ pub struct Settings {
     pub last_used: BTreeMap<String, i64>,
     /// Group the list by org type.
     pub group_by_type: bool,
+    /// The icon shown in the Dock or taskbar: "orgs" or "sf".
+    pub app_icon: String,
 }
 
 impl Default for Settings {
@@ -40,6 +42,7 @@ impl Default for Settings {
             sf_path: None,
             last_used: BTreeMap::new(),
             group_by_type: true,
+            app_icon: crate::icon::DEFAULT.into(),
         }
     }
 }
@@ -71,8 +74,13 @@ impl Settings {
         if !["system", "light", "dark", "colorful"].contains(&self.theme.as_str()) {
             self.theme = "system".into();
         }
-        if !["ocean", "grape", "sunset", "forest", "rose", "graphite"].contains(&self.accent.as_str()) {
+        if !["ocean", "grape", "sunset", "forest", "rose", "graphite"]
+            .contains(&self.accent.as_str())
+        {
             self.accent = "ocean".into();
+        }
+        if !crate::icon::CHOICES.contains(&self.app_icon.as_str()) {
+            self.app_icon = crate::icon::DEFAULT.into();
         }
         self.categories.retain(|_, v| v == "prod" || v == "dev");
         self
@@ -86,13 +94,17 @@ mod tests {
     #[test]
     fn round_trip_and_sanitize() {
         let dir = std::env::temp_dir().join(format!("sfdesk-test-{}", std::process::id()));
-        let mut s = Settings::default();
-        s.theme = "neon".into();
+        let mut s = Settings {
+            theme: "neon".into(),
+            app_icon: "../../evil".into(),
+            ..Settings::default()
+        };
         s.categories.insert("a@b.c".into(), "dev".into());
         s.categories.insert("x@y.z".into(), "weird".into());
         s.save(&dir).unwrap();
         let back = Settings::load(&dir);
         assert_eq!(back.theme, "system");
+        assert_eq!(back.app_icon, "orgs");
         assert_eq!(back.categories.len(), 1);
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -103,5 +115,6 @@ mod tests {
         assert_eq!(s.accent, "rose");
         assert!(s.auto_update_check);
         assert!(s.group_by_type);
+        assert_eq!(s.app_icon, "orgs");
     }
 }

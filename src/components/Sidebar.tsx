@@ -1,7 +1,7 @@
 import { ChevronsUpDown, Cloud, Download, Menu, Settings as Gear, SquareTerminal } from 'lucide-react';
 import { useStore } from '../state/store';
 import { useUi } from '../theme/theme';
-import { KindAvatar, LogoTile, StatusDot } from './ui';
+import { AppIcon, KindAvatar, StatusDot } from './ui';
 
 export function Sidebar({ fakeLights }: { fakeLights: boolean }) {
   const { s, act } = useStore();
@@ -101,7 +101,7 @@ export function Sidebar({ fakeLights }: { fakeLights: boolean }) {
 
         <div style={{ padding: 12, borderRadius: t.cardRadius, background: t.cliCardBg, border: t.cliCardBorder, display: 'flex', flexDirection: 'column', gap: 10 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <LogoTile />
+            <AppIcon size={28} />
             <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
               <span style={{ fontSize: 12.5, fontWeight: 600 }}>sfDesk</span>
               <span style={{ fontSize: 11.5, color: t.sideText2 }}>{appLine}</span>

@@ -53,7 +53,9 @@ pub fn verify(path: &Path) -> Result<(), SfError> {
         if out.status.success() && text.contains("signed") && text.contains("Salesforce") {
             return Ok(());
         }
-        return Err(SfError::Invalid("The installer isn't signed by Salesforce, so it was not opened.".into()));
+        return Err(SfError::Invalid(
+            "The installer isn't signed by Salesforce, so it was not opened.".into(),
+        ));
     }
     #[cfg(windows)]
     {
@@ -66,7 +68,9 @@ pub fn verify(path: &Path) -> Result<(), SfError> {
         if text.trim_start().starts_with("Valid|") && text.contains("Salesforce") {
             return Ok(());
         }
-        return Err(SfError::Invalid("The installer isn't signed by Salesforce, so it was not opened.".into()));
+        return Err(SfError::Invalid(
+            "The installer isn't signed by Salesforce, so it was not opened.".into(),
+        ));
     }
     #[allow(unreachable_code)]
     {
@@ -80,24 +84,36 @@ pub fn verify(path: &Path) -> Result<(), SfError> {
 pub fn run(path: &Path) -> Result<(), SfError> {
     #[cfg(target_os = "macos")]
     {
-        let status = std::process::Command::new("/usr/bin/open").arg("-W").arg(path).status()?;
+        let status = std::process::Command::new("/usr/bin/open")
+            .arg("-W")
+            .arg(path)
+            .status()?;
         if status.success() {
             return Ok(());
         }
-        return Err(SfError::Invalid("The installer closed before it finished.".into()));
+        return Err(SfError::Invalid(
+            "The installer closed before it finished.".into(),
+        ));
     }
     #[cfg(windows)]
     {
         // Start-Process goes through ShellExecute, which shows the UAC prompt the
         // installer asks for; a plain CreateProcess would fail with "elevation required".
         let status = std::process::Command::new("powershell.exe")
-            .args(["-NoProfile", "-NonInteractive", "-Command", "Start-Process -FilePath $env:SFDESK_FILE -Wait"])
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                "Start-Process -FilePath $env:SFDESK_FILE -Wait",
+            ])
             .env("SFDESK_FILE", path)
             .status()?;
         if status.success() {
             return Ok(());
         }
-        return Err(SfError::Invalid("The installer closed before it finished.".into()));
+        return Err(SfError::Invalid(
+            "The installer closed before it finished.".into(),
+        ));
     }
     #[allow(unreachable_code)]
     {

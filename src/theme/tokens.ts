@@ -70,7 +70,6 @@ export function tokens(platform: Platform, theme: Theme, a: Accent): Tokens {
     t.winBorder = dark ? '1px solid rgba(255,255,255,0.08)' : col ? '1px solid rgba(255,255,255,0.22)' : '1px solid rgba(0,0,0,0.10)';
   }
   t.winShadow = dark ? '0 30px 80px rgba(0,0,0,0.55), 0 0 0 0.5px rgba(0,0,0,0.6)' : '0 30px 80px rgba(20,30,60,0.28), 0 0 0 0.5px rgba(0,0,0,0.10)';
-  t.logoBg = `linear-gradient(135deg, ${a.fill}, ${w[1]})`;
 
   t.sideText = onGlass ? '#ffffff' : mac ? '#1d1d1f' : '#1a1a1a';
   t.sideText2 = onGlass ? 'rgba(255,255,255,0.76)' : '#55565e';

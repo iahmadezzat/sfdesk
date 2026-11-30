@@ -1,6 +1,7 @@
 //! The only actions the UI can ask for. Each one builds a fixed sf command from
 //! validated values; there is no way to run an arbitrary command.
 
+use crate::icon;
 use crate::install;
 use crate::settings::Settings;
 use crate::sf::{self, exec, parse_json, Ran, Sf, SfError};
@@ -79,11 +80,25 @@ pub async fn cli_info(state: State<'_, AppState>) -> R<CliInfo> {
     let installer = install::installer_file().map(str::to_owned);
     let s = match get_sf(&state).await {
         Ok(s) => s,
-        Err(SfError::NotFound) => return Ok(CliInfo { installer, ..Default::default() }),
+        Err(SfError::NotFound) => {
+            return Ok(CliInfo {
+                installer,
+                ..Default::default()
+            })
+        }
         Err(e) => return Err(e),
     };
-    let out = exec(&s.path, &args(&["version", "--json"]), None, s.env_path.as_ref(), QUICK).await?;
-    let (version, node) = parse_json(&out.stdout).map(|v| version_from(&v)).unwrap_or((None, None));
+    let out = exec(
+        &s.path,
+        &args(&["version", "--json"]),
+        None,
+        s.env_path.as_ref(),
+        QUICK,
+    )
+    .await?;
+    let (version, node) = parse_json(&out.stdout)
+        .map(|v| version_from(&v))
+        .unwrap_or((None, None));
     Ok(CliInfo {
         found: true,
         path: Some(s.path.to_string_lossy().into_owned()),
@@ -105,7 +120,9 @@ pub async fn cli_rescan(state: State<'_, AppState>) -> R<CliInfo> {
 #[tauri::command]
 pub async fn cli_locate(state: State<'_, AppState>, path: String) -> R<CliInfo> {
     if !sf::is_sf_file(Path::new(&path)) {
-        return Err(SfError::Invalid("Pick the file called sf (sf.cmd on Windows).".into()));
+        return Err(SfError::Invalid(
+            "Pick the file called sf (sf.cmd on Windows).".into(),
+        ));
     }
     {
         let mut st = state.settings.lock().map_err(join_err)?;
@@ -144,21 +161,36 @@ pub async fn cli_update(state: State<'_, AppState>) -> R<Ran> {
     let s = get_sf(&state).await?;
     if s.is_npm_install() {
         let env_path = s.env_path.clone().unwrap_or_default();
-        let npm = which::which_in("npm", Some(&env_path), std::env::temp_dir())
-            .map_err(|_| SfError::Invalid("npm was not found, so the CLI can't be updated from here.".into()))?;
+        let npm = which::which_in("npm", Some(&env_path), std::env::temp_dir()).map_err(|_| {
+            SfError::Invalid("npm was not found, so the CLI can't be updated from here.".into())
+        })?;
         let a = args(&["install", "--global", "@salesforce/cli@latest"]);
         let out = exec(&npm, &a, None, s.env_path.as_ref(), LONG).await?;
         if !out.status_ok {
-            return Err(SfError::Command { message: last_line(&out.stderr), name: None });
+            return Err(SfError::Command {
+                message: last_line(&out.stderr),
+                name: None,
+            });
         }
-        return Ok(Ran { command: sf::display_command("npm", &a), ms: out.ms, result: Value::Null });
+        return Ok(Ran {
+            command: sf::display_command("npm", &a),
+            ms: out.ms,
+            result: Value::Null,
+        });
     }
     let a = args(&["update", "stable"]);
     let out = exec(&s.path, &a, None, s.env_path.as_ref(), LONG).await?;
     if !out.status_ok {
-        return Err(SfError::Command { message: last_line(&out.stderr), name: None });
+        return Err(SfError::Command {
+            message: last_line(&out.stderr),
+            name: None,
+        });
     }
-    Ok(Ran { command: sf::display_command("sf", &a), ms: out.ms, result: Value::Null })
+    Ok(Ran {
+        command: sf::display_command("sf", &a),
+        ms: out.ms,
+        result: Value::Null,
+    })
 }
 
 fn last_line(s: &str) -> String {
@@ -183,20 +215,29 @@ pub async fn cli_install(app: AppHandle, state: State<'_, AppState>) -> R<CliInf
         let _ = app.emit("install-progress", InstallProgress { step });
     };
     emit(0);
-    let file = tauri::async_runtime::spawn_blocking(install::download).await.map_err(join_err)??;
+    let file = tauri::async_runtime::spawn_blocking(install::download)
+        .await
+        .map_err(join_err)??;
     emit(1);
     let f2 = file.clone();
-    tauri::async_runtime::spawn_blocking(move || install::verify(&f2)).await.map_err(join_err)??;
+    tauri::async_runtime::spawn_blocking(move || install::verify(&f2))
+        .await
+        .map_err(join_err)??;
     emit(2);
     let f3 = file.clone();
-    tauri::async_runtime::spawn_blocking(move || install::run(&f3)).await.map_err(join_err)??;
+    tauri::async_runtime::spawn_blocking(move || install::run(&f3))
+        .await
+        .map_err(join_err)??;
     emit(3);
     if let Some(dir) = file.parent() {
         let _ = std::fs::remove_dir_all(dir);
     }
     let info = cli_rescan(state).await?;
     if !info.found {
-        return Err(SfError::Invalid("The installer finished, but sf still wasn't found. If you cancelled it, try again.".into()));
+        return Err(SfError::Invalid(
+            "The installer finished, but sf still wasn't found. If you cancelled it, try again."
+                .into(),
+        ));
     }
     emit(4);
     Ok(info)
@@ -222,12 +263,21 @@ pub async fn org_list(state: State<'_, AppState>, check_status: bool) -> R<Ran> 
 pub async fn org_display(state: State<'_, AppState>, target: String) -> R<Ran> {
     let t = sf::check_target(&target)?;
     let s = get_sf(&state).await?;
-    s.run(&args(&["org", "display", "--target-org", &t, "--json"]), QUICK).await
+    s.run(
+        &args(&["org", "display", "--target-org", &t, "--json"]),
+        QUICK,
+    )
+    .await
 }
 
 /// Opens an org in the browser. `page` is "home" or "setup"; nothing else is accepted.
 #[tauri::command]
-pub async fn org_open(state: State<'_, AppState>, target: String, page: String, private: bool) -> R<Ran> {
+pub async fn org_open(
+    state: State<'_, AppState>,
+    target: String,
+    page: String,
+    private: bool,
+) -> R<Ran> {
     let t = sf::check_target(&target)?;
     let mut a = args(&["org", "open", "--target-org", &t]);
     match page.as_str() {
@@ -291,8 +341,14 @@ impl TempDefinition {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos())
             .unwrap_or_default();
-        let path = std::env::temp_dir().join(format!("sfdesk-scratch-{}-{nanos}.json", std::process::id()));
-        let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&path)?;
+        let path = std::env::temp_dir().join(format!(
+            "sfdesk-scratch-{}-{nanos}.json",
+            std::process::id()
+        ));
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)?;
         f.write_all(text.as_bytes())?;
         Ok(Self(path))
     }
@@ -317,13 +373,28 @@ pub async fn org_create_scratch(
 ) -> R<Ran> {
     let hub = sf::check_target(&hub)?;
     if !(1..=30).contains(&days) {
-        return Err(SfError::Invalid("A scratch org can last from 1 to 30 days.".into()));
+        return Err(SfError::Invalid(
+            "A scratch org can last from 1 to 30 days.".into(),
+        ));
     }
     let text = sf::check_definition(&definition)?;
     let file = TempDefinition::write(&text)?;
     let days = days.to_string();
-    let mut a = args(&["org", "create", "scratch", "--target-dev-hub", &hub, "--duration-days", &days, "--wait", "15"]);
-    a.extend(["--definition-file".to_string(), file.0.to_string_lossy().into_owned()]);
+    let mut a = args(&[
+        "org",
+        "create",
+        "scratch",
+        "--target-dev-hub",
+        &hub,
+        "--duration-days",
+        &days,
+        "--wait",
+        "15",
+    ]);
+    a.extend([
+        "--definition-file".to_string(),
+        file.0.to_string_lossy().into_owned(),
+    ]);
     if let Some(al) = alias.filter(|s| !s.is_empty()) {
         a.extend(["--alias".to_string(), sf::check_alias(&al)?]);
     }
@@ -358,7 +429,11 @@ pub fn org_create_scratch_cancel(state: State<'_, AppState>) -> R<()> {
 pub async fn org_logout(state: State<'_, AppState>, target: String) -> R<Ran> {
     let t = sf::check_target(&target)?;
     let s = get_sf(&state).await?;
-    s.run(&args(&["org", "logout", "--target-org", &t, "--no-prompt", "--json"]), QUICK).await
+    s.run(
+        &args(&["org", "logout", "--target-org", &t, "--no-prompt", "--json"]),
+        QUICK,
+    )
+    .await
 }
 
 /// Renames a connection: sets the new alias, then removes the old one.
@@ -372,29 +447,50 @@ pub async fn alias_set(
     let al = sf::check_alias(&alias)?;
     let user = sf::check_target(&username)?;
     let s = get_sf(&state).await?;
-    let set = s.run(&args(&["alias", "set", &format!("{al}={user}"), "--json"]), QUICK).await?;
+    let set = s
+        .run(
+            &args(&["alias", "set", &format!("{al}={user}"), "--json"]),
+            QUICK,
+        )
+        .await?;
     let mut command = set.command;
     let mut ms = set.ms;
     if let Some(old) = old_alias.filter(|o| !o.is_empty() && *o != al) {
         let old = sf::check_alias(&old)?;
-        let unset = s.run(&args(&["alias", "unset", &old, "--json"]), QUICK).await?;
+        let unset = s
+            .run(&args(&["alias", "unset", &old, "--json"]), QUICK)
+            .await?;
         command = format!("{command}  ·  {}", unset.command);
         ms += unset.ms;
     }
-    Ok(Ran { command, ms, result: Value::Null })
+    Ok(Ran {
+        command,
+        ms,
+        result: Value::Null,
+    })
 }
 
 /// Sets or clears the sf CLI's global default org or Dev Hub. This is what sf
 /// uses in Terminal; it is separate from sfDesk's active connection.
 #[tauri::command]
-pub async fn config_default(state: State<'_, AppState>, kind: String, target: Option<String>) -> R<Ran> {
+pub async fn config_default(
+    state: State<'_, AppState>,
+    kind: String,
+    target: Option<String>,
+) -> R<Ran> {
     let key = match kind.as_str() {
         "org" => "target-org",
         "devhub" => "target-dev-hub",
         _ => return Err(SfError::Invalid("Unknown setting.".into())),
     };
     let a = match target {
-        Some(t) => args(&["config", "set", &format!("{key}={}", sf::check_target(&t)?), "--global", "--json"]),
+        Some(t) => args(&[
+            "config",
+            "set",
+            &format!("{key}={}", sf::check_target(&t)?),
+            "--global",
+            "--json",
+        ]),
         None => args(&["config", "unset", key, "--global", "--json"]),
     };
     let s = get_sf(&state).await?;
@@ -411,13 +507,20 @@ pub fn settings_get(state: State<'_, AppState>) -> R<Settings> {
 }
 
 #[tauri::command]
-pub fn settings_set(state: State<'_, AppState>, settings: Settings) -> R<Settings> {
+pub fn settings_set(app: AppHandle, state: State<'_, AppState>, settings: Settings) -> R<Settings> {
     let clean = settings.sanitized();
     let mut st = state.settings.lock().map_err(join_err)?;
+    let icon_changed = st.app_icon != clean.app_icon;
     // The sf path is only changed through cli_locate, which checks it.
     let keep_path = st.sf_path.clone();
-    *st = Settings { sf_path: keep_path, ..clean };
+    *st = Settings {
+        sf_path: keep_path,
+        ..clean
+    };
     st.save(&state.dir)?;
+    if icon_changed {
+        icon::apply(&app, &st.app_icon);
+    }
     Ok(st.clone())
 }
 
@@ -429,7 +532,10 @@ mod tests {
     #[test]
     fn reads_versions() {
         let v = json!({"cliVersion": "@salesforce/cli/2.159.7", "nodeVersion": "node-v22.23.5"});
-        assert_eq!(version_from(&v), (Some("2.159.7".into()), Some("22.23.5".into())));
+        assert_eq!(
+            version_from(&v),
+            (Some("2.159.7".into()), Some("22.23.5".into()))
+        );
         let wrapped = json!({"status": 0, "result": v});
         assert_eq!(version_from(&wrapped).0.as_deref(), Some("2.159.7"));
     }

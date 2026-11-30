@@ -1,4 +1,5 @@
 mod commands;
+mod icon;
 mod install;
 mod settings;
 mod sf;
@@ -15,6 +16,10 @@ pub fn run() {
         .setup(|app| {
             let dir = app.path().app_config_dir()?;
             let settings = Settings::load(&dir);
+            // The installed app carries the default icon, so only another choice needs applying.
+            if settings.app_icon != icon::DEFAULT {
+                icon::apply(app.handle(), &settings.app_icon);
+            }
             app.manage(AppState {
                 sf: tokio::sync::Mutex::new(None),
                 settings: std::sync::Mutex::new(settings),

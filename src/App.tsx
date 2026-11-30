@@ -5,7 +5,7 @@ import { FirstRun } from './components/FirstRun';
 import { Inspector } from './components/Inspector';
 import { ActivePicker, BulkBar, LastCommand, SettingsPopover, Toast, UpdatesPopover } from './components/Overlays';
 import { Sidebar } from './components/Sidebar';
-import { LogoGlyph } from './components/ui';
+import { AppIcon } from './components/ui';
 import { getBackend } from './lib/backend';
 import { StoreProvider, useStore } from './state/store';
 import { detectPlatform, type Platform } from './theme/tokens';
@@ -127,9 +127,7 @@ function Shell() {
     >
       {fakeTitleBar && (
         <div aria-hidden style={{ flex: '0 0 auto', display: 'flex', alignItems: 'center', gap: 10, height: 44, paddingLeft: 16, color: t.sideText }}>
-          <span style={{ width: 18, height: 18, borderRadius: 5, background: t.logoBg, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: '#ffffff' }}>
-            <LogoGlyph size={12} />
-          </span>
+          <AppIcon size={18} />
           <span style={{ fontSize: 12 }}>sfDesk</span>
           <span style={{ flex: 1 }} />
           <span style={{ display: 'flex', height: '100%' }}>

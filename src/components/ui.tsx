@@ -3,8 +3,11 @@
 import type { ButtonHTMLAttributes, CSSProperties, ReactNode } from 'react';
 import { Building2, Code, Copy, Hourglass, X } from 'lucide-react';
 import { useUi } from '../theme/theme';
+import { useStore } from '../state/store';
 import { KINDS, STATUS, type ToneKey } from '../lib/orgs';
-import type { Kind, StatusKey } from '../lib/types';
+import type { Kind, Settings, StatusKey } from '../lib/types';
+import iconOrgs from '../assets/icon-orgs.svg';
+import iconSf from '../assets/icon-sf.svg';
 
 type BtnProps = ButtonHTMLAttributes<HTMLButtonElement> & { style?: CSSProperties };
 
@@ -209,22 +212,17 @@ export function KindAvatar({ kind, size = 30, letter, radius }: { kind: Kind; si
 }
 
 /** The sfDesk mark: a deck with a card on top. */
-export function LogoGlyph({ size = 14, stroke = 2.4 }: { size?: number; stroke?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={stroke} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <rect x="4" y="9" width="16" height="11" rx="2.5" />
-      <path d="M7 5.5h10" />
-    </svg>
-  );
-}
+/** The app icons a person can pick in Settings. The installed app uses the first one. */
+export const APP_ICONS: { key: Settings['appIcon']; label: string; src: string }[] = [
+  { key: 'orgs', label: 'Orgs', src: iconOrgs },
+  { key: 'sf', label: 'sf', src: iconSf },
+];
 
-export function LogoTile({ size = 26, radius, glyph = 14 }: { size?: number; radius?: string; glyph?: number }) {
-  const { t } = useUi();
-  return (
-    <span aria-hidden style={{ flex: '0 0 auto', width: size, height: size, borderRadius: radius ?? t.avatarRadius, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: t.logoBg, color: '#ffffff' }}>
-      <LogoGlyph size={glyph} />
-    </span>
-  );
+/** sfDesk's icon, as picked in Settings. */
+export function AppIcon({ size = 26, style }: { size?: number; style?: CSSProperties }) {
+  const { s } = useStore();
+  const icon = APP_ICONS.find((i) => i.key === s.settings.appIcon) ?? APP_ICONS[0];
+  return <img src={icon.src} width={size} height={size} alt="" aria-hidden draggable={false} style={{ flex: '0 0 auto', display: 'block', ...style }} />;
 }
 
 export function CmdLine({ children, label = 'Runs' }: { children: ReactNode; label?: string | null }) {

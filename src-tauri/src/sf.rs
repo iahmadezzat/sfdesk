@@ -33,7 +33,10 @@ pub enum SfError {
     #[error("{0}")]
     Invalid(String),
     #[error("{message}")]
-    Command { message: String, name: Option<String> },
+    Command {
+        message: String,
+        name: Option<String>,
+    },
     #[error("The command took too long and was stopped.")]
     Timeout,
     #[error("Cancelled.")]
@@ -120,7 +123,11 @@ impl Sf {
             None => Value::Null,
         };
         scrub(&mut result);
-        Ok(Ran { command, ms: out.ms, result })
+        Ok(Ran {
+            command,
+            ms: out.ms,
+            result,
+        })
     }
 }
 
@@ -146,7 +153,11 @@ pub async fn exec(
         .env("SF_USE_PROGRESS_BAR", "false")
         .env("NO_COLOR", "1")
         .env("FORCE_COLOR", "0")
-        .stdin(if stdin.is_some() { Stdio::piped() } else { Stdio::null() })
+        .stdin(if stdin.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
@@ -198,7 +209,10 @@ fn command_error(parsed: Option<&Value>, stderr: &str) -> SfError {
         .map(str::trim)
         .find(|l| !l.is_empty())
         .unwrap_or("The command failed.");
-    SfError::Command { message: line.to_owned(), name: None }
+    SfError::Command {
+        message: line.to_owned(),
+        name: None,
+    }
 }
 
 /// Removes credential-like fields anywhere in a JSON value.
@@ -226,7 +240,10 @@ pub fn display_command(program: &str, args: &[String]) -> String {
     let mut s = program.to_owned();
     for a in args {
         s.push(' ');
-        if a.is_empty() || a.chars().any(|c| c.is_whitespace() || c == '"' || c == '\'') {
+        if a.is_empty()
+            || a.chars()
+                .any(|c| c.is_whitespace() || c == '"' || c == '\'')
+        {
             s.push('"');
             s.push_str(&a.replace('"', "\\\""));
             s.push('"');
@@ -246,7 +263,8 @@ pub fn check_alias(a: &str) -> Result<String, SfError> {
     let ok = !a.is_empty()
         && a.len() <= 80
         && !a.starts_with('-')
-        && a.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'));
+        && a.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'));
     if ok {
         Ok(a.to_owned())
     } else {
@@ -261,13 +279,14 @@ pub fn check_target(t: &str) -> Result<String, SfError> {
     let ok = !t.is_empty()
         && t.len() <= 255
         && !t.starts_with('-')
-        && t
-            .chars()
+        && t.chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '@' | '+'));
     if ok {
         Ok(t.to_owned())
     } else {
-        Err(SfError::Invalid("That connection name or username isn't valid.".into()))
+        Err(SfError::Invalid(
+            "That connection name or username isn't valid.".into(),
+        ))
     }
 }
 
@@ -291,15 +310,24 @@ const MAX_DEFINITION: usize = 64 * 1024;
 /// (optionally with a number, like `MaxCustomLabels:5000`). Returns the JSON to write.
 pub fn check_definition(def: &Value) -> Result<String, SfError> {
     let bad = |m: &str| SfError::Invalid(m.to_owned());
-    let obj = def.as_object().ok_or_else(|| bad("The scratch org definition must be a JSON object."))?;
+    let obj = def
+        .as_object()
+        .ok_or_else(|| bad("The scratch org definition must be a JSON object."))?;
     if let Some(e) = obj.get("edition") {
-        let e = e.as_str().unwrap_or_default().trim().to_ascii_lowercase().replace(' ', "-");
+        let e = e
+            .as_str()
+            .unwrap_or_default()
+            .trim()
+            .to_ascii_lowercase()
+            .replace(' ', "-");
         if !EDITIONS.contains(&e.as_str()) {
             return Err(bad("That edition isn't one a scratch org can use."));
         }
     }
     if let Some(f) = obj.get("features") {
-        let list = f.as_array().ok_or_else(|| bad("Features must be a list of names."))?;
+        let list = f
+            .as_array()
+            .ok_or_else(|| bad("Features must be a list of names."))?;
         for item in list {
             let name = item.as_str().unwrap_or_default();
             let (base, qty) = name.split_once(':').unwrap_or((name, ""));
@@ -311,7 +339,9 @@ pub fn check_definition(def: &Value) -> Result<String, SfError> {
                 && qty.len() <= 9
                 && qty.chars().all(|c| c.is_ascii_digit());
             if !ok {
-                return Err(SfError::Invalid(format!("\"{name}\" isn't a valid scratch org feature name.")));
+                return Err(SfError::Invalid(format!(
+                    "\"{name}\" isn't a valid scratch org feature name."
+                )));
             }
         }
     }
@@ -331,13 +361,19 @@ pub fn check_instance_url(u: &str) -> Result<String, SfError> {
         ".cloudforce.com",
         ".sfcrmproducts.cn",
     ];
-    let bad = || SfError::Invalid("Use an https:// address on a Salesforce domain, such as https://yourcompany.my.salesforce.com".into());
+    let bad = || {
+        SfError::Invalid("Use an https:// address on a Salesforce domain, such as https://yourcompany.my.salesforce.com".into())
+    };
     let rest = u.strip_prefix("https://").ok_or_else(bad)?;
     let host = rest.trim_end_matches('/');
     let host_ok = !host.is_empty()
         && host.len() <= 253
-        && host.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
-        && SUFFIXES.iter().any(|s| host.to_ascii_lowercase().ends_with(s));
+        && host
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
+        && SUFFIXES
+            .iter()
+            .any(|s| host.to_ascii_lowercase().ends_with(s));
     if host_ok {
         Ok(format!("https://{}", host.to_ascii_lowercase()))
     } else {
@@ -400,12 +436,22 @@ fn extra_dirs() -> Vec<PathBuf> {
     #[cfg(unix)]
     {
         dirs.extend(
-            ["/usr/local/bin", "/opt/homebrew/bin", "/usr/local/lib/sf/bin", "/usr/bin"]
-                .iter()
-                .map(PathBuf::from),
+            [
+                "/usr/local/bin",
+                "/opt/homebrew/bin",
+                "/usr/local/lib/sf/bin",
+                "/usr/bin",
+            ]
+            .iter()
+            .map(PathBuf::from),
         );
         if let Some(h) = home() {
-            for rel in [".npm-global/bin", ".volta/bin", ".local/bin", ".local/share/sf/client/bin"] {
+            for rel in [
+                ".npm-global/bin",
+                ".volta/bin",
+                ".local/bin",
+                ".local/share/sf/client/bin",
+            ] {
                 dirs.push(h.join(rel));
             }
             if let Ok(entries) = std::fs::read_dir(h.join(".nvm/versions/node")) {
@@ -454,12 +500,18 @@ pub fn locate(user_path: Option<&str>) -> Result<Sf, SfError> {
     if let Some(p) = user_path {
         let pb = PathBuf::from(p);
         if is_sf_file(&pb) {
-            return Ok(Sf { path: pb, env_path: Some(env_path) });
+            return Ok(Sf {
+                path: pb,
+                env_path: Some(env_path),
+            });
         }
     }
     let cwd = std::env::temp_dir();
     match which::which_in("sf", Some(&env_path), cwd) {
-        Ok(path) => Ok(Sf { path, env_path: Some(env_path) }),
+        Ok(path) => Ok(Sf {
+            path,
+            env_path: Some(env_path),
+        }),
         Err(_) => Err(SfError::NotFound),
     }
 }
@@ -545,7 +597,10 @@ mod tests {
 
     #[test]
     fn displays_commands() {
-        let args: Vec<String> = ["org", "open", "--path", "a b"].iter().map(|s| s.to_string()).collect();
+        let args: Vec<String> = ["org", "open", "--path", "a b"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
         assert_eq!(display_command("sf", &args), "sf org open --path \"a b\"");
     }
 }

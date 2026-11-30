@@ -76,6 +76,7 @@ export interface Settings {
   sfPath: string | null;
   lastUsed: Record<string, number>;
   groupByType: boolean;
+  appIcon: 'orgs' | 'sf';
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -88,6 +89,7 @@ export const DEFAULT_SETTINGS: Settings = {
   sfPath: null,
   lastUsed: {},
   groupByType: true,
+  appIcon: 'orgs',
 };
 
 /** A downloadable new version of sfDesk itself. */

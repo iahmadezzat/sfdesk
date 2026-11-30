@@ -1,7 +1,7 @@
 import { Check, TriangleAlert } from 'lucide-react';
 import { useStore } from '../state/store';
 import { useUi } from '../theme/theme';
-import { LogoGlyph, PrimaryButton, SecondaryButton, Spinner, fieldStyle } from './ui';
+import { AppIcon, PrimaryButton, SecondaryButton, Spinner, fieldStyle } from './ui';
 
 const OTHER_WAYS = 'https://developer.salesforce.com/tools/salesforcecli';
 
@@ -30,12 +30,7 @@ export function FirstRun({ fakeLights }: { fakeLights: boolean }) {
         </div>
       )}
       <div style={{ width: 480, maxWidth: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 20, textAlign: 'center', animation: 'od-in 0.25s ease-out' }}>
-        <span
-          aria-hidden
-          style={{ width: 68, height: 68, borderRadius: mac ? 16 : 8, background: t.logoBg, color: '#ffffff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 12px 28px rgba(0,0,0,0.2), inset 0 1px 0 rgba(255,255,255,0.35)' }}
-        >
-          <LogoGlyph size={34} stroke={2.2} />
-        </span>
+        <AppIcon size={72} style={{ borderRadius: 16, boxShadow: '0 12px 28px rgba(0,0,0,0.2)' }} />
         <div>
           <h1 style={{ margin: 0, fontSize: 26, lineHeight: 1.2, fontWeight: 700, letterSpacing: '-0.01em' }}>Welcome to sfDesk</h1>
           <p style={{ margin: '8px 0 0', fontSize: 14, lineHeight: 1.45, color: t.text2 }}>
