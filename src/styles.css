@@ -16,7 +16,8 @@ body {
 }
 button,
 input,
-select {
+select,
+textarea {
   font: inherit;
 }
 button {
@@ -28,6 +29,7 @@ button:disabled {
 }
 input,
 select,
+textarea,
 code {
   user-select: text;
   -webkit-user-select: text;
@@ -39,7 +41,13 @@ a:focus-visible {
   outline: 2px solid #2f7fe0;
   outline-offset: 2px;
 }
-input::placeholder {
+/* The query editor shows its focus ring around the editor and its toolbar. */
+.od-editor:has(textarea:focus) {
+  outline: 2px solid #2f7fe0;
+  outline-offset: 1px;
+}
+input::placeholder,
+textarea::placeholder {
   color: currentColor;
   opacity: 0.6;
 }

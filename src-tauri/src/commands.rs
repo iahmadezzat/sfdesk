@@ -24,6 +24,10 @@ pub struct AppState {
     pub login_cancel: std::sync::Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
     /// Stops waiting for a scratch org that is still being created.
     pub scratch_cancel: std::sync::Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
+    /// Stops a query that is still running.
+    pub query_cancel: std::sync::Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
+    /// The last file Save CSV wrote, so "Show in folder" can point at it.
+    pub last_saved: std::sync::Mutex<Option<PathBuf>>,
 }
 
 fn join_err(e: impl std::fmt::Display) -> SfError {
@@ -331,18 +335,18 @@ pub fn org_login_cancel(state: State<'_, AppState>) -> R<()> {
     Ok(())
 }
 
-/// A definition file sfDesk writes for one `sf org create scratch` run, removed afterwards.
-struct TempDefinition(PathBuf);
+/// A file sfDesk writes for one sf run (a scratch org definition, a query), removed afterwards.
+struct TempFile(PathBuf);
 
-impl TempDefinition {
-    fn write(text: &str) -> R<Self> {
+impl TempFile {
+    fn write(prefix: &str, ext: &str, text: &str) -> R<Self> {
         use std::io::Write;
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos())
             .unwrap_or_default();
         let path = std::env::temp_dir().join(format!(
-            "sfdesk-scratch-{}-{nanos}.json",
+            "sfdesk-{prefix}-{}-{nanos}.{ext}",
             std::process::id()
         ));
         let mut f = std::fs::OpenOptions::new()
@@ -352,9 +356,13 @@ impl TempDefinition {
         f.write_all(text.as_bytes())?;
         Ok(Self(path))
     }
+
+    fn arg(&self) -> String {
+        self.0.to_string_lossy().into_owned()
+    }
 }
 
-impl Drop for TempDefinition {
+impl Drop for TempFile {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.0);
     }
@@ -378,7 +386,7 @@ pub async fn org_create_scratch(
         ));
     }
     let text = sf::check_definition(&definition)?;
-    let file = TempDefinition::write(&text)?;
+    let file = TempFile::write("scratch", "json", &text)?;
     let days = days.to_string();
     let mut a = args(&[
         "org",
@@ -391,10 +399,7 @@ pub async fn org_create_scratch(
         "--wait",
         "15",
     ]);
-    a.extend([
-        "--definition-file".to_string(),
-        file.0.to_string_lossy().into_owned(),
-    ]);
+    a.extend(["--definition-file".to_string(), file.arg()]);
     if let Some(al) = alias.filter(|s| !s.is_empty()) {
         a.extend(["--alias".to_string(), sf::check_alias(&al)?]);
     }
@@ -498,6 +503,204 @@ pub async fn config_default(
 }
 
 // ---------------------------------------------------------------------------
+// Query
+// ---------------------------------------------------------------------------
+
+/// Runs a SOQL query with `sf data query`. The query goes to sf in a temporary file,
+/// which keeps long queries and characters like `%` and `>` intact on Windows, where
+/// sf is a .cmd script. The command shown to the person is the `--query` form they
+/// would type. `tooling` queries the Tooling API (metadata such as Apex classes);
+/// `all_rows` includes deleted and archived records, which the Tooling API can't do.
+#[tauri::command]
+pub async fn data_query(
+    state: State<'_, AppState>,
+    target: String,
+    query: String,
+    tooling: bool,
+    all_rows: bool,
+) -> R<Ran> {
+    let t = sf::check_target(&target)?;
+    let q = sf::check_soql(&query)?;
+    if tooling && all_rows {
+        return Err(SfError::Invalid(
+            "The Tooling API can't include deleted records. Turn one of them off.".into(),
+        ));
+    }
+    let file = TempFile::write("query", "soql", &q)?;
+    let mut flags = args(&["--target-org", &t]);
+    if tooling {
+        flags.push("--use-tooling-api".into());
+    }
+    if all_rows {
+        flags.push("--all-rows".into());
+    }
+    flags.push("--json".into());
+    let mut a = args(&["data", "query", "--file", &file.arg()]);
+    a.extend(flags.iter().cloned());
+    let mut shown = args(&["data", "query", "--query", &q]);
+    shown.extend(flags);
+
+    let s = get_sf(&state).await?;
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    if let Some(old) = state.query_cancel.lock().map_err(join_err)?.replace(tx) {
+        let _ = old.send(());
+    }
+    let out = tokio::select! {
+        r = s.run(&a, Duration::from_secs(10 * 60)) => r,
+        _ = rx => Err(SfError::Cancelled),
+    };
+    drop(file);
+    out.map(|r| Ran {
+        command: sf::display_command("sf", &shown),
+        ..r
+    })
+}
+
+/// Stops a running query.
+#[tauri::command]
+pub fn data_query_cancel(state: State<'_, AppState>) -> R<()> {
+    if let Some(tx) = state.query_cancel.lock().map_err(join_err)?.take() {
+        let _ = tx.send(());
+    }
+    Ok(())
+}
+
+/// The names of every object in the org (`sf sobject list`). sf has no Tooling API
+/// version of this, so the Query page lists common Tooling objects itself.
+#[tauri::command]
+pub async fn sobject_list(state: State<'_, AppState>, target: String) -> R<Ran> {
+    let t = sf::check_target(&target)?;
+    let s = get_sf(&state).await?;
+    s.run(
+        &args(&[
+            "sobject",
+            "list",
+            "--sobject",
+            "all",
+            "--target-org",
+            &t,
+            "--json",
+        ]),
+        QUICK,
+    )
+    .await
+}
+
+/// One object's fields (`sf sobject describe`), trimmed to what the field list shows.
+#[tauri::command]
+pub async fn sobject_describe(
+    state: State<'_, AppState>,
+    target: String,
+    name: String,
+    tooling: bool,
+) -> R<Ran> {
+    let t = sf::check_target(&target)?;
+    let n = sf::check_api_name(&name)?;
+    let mut a = args(&["sobject", "describe", "--sobject", &n, "--target-org", &t]);
+    if tooling {
+        a.push("--use-tooling-api".into());
+    }
+    a.push("--json".into());
+    let s = get_sf(&state).await?;
+    let r = s.run(&a, QUICK).await?;
+    Ok(Ran {
+        result: sf::slim_describe(&r.result),
+        ..r
+    })
+}
+
+/// Largest CSV sfDesk will write.
+const MAX_CSV: usize = 256 * 1024 * 1024;
+
+/// A safe file name for a CSV in the Downloads folder: letters, numbers, spaces,
+/// dots, dashes and underscores, ending in .csv.
+pub fn csv_file_name(name: &str, n: u32) -> String {
+    let mut base: String = name
+        .trim()
+        .trim_end_matches(".csv")
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, ' ' | '.' | '-' | '_') {
+                c
+            } else {
+                '-'
+            }
+        })
+        .take(80)
+        .collect();
+    base = base.trim_matches(|c: char| c == '.' || c == ' ').to_owned();
+    if base.is_empty() {
+        base = "query".into();
+    }
+    if n > 1 {
+        format!("{base} ({n}).csv")
+    } else {
+        format!("{base}.csv")
+    }
+}
+
+/// Saves query results as a CSV in the Downloads folder, without replacing an
+/// existing file. Returns the file name.
+#[tauri::command]
+pub async fn save_csv(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    name: String,
+    content: String,
+) -> R<String> {
+    use tauri::Manager;
+    if content.len() > MAX_CSV {
+        return Err(SfError::Invalid(
+            "That's too much to save as one file.".into(),
+        ));
+    }
+    let dir = app
+        .path()
+        .download_dir()
+        .map_err(|_| SfError::Invalid("Couldn't find your Downloads folder.".into()))?;
+    let (path, file_name) =
+        tauri::async_runtime::spawn_blocking(move || -> R<(PathBuf, String)> {
+            use std::io::Write;
+            for n in 1..=999 {
+                let file_name = csv_file_name(&name, n);
+                let path = dir.join(&file_name);
+                match std::fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(&path)
+                {
+                    Ok(mut f) => {
+                        f.write_all(content.as_bytes())?;
+                        return Ok((path, file_name));
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                    Err(e) => return Err(e.into()),
+                }
+            }
+            Err(SfError::Invalid(
+                "Couldn't pick a file name in Downloads.".into(),
+            ))
+        })
+        .await
+        .map_err(join_err)??;
+    *state.last_saved.lock().map_err(join_err)? = Some(path);
+    Ok(file_name)
+}
+
+/// Shows the last saved CSV in Finder or File Explorer.
+#[tauri::command]
+pub fn reveal_saved(state: State<'_, AppState>) -> R<()> {
+    let path = state
+        .last_saved
+        .lock()
+        .map_err(join_err)?
+        .clone()
+        .ok_or_else(|| SfError::Invalid("Nothing has been saved yet.".into()))?;
+    tauri_plugin_opener::reveal_item_in_dir(&path)
+        .map_err(|e| SfError::Invalid(format!("Couldn't show the file: {e}")))
+}
+
+// ---------------------------------------------------------------------------
 // sfDesk's own settings
 // ---------------------------------------------------------------------------
 
@@ -528,6 +731,21 @@ pub fn settings_set(app: AppHandle, state: State<'_, AppState>, settings: Settin
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn names_csv_files() {
+        assert_eq!(
+            csv_file_name("Account 2026-11-30 14.05", 1),
+            "Account 2026-11-30 14.05.csv"
+        );
+        assert_eq!(csv_file_name("Account", 2), "Account (2).csv");
+        assert_eq!(csv_file_name("../../etc/passwd", 1), "-..-etc-passwd.csv");
+        assert_eq!(csv_file_name("..", 1), "query.csv");
+        assert_eq!(csv_file_name("a/b\\c:d", 1), "a-b-c-d.csv");
+        assert_eq!(csv_file_name("x.csv", 1), "x.csv");
+        assert_eq!(csv_file_name("", 1), "query.csv");
+        assert_eq!(csv_file_name(&"y".repeat(200), 1).len(), 84);
+    }
 
     #[test]
     fn reads_versions() {

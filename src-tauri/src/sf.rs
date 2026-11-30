@@ -223,9 +223,7 @@ pub fn scrub(v: &mut Value) {
             if map.contains_key("privateKey") {
                 map.insert("usesJwt".into(), Value::Bool(true));
             }
-            for key in SECRET_KEYS {
-                map.remove(*key);
-            }
+            map.retain(|k, _| !SECRET_KEYS.contains(&k.as_str()));
             for child in map.values_mut() {
                 scrub(child);
             }
@@ -350,6 +348,109 @@ pub fn check_definition(def: &Value) -> Result<String, SfError> {
         return Err(bad("That definition file is too large."));
     }
     Ok(text)
+}
+
+/// Longest SOQL query Salesforce accepts.
+const MAX_SOQL: usize = 100_000;
+
+/// A query from the Query page, as one line. It must be a single SOQL SELECT
+/// statement: sf sends it to Salesforce's query API, which only reads data.
+/// Line breaks and runs of spaces outside quoted values become one space, so the
+/// query can be shown as the command a person would type.
+pub fn check_soql(q: &str) -> Result<String, SfError> {
+    let bad = |m: &str| Err(SfError::Invalid(m.to_owned()));
+    let mut out = String::with_capacity(q.len());
+    let mut quoted = false;
+    let mut escaped = false;
+    let mut space = false;
+    for c in q.trim().chars() {
+        if quoted {
+            out.push(if c.is_control() { ' ' } else { c });
+            if escaped {
+                escaped = false;
+            } else if c == '\\' {
+                escaped = true;
+            } else if c == '\'' {
+                quoted = false;
+            }
+        } else if c.is_whitespace() || c.is_control() {
+            space = true;
+        } else {
+            if space && !out.is_empty() {
+                out.push(' ');
+            }
+            space = false;
+            if c == '\'' {
+                quoted = true;
+            }
+            out.push(c);
+        }
+    }
+    if out.is_empty() {
+        return bad("Type a query first.");
+    }
+    if out.len() > MAX_SOQL {
+        return bad("That query is too long. Salesforce allows up to 100,000 characters.");
+    }
+    let select = out
+        .get(..6)
+        .is_some_and(|h| h.eq_ignore_ascii_case("select"))
+        && out[6..].starts_with(' ');
+    if !select {
+        return bad("Start the query with SELECT. The Query page only reads data.");
+    }
+    Ok(out)
+}
+
+/// An object's API name, such as Account, ApexClass or ns__Invoice__c.
+pub fn check_api_name(n: &str) -> Result<String, SfError> {
+    let ok = !n.is_empty()
+        && n.len() <= 80
+        && n.starts_with(|c: char| c.is_ascii_alphabetic())
+        && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+    if ok {
+        Ok(n.to_owned())
+    } else {
+        Err(SfError::Invalid(format!("\"{n}\" isn't an object name.")))
+    }
+}
+
+/// The parts of `sf sobject describe` the Query page uses. A full describe can be
+/// several hundred KB because of picklist values and URLs.
+pub fn slim_describe(v: &Value) -> Value {
+    let pick = |from: &Value, keys: &[&str]| {
+        let mut m = serde_json::Map::new();
+        for k in keys {
+            if let Some(x) = from.get(*k) {
+                m.insert((*k).to_owned(), x.clone());
+            }
+        }
+        m
+    };
+    let mut out = pick(v, &["name", "label", "labelPlural", "queryable", "custom"]);
+    let fields: Vec<Value> = v
+        .get("fields")
+        .and_then(Value::as_array)
+        .map(|list| {
+            list.iter()
+                .map(|f| {
+                    Value::Object(pick(
+                        f,
+                        &[
+                            "name",
+                            "label",
+                            "type",
+                            "relationshipName",
+                            "referenceTo",
+                            "custom",
+                        ],
+                    ))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    out.insert("fields".into(), Value::Array(fields));
+    Value::Object(out)
 }
 
 /// Sign-in URLs must be https and point at a Salesforce domain.
@@ -577,6 +678,66 @@ mod tests {
         assert!(check_definition(&json!({ "features": ["Labels:5:6"] })).is_err());
         let big = "x".repeat(70 * 1024);
         assert!(check_definition(&json!({ "description": big })).is_err());
+    }
+
+    #[test]
+    fn checks_soql() {
+        assert_eq!(
+            check_soql("  select Id,\n\tName\r\nFROM   Account  ").unwrap(),
+            "select Id, Name FROM Account"
+        );
+        assert_eq!(
+            check_soql("SELECT Id FROM Account WHERE Name = 'Acme  Inc\\'s\nx'").unwrap(),
+            "SELECT Id FROM Account WHERE Name = 'Acme  Inc\\'s x'"
+        );
+        assert_eq!(
+            check_soql("SELECT Id FROM Account WHERE Name LIKE 'A%' AND Amount__c > 5").unwrap(),
+            "SELECT Id FROM Account WHERE Name LIKE 'A%' AND Amount__c > 5"
+        );
+        assert!(check_soql("").is_err());
+        assert!(check_soql("   \n ").is_err());
+        assert!(check_soql("SELECTId FROM Account").is_err());
+        assert!(check_soql("FIND {Acme} RETURNING Account").is_err());
+        assert!(check_soql("--json").is_err());
+        assert!(check_soql("delete from Account").is_err());
+        assert!(check_soql(&format!(
+            "SELECT Id FROM Account WHERE Name = '{}'",
+            "x".repeat(100_000)
+        ))
+        .is_err());
+    }
+
+    #[test]
+    fn checks_api_names() {
+        assert!(check_api_name("Account").is_ok());
+        assert!(check_api_name("ns__Invoice__c").is_ok());
+        assert!(check_api_name("ApexClass").is_ok());
+        assert!(check_api_name("").is_err());
+        assert!(check_api_name("--json").is_err());
+        assert!(check_api_name("_x").is_err());
+        assert!(check_api_name("Account Name").is_err());
+        assert!(check_api_name(&"A".repeat(81)).is_err());
+    }
+
+    #[test]
+    fn slims_describes() {
+        let v = json!({"name": "Account", "label": "Account", "queryable": true, "urls": {"x": "/y"}, "fields": [
+            {"name": "OwnerId", "label": "Owner ID", "type": "reference", "relationshipName": "Owner", "referenceTo": ["User"], "custom": false, "picklistValues": []}
+        ]});
+        assert_eq!(
+            slim_describe(&v),
+            json!({"name": "Account", "label": "Account", "queryable": true, "fields": [
+                {"name": "OwnerId", "label": "Owner ID", "type": "reference", "relationshipName": "Owner", "referenceTo": ["User"], "custom": false}
+            ]})
+        );
+    }
+
+    #[test]
+    fn scrub_keeps_field_order() {
+        let mut v = json!({"Name": "a", "url": "x", "Id": "1", "Amount": 2});
+        scrub(&mut v);
+        let keys: Vec<&String> = v.as_object().unwrap().keys().collect();
+        assert_eq!(keys, ["Name", "Id", "Amount"]);
     }
 
     #[test]

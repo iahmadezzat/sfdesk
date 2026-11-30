@@ -31,6 +31,15 @@ export interface Backend {
   aliasSet(alias: string, username: string, oldAlias: string | null): Promise<Ran>;
   configDefault(kind: 'org' | 'devhub', target: string | null): Promise<Ran>;
 
+  dataQuery(target: string, query: string, tooling: boolean, allRows: boolean): Promise<Ran>;
+  dataQueryCancel(): Promise<void>;
+  sobjectList(target: string): Promise<Ran>;
+  sobjectDescribe(target: string, name: string, tooling: boolean): Promise<Ran>;
+  /** Saves a CSV in the Downloads folder and returns its file name. */
+  saveCsv(name: string, content: string): Promise<string>;
+  /** Shows the last saved CSV in Finder or File Explorer. */
+  revealSaved(): Promise<void>;
+
   settingsGet(): Promise<Settings>;
   settingsSet(settings: Settings): Promise<Settings>;
 }
@@ -96,6 +105,13 @@ async function tauriBackend(): Promise<Backend> {
     orgCreateScratchCancel: () => invoke('org_create_scratch_cancel'),
     aliasSet: (alias, username, oldAlias) => invoke('alias_set', { alias, username, oldAlias }),
     configDefault: (kind, target) => invoke('config_default', { kind, target }),
+
+    dataQuery: (target, query, tooling, allRows) => invoke('data_query', { target, query, tooling, allRows }),
+    dataQueryCancel: () => invoke('data_query_cancel'),
+    sobjectList: (target) => invoke('sobject_list', { target }),
+    sobjectDescribe: (target, name, tooling) => invoke('sobject_describe', { target, name, tooling }),
+    saveCsv: (name, content) => invoke('save_csv', { name, content }),
+    revealSaved: () => invoke('reveal_saved'),
 
     settingsGet: () => invoke('settings_get'),
     settingsSet: (settings) => invoke('settings_set', { settings }),

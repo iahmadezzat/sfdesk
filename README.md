@@ -34,8 +34,9 @@ sfDesk shows every Salesforce org your computer is signed in to, and lets you wo
 - **Add a connection** with the **+** button. You sign in on Salesforce's own page in your browser; your password never touches sfDesk.
 - **Create scratch orgs** from any of your Dev Hubs: pick the edition, how many days it lasts and any of the 330 scratch org features, or import your project's definition file.
 - **Open an org** in your browser, open its Setup, or open it in a private window, with one click.
+- **Run SOQL queries** on the active connection. Pick an object and tick its fields, or type the query yourself, then press Run (⌘↵ or Ctrl+Enter). Results show in a table you can sort, copy as CSV or save as a CSV file in Downloads, and your recent queries are one click away. Switch to the **Tooling API** to query metadata such as Apex classes, flows, fields and debug logs. Queries only read data: anything other than a `SELECT` is refused.
 - **Rename, remove and clean up**: change an alias, sign out of one or many orgs at once, and clear out expired scratch orgs.
-- **Pick an active connection** for sfDesk. Upcoming tools, such as running queries, will work against it. It is separate from the sf CLI's own default org, which you can also set with a switch.
+- **Pick an active connection** for sfDesk. Queries run against it. It is separate from the sf CLI's own default org, which you can also set with a switch.
 - **Stay up to date**: one button checks for new versions of both sfDesk and the Salesforce CLI, and installs them.
 - **First run help**: if the Salesforce CLI isn't installed, sfDesk offers to download Salesforce's official installer, checks its signature, and runs it for you.
 - **Learn the commands if you want to**: turn on *Show sf commands* in Settings to see the exact `sf` command behind every button.
@@ -46,7 +47,7 @@ sfDesk shows every Salesforce org your computer is signed in to, and lets you wo
 sfDesk is a thin, friendly layer over the official [Salesforce CLI](https://developer.salesforce.com/tools/salesforcecli). Every action runs a real `sf` command on your computer.
 
 - **No passwords or tokens are stored by sfDesk.** The Salesforce CLI keeps your sign-ins, encrypted, exactly as it does when you use it in Terminal. sfDesk removes tokens from anything it reads before the window ever sees it.
-- **Only a fixed list of commands can run.** The window can't ask for arbitrary commands; every button maps to one named action, and every value (aliases, usernames, sign-in addresses) is checked first. Commands run directly, never through a shell.
+- **Only a fixed list of commands can run.** The window can't ask for arbitrary commands; every button maps to one named action, and every value (aliases, usernames, sign-in addresses, object names, queries) is checked first. Commands run directly, never through a shell.
 - **Sign-in happens in your browser**, on Salesforce's own page.
 - **Nothing is sent anywhere else.** The only network calls sfDesk makes itself are the update checks (GitHub for sfDesk, the npm registry for the CLI version, and Salesforce's download site when you choose to install the CLI).
 

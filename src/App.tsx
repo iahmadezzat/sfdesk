@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Header, Filters, ExpiredBanner, OrgTable } from './components/Connections';
 import { AddDialog, RemoveDialog, ScratchDialog } from './components/Dialogs';
 import { FirstRun } from './components/FirstRun';
 import { Inspector } from './components/Inspector';
+import { QueryView } from './components/Query';
 import { ActivePicker, BulkBar, LastCommand, SettingsPopover, Toast, UpdatesPopover } from './components/Overlays';
 import { Sidebar, isSidebarShortcut } from './components/Sidebar';
 import { AppIcon } from './components/ui';
@@ -59,6 +60,9 @@ function Shell() {
     document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
   }, [dark]);
 
+  const queryOpened = useRef(false);
+  if (s.view === 'query') queryOpened.current = true;
+
   // Control-Command-S on macOS, Ctrl+B on Windows: collapse or expand the sidebar.
   const collapsed = s.settings.sidebarCollapsed;
   useEffect(() => {
@@ -94,8 +98,9 @@ function Shell() {
 
   const preview = !native;
   const fakeTitleBar = preview && !mac;
-  const inspected = s.inspect ? s.orgs.find((o) => o.username === s.inspect) ?? null : null;
-  const hasSelection = Object.values(s.selected).some(Boolean);
+  const onConnections = s.view === 'connections';
+  const inspected = onConnections && s.inspect ? s.orgs.find((o) => o.username === s.inspect) ?? null : null;
+  const hasSelection = onConnections && Object.values(s.selected).some(Boolean);
 
   // In the app the window is the viewport. In a browser preview sfDesk draws a
   // window on a wallpaper, so the design can be checked without building.
@@ -174,15 +179,21 @@ function Shell() {
               borderRadius: t.contentRadius,
             }}
           >
-            <Header />
-            <Filters />
-            <ExpiredBanner />
-            {/* Room at the bottom only while the floating selection bar is showing. */}
-            <div style={{ flex: '1 1 auto', minHeight: 0, overflow: 'auto', padding: `0 10px ${hasSelection ? 72 : 12}px` }}>
-              <OrgTable />
-            </div>
+            {onConnections && (
+              <>
+                <Header />
+                <Filters />
+                <ExpiredBanner />
+                {/* Room at the bottom only while the floating selection bar is showing. */}
+                <div style={{ flex: '1 1 auto', minHeight: 0, overflow: 'auto', padding: `0 10px ${hasSelection ? 72 : 12}px` }}>
+                  <OrgTable />
+                </div>
+              </>
+            )}
+            {/* Kept once opened, so the query and its results are still there after a visit to Connections. */}
+            {queryOpened.current && <QueryView visible={!onConnections} />}
             <LastCommand />
-            <BulkBar />
+            {onConnections && <BulkBar />}
             <Toast />
           </main>
           {inspected && <Inspector o={inspected} overlay={!wide} />}

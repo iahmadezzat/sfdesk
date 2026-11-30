@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react';
-import { ChevronsUpDown, Cloud, Download, Menu, PanelLeftClose, PanelLeftOpen, Settings as Gear, SquareTerminal } from 'lucide-react';
+import { ChevronsUpDown, Cloud, Download, Menu, PanelLeftClose, PanelLeftOpen, Settings as Gear, SquareTerminal, Table2 } from 'lucide-react';
 import { useStore } from '../state/store';
 import { useUi } from '../theme/theme';
 import { AppIcon, KindAvatar, StatusDot } from './ui';
@@ -38,6 +38,8 @@ export function Sidebar({ fakeLights }: { fakeLights: boolean }) {
   const ri = mac ? 21 : 19;
 
   const toggleLabel = `${collapsed ? 'Expand' : 'Collapse'} sidebar (${sidebarShortcut(mac)})`;
+  /** Windows marks the current page with a short accent bar. */
+  const pill = <span aria-hidden style={{ position: 'absolute', left: 0, top: '50%', width: 3, height: 16, marginTop: -8, borderRadius: 2, background: t.navPill }} />;
   const toggle = (
     <button
       type="button"
@@ -130,9 +132,13 @@ export function Sidebar({ fakeLights }: { fakeLights: boolean }) {
               )}
             </button>
             <span style={{ height: 10 }} />
-            <RailButton label={`Connections, ${s.orgs.length}`} tip="Connections" current>
-              {!mac && <span aria-hidden style={{ position: 'absolute', left: 0, top: '50%', width: 3, height: 16, marginTop: -8, borderRadius: 2, background: t.navPill }} />}
+            <RailButton label={`Connections, ${s.orgs.length}`} tip="Connections" current={s.view === 'connections'} onClick={() => act.showView('connections')}>
+              {!mac && s.view === 'connections' && pill}
               <Cloud size={ri} strokeWidth={1.8} aria-hidden />
+            </RailButton>
+            <RailButton label="Query" tip="Query" current={s.view === 'query'} onClick={() => act.showView('query')}>
+              {!mac && s.view === 'query' && pill}
+              <Table2 size={ri} strokeWidth={1.8} aria-hidden />
             </RailButton>
             <div style={{ flex: '1 1 24px', alignSelf: 'stretch' }} data-tauri-drag-region />
             <RailButton
@@ -187,16 +193,15 @@ export function Sidebar({ fakeLights }: { fakeLights: boolean }) {
               </button>
             </div>
 
-            <button
-              type="button"
-              aria-current="page"
-              style={{ position: 'relative', display: 'flex', alignItems: 'center', gap: 10, height: t.navH, padding: '0 10px', border: 0, borderRadius: t.navRadius, background: t.navActiveBg, color: t.navActiveFg, fontSize: 13, fontWeight: 600, textAlign: 'left' }}
-            >
-              {!mac && <span aria-hidden style={{ position: 'absolute', left: 0, top: '50%', width: 3, height: 16, marginTop: -8, borderRadius: 2, background: t.navPill }} />}
+            <NavItem current={s.view === 'connections'} onClick={() => act.showView('connections')} pill={pill}>
               <Cloud size={16} strokeWidth={1.8} aria-hidden />
               <span style={{ flex: 1 }}>Connections</span>
               <span style={{ fontSize: 12, fontWeight: 500, opacity: 0.85 }}>{s.orgs.length}</span>
-            </button>
+            </NavItem>
+            <NavItem current={s.view === 'query'} onClick={() => act.showView('query')} pill={pill}>
+              <Table2 size={16} strokeWidth={1.8} aria-hidden />
+              <span style={{ flex: 1 }}>Query</span>
+            </NavItem>
 
             <div style={{ flex: '1 1 24px' }} data-tauri-drag-region />
 
@@ -242,6 +247,37 @@ export function Sidebar({ fakeLights }: { fakeLights: boolean }) {
         )}
       </div>
     </nav>
+  );
+}
+
+/** A page in the full sidebar. */
+function NavItem({ current, onClick, pill, children }: { current: boolean; onClick: () => void; pill: ReactNode; children: ReactNode }) {
+  const { t, mac } = useUi();
+  return (
+    <button
+      type="button"
+      className={current ? undefined : 'od-act'}
+      onClick={onClick}
+      aria-current={current ? 'page' : undefined}
+      style={{
+        position: 'relative',
+        display: 'flex',
+        alignItems: 'center',
+        gap: 10,
+        height: t.navH,
+        padding: '0 10px',
+        border: 0,
+        borderRadius: t.navRadius,
+        background: current ? t.navActiveBg : 'transparent',
+        color: current ? t.navActiveFg : t.sideText,
+        fontSize: 13,
+        fontWeight: current ? 600 : 400,
+        textAlign: 'left',
+      }}
+    >
+      {!mac && current && pill}
+      {children}
+    </button>
   );
 }
 

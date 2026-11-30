@@ -26,6 +26,8 @@ pub fn run() {
                 dir,
                 login_cancel: std::sync::Mutex::new(None),
                 scratch_cancel: std::sync::Mutex::new(None),
+                query_cancel: std::sync::Mutex::new(None),
+                last_saved: std::sync::Mutex::new(None),
             });
             Ok(())
         })
@@ -46,6 +48,12 @@ pub fn run() {
             commands::org_logout,
             commands::alias_set,
             commands::config_default,
+            commands::data_query,
+            commands::data_query_cancel,
+            commands::sobject_list,
+            commands::sobject_describe,
+            commands::save_csv,
+            commands::reveal_saved,
             commands::settings_get,
             commands::settings_set,
         ])

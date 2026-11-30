@@ -4,12 +4,14 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { getBackend, type Backend } from '../lib/backend';
 import { mergeKnownStatus, nameList, normalizeOrgs, plural, slug, STATUS, statusFromDisplay, type FilterKey } from '../lib/orgs';
+import { oneLine, type ObjectInfo } from '../lib/soql';
 import { buildDefinition, canonicalFeature, chosen, featureProblem, findFeature, parseScratchDef, withFeature, withoutFeature, type EditionKey, type ScratchFile } from '../lib/scratch';
 import { DEFAULT_SETTINGS, errorText, isSfError, type AppUpdate, type CliInfo, type Org, type Ran, type Settings } from '../lib/types';
 
 export type FirstRun = 'checking' | 'missing' | 'locate' | 'installing' | 'done' | 'found';
 export type AddEnv = 'prod' | 'sandbox' | 'custom';
-export type Pop = 'picker' | 'upd' | 'settings' | null;
+export type Pop = 'picker' | 'upd' | 'settings' | 'recent' | null;
+export type View = 'connections' | 'query';
 
 export interface AppUpdState {
   state: 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'restarting' | 'current' | 'error';
@@ -93,6 +95,7 @@ export interface State {
   bannerHidden: boolean;
   toast: { msg: string; tone: 'ok' | 'error'; id: number } | null;
   last: LastCommand | null;
+  view: View;
 }
 
 const initial: State = {
@@ -133,9 +136,21 @@ const initial: State = {
   bannerHidden: false,
   toast: null,
   last: null,
+  view: savedView(),
 };
 
 const UPDATE_CHECK_KEY = 'sfdesk.lastUpdateCheck';
+const VIEW_KEY = 'sfdesk.view';
+
+/** The page sfDesk was on last time (or ?view= in a browser preview). */
+function savedView(): View {
+  try {
+    const v = new URLSearchParams(window.location.search).get('view') ?? localStorage.getItem(VIEW_KEY);
+    return v === 'query' ? 'query' : 'connections';
+  } catch {
+    return 'connections';
+  }
+}
 
 /** The sign-in address for each choice in the Add dialog. */
 export function addInstanceUrl(env: AddEnv, domain: string): string {
@@ -168,6 +183,10 @@ export const cmd = {
   setDefault: (o: Org | null) => (o ? `sf config set target-org=${o.target} --global` : 'sf config unset target-org --global'),
   setHub: (o: Org | null) => (o ? `sf config set target-dev-hub=${o.target} --global` : 'sf config unset target-dev-hub --global'),
   list: 'sf org list --all --json',
+  query: (target: string, q: string, tooling: boolean, allRows: boolean) =>
+    `sf data query --query "${oneLine(q).replace(/"/g, '\\"')}" --target-org ${target}${tooling ? ' --use-tooling-api' : ''}${allRows ? ' --all-rows' : ''} --json`,
+  objects: (target: string) => `sf sobject list --sobject all --target-org ${target} --json`,
+  describe: (target: string, name: string, tooling: boolean) => `sf sobject describe --sobject ${name} --target-org ${target}${tooling ? ' --use-tooling-api' : ''} --json`,
 };
 
 export interface Actions {
@@ -207,6 +226,15 @@ export interface Actions {
   openUrl(url: string): void;
   toggleSelect(username: string): void;
   selectMany(usernames: string[], on: boolean): void;
+  showView(view: View): void;
+  /** Runs a query on a connection. Throws the sf error so the Query page can show it. */
+  runQuery(o: Org, query: string, tooling: boolean, allRows: boolean): Promise<Ran>;
+  cancelQuery(): void;
+  listObjects(o: Org): Promise<string[]>;
+  describeObject(o: Org, name: string, tooling: boolean): Promise<ObjectInfo>;
+  /** Saves a CSV in Downloads. Returns the file name, or null if it failed (a toast says why). */
+  saveCsv(name: string, content: string): Promise<string | null>;
+  revealSaved(): void;
 }
 
 interface Store {
@@ -804,6 +832,79 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           }
           return { selected: next };
         });
+      },
+
+      showView(view) {
+        set({ view, pop: null });
+        try {
+          localStorage.setItem(VIEW_KEY, view);
+        } catch {
+          /* storage can be unavailable */
+        }
+      },
+
+      async runQuery(o, query, tooling, allRows) {
+        const line = cmd.query(o.target, query, tooling, allRows);
+        started(line);
+        try {
+          const r = await b().dataQuery(o.target, query, tooling, allRows);
+          record(r);
+          touch(o.username);
+          return r;
+        } catch (e) {
+          failed(line, e);
+          throw e;
+        }
+      },
+
+      cancelQuery() {
+        b()
+          .dataQueryCancel()
+          .catch(() => {});
+      },
+
+      async listObjects(o) {
+        const line = cmd.objects(o.target);
+        started(line);
+        try {
+          const r = await b().sobjectList(o.target);
+          record(r);
+          return Array.isArray(r.result) ? r.result.filter((x): x is string => typeof x === 'string') : [];
+        } catch (e) {
+          failed(line, e);
+          throw e;
+        }
+      },
+
+      async describeObject(o, name, tooling) {
+        const line = cmd.describe(o.target, name, tooling);
+        started(line);
+        try {
+          const r = await b().sobjectDescribe(o.target, name, tooling);
+          record(r);
+          const info = r.result as Partial<ObjectInfo> | null;
+          return { name: info?.name ?? name, label: info?.label, labelPlural: info?.labelPlural, queryable: info?.queryable, custom: info?.custom, fields: Array.isArray(info?.fields) ? info.fields : [] };
+        } catch (e) {
+          failed(line, e);
+          throw e;
+        }
+      },
+
+      async saveCsv(name, content) {
+        try {
+          const file = await b().saveCsv(name, content);
+          toast(`Saved ${file} in Downloads`);
+          return file;
+        } catch (e) {
+          toast(`Couldn't save: ${errorText(e)}`, 'error');
+          return null;
+        }
+      },
+
+      revealSaved() {
+        b()
+          .revealSaved()
+          .catch((e) => toast(errorText(e), 'error'));
       },
 
       // Used once at start.

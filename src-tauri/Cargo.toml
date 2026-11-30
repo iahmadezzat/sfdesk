@@ -6,7 +6,7 @@ authors = ["sfDesk contributors"]
 license = "Apache-2.0"
 repository = "https://github.com/iahmadezzat/sfdesk"
 edition = "2021"
-rust-version = "1.80"
+rust-version = "1.92"
 
 [lib]
 name = "sfdesk_lib"
@@ -21,7 +21,7 @@ tauri-plugin-opener = "2.7"
 tauri-plugin-process = "2.4"
 tauri-plugin-updater = "2.14"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
 thiserror = "2"
 tokio = { version = "1", features = ["macros", "process", "time", "io-util", "fs", "sync"] }
 ureq = "3"

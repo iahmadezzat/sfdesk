@@ -25,15 +25,16 @@ export function LastCommand() {
   const when = l ? relTime(l.at, Date.now()).toLowerCase() : '';
   const meta = !l ? 'Nothing run yet' : l.running ? 'running…' : l.cancelled ? `cancelled · ${when}` : l.ok ? `✓ ${(l.ms / 1000).toFixed(1)} s · ${when}` : `✕ failed · ${when}`;
   return (
-    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px 10px', padding: '9px 18px', borderTop: `1px solid ${t.divider}`, fontSize: 12, color: t.text2 }}>
-      <SquareTerminal size={14} strokeWidth={2} aria-hidden />
+    <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 18px', borderTop: `1px solid ${t.divider}`, fontSize: 12, color: t.text2, whiteSpace: 'nowrap' }}>
+      <SquareTerminal size={14} strokeWidth={2} aria-hidden style={{ flex: '0 0 auto' }} />
       <span>Last command</span>
       {l && (
-        <code style={{ minWidth: 0, maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', padding: '2px 8px', borderRadius: 6, background: t.codeBg, color: t.text, fontFamily: t.mono, fontSize: 12, userSelect: 'text' }}>
+        // Long commands (queries) are cut short here; the tooltip and a selection copy show all of it.
+        <code title={l.command} style={{ flex: '0 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', padding: '2px 8px', borderRadius: 6, background: t.codeBg, color: t.text, fontFamily: t.mono, fontSize: 12, userSelect: 'text' }}>
           {l.command}
         </code>
       )}
-      <span>{meta}</span>
+      <span style={{ flex: '0 0 auto' }}>{meta}</span>
     </div>
   );
 }
@@ -95,7 +96,7 @@ export function Toast() {
   const { s, act } = useStore();
   const { t } = useUi();
   if (!s.toast) return null;
-  const hasSel = Object.values(s.selected).some(Boolean);
+  const hasSel = s.view === 'connections' && Object.values(s.selected).some(Boolean);
   const err = s.toast.tone === 'error';
   return (
     <div

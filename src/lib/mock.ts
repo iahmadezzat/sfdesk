@@ -8,7 +8,9 @@
 //   ?theme=dark|light|colorful  &accent=grape  &platform=mac|windows
 
 import type { Backend } from './backend';
+import { mockDescribe, mockObjects, mockQuery } from './mock-query';
 import { DAY, type RawOrg } from './orgs';
+import { oneLine } from './soql';
 import { DEFAULT_SETTINGS, type CliInfo, type Ran, type SfError, type Settings } from './types';
 
 const LATEST_CLI = '2.159.7';
@@ -70,6 +72,7 @@ export function mockBackend(): Backend {
   let appVersion = APP_VERSION;
   let loginCancelled = false;
   let scratchCancelled = false;
+  let queryCancelled = false;
 
   const ran = async (command: string, ms: number, result: unknown = null): Promise<Ran> => {
     await wait(ms);
@@ -82,6 +85,14 @@ export function mockBackend(): Backend {
     }
   };
   const find = (target: string) => orgs.find((o) => o.alias === target || o.username === target) ?? fail(`No authorization information found for ${target}.`, 'NamedOrgNotFoundError');
+  /** Queries need a working sign-in, like the real org would. */
+  const signedIn = (target: string) => {
+    const o = find(target);
+    if (o.scratch && o.expirationDate && o.expirationDate < day(0)) fail(`The org ${target} has expired. Scratch orgs can't be used after they expire.`, 'ScratchOrgExpiredError');
+    if (o.health === 'RefreshTokenAuthError') fail('Error authenticating with the refresh token due to: expired access/refresh token', 'RefreshTokenAuthError');
+    if (o.health.startsWith('Down')) fail('Unable to connect to the org: the instance is down for maintenance.', 'MaintenanceError');
+    return o;
+  };
   const touch = (o: MockOrg) => {
     o.lastUsed = new Date().toISOString();
   };
@@ -263,6 +274,49 @@ export function mockBackend(): Backend {
       orgs.forEach((x) => (x[flag] = x === o));
       return ran(target ? `sf config set ${key}=${target} --global --json` : `sf config unset ${key} --global --json`, 600);
     },
+
+    async dataQuery(target, query, tooling, allRows) {
+      needCli();
+      const o = signedIn(target);
+      const q = oneLine(query);
+      const cmd = `sf data query --query "${q.replace(/"/g, '\\"')}" --target-org ${target}${tooling ? ' --use-tooling-api' : ''}${allRows ? ' --all-rows' : ''} --json`;
+      queryCancelled = false;
+      const ms = 500 + Math.round(Math.random() * 700);
+      await wait(ms);
+      if (queryCancelled) {
+        const e: SfError = { kind: 'cancelled', message: 'Cancelled.', name: null };
+        throw e;
+      }
+      touch(o);
+      return { command: cmd, ms, result: mockQuery(q, tooling) };
+    },
+    dataQueryCancel: async () => {
+      queryCancelled = true;
+    },
+    async sobjectList(target) {
+      needCli();
+      signedIn(target);
+      return ran(`sf sobject list --sobject all --target-org ${target} --json`, 700, mockObjects());
+    },
+    async sobjectDescribe(target, name, tooling) {
+      needCli();
+      signedIn(target);
+      const cmd = `sf sobject describe --sobject ${name} --target-org ${target}${tooling ? ' --use-tooling-api' : ''} --json`;
+      await wait(450);
+      return { command: cmd, ms: 450, result: mockDescribe(name, tooling) };
+    },
+    async saveCsv(name, content) {
+      // The preview downloads the file the way a browser does.
+      const file = `${name.replace(/[^A-Za-z0-9 ._-]/g, '-').slice(0, 80) || 'query'}.csv`;
+      const url = URL.createObjectURL(new Blob([content], { type: 'text/csv' }));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = file;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      return file;
+    },
+    revealSaved: async () => {},
 
     settingsGet: async () => settings,
     async settingsSet(s) {
