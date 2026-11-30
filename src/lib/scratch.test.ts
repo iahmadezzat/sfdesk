@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildDefinition, canonicalFeature, editionFromText, parseScratchDef, settingsCount, validFeature } from './scratch';
+import { buildDefinition, canonicalFeature, chosen, editionFromText, FEATURES, featureProblem, parseScratchDef, settingsCount, validFeature, withFeature, withoutFeature } from './scratch';
 
 describe('scratch org definitions', () => {
   it('accepts plain feature names and names with a number', () => {
@@ -11,6 +11,29 @@ describe('scratch org definitions', () => {
     expect(canonicalFeature('personaccounts')).toBe('PersonAccounts');
     expect(canonicalFeature('platformcache')).toBe('PlatformCache');
     expect(canonicalFeature('SomethingNew:3')).toBe('SomethingNew:3');
+  });
+
+  it('lists every feature once, most used first', () => {
+    expect(FEATURES.length).toBeGreaterThan(300);
+    expect(new Set(FEATURES.map((f) => f.name.toLowerCase())).size).toBe(FEATURES.length);
+    expect(FEATURES.every((f) => validFeature(f.name))).toBe(true);
+    const firstOther = FEATURES.findIndex((f) => !f.common);
+    expect(FEATURES.slice(firstOther).every((f) => !f.common)).toBe(true);
+    expect(FEATURES.find((f) => f.name === 'MaxCustomLabels')?.number).toBe(true);
+    expect(FEATURES.find((f) => f.name === 'FieldService')?.number).toBe(true);
+    expect(FEATURES.find((f) => f.name === 'CPQ')?.number).toBe(false);
+  });
+
+  it('keeps one entry per feature, with its number', () => {
+    expect(canonicalFeature('maxcustomlabels:5')).toBe('MaxCustomLabels:5');
+    let list = withFeature(['API'], 'MaxCustomLabels:1');
+    list = withFeature(list, 'MaxCustomLabels:5');
+    expect(list).toEqual(['API', 'MaxCustomLabels:5']);
+    expect(chosen(list, 'MaxCustomLabels')).toBe('MaxCustomLabels:5');
+    expect(withoutFeature(list, 'MaxCustomLabels:5')).toEqual(['API']);
+    expect(featureProblem('MaxCustomLabels')).toContain('needs a number');
+    expect(featureProblem('MaxCustomLabels:5')).toBe(null);
+    expect(featureProblem('Bad Name')).toContain("isn't a feature name");
   });
 
   it('reads editions written either way', () => {

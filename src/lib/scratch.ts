@@ -1,7 +1,9 @@
 // Scratch org definitions: the editions and features sfDesk offers, reading a
 // definition file the person picks, and building the one sf receives.
 // Names follow Salesforce's "Scratch Org Features" and "Build Your Own Scratch
-// Org Definition File" pages.
+// Org Definition File" pages, and the full list in scratch-features.ts.
+
+import { FEATURE_LIST } from './scratch-features';
 
 export type EditionKey = 'developer' | 'enterprise' | 'group' | 'professional' | 'partner-developer' | 'partner-enterprise' | 'partner-group' | 'partner-professional';
 
@@ -18,37 +20,60 @@ export const EDITIONS: { key: EditionKey; label: string }[] = [
 
 export interface Feature {
   name: string;
+  /** A short description, or empty when there isn't one. */
   desc: string;
-  group: 'Building' | 'Sales and service' | 'Sites and more';
+  /** Shown first, in the most used list. */
+  common: boolean;
+  /** Takes a number, like MaxCustomLabels:5. */
+  number: boolean;
 }
 
-/** Commonly used features. Anything else can be typed in by name. */
+/** The most used features, with what each one turns on. */
+const COMMON: Record<string, string> = {
+  API: 'SOAP, Streaming and Bulk APIs',
+  AuthorApex: 'View and change Apex code',
+  DebugApex: 'Apex Interactive Debugger',
+  Interaction: 'Screen and autolaunched flows',
+  EnableSetPasswordInApi: 'Set user passwords through the API',
+  EventLogFile: 'API access to event log files',
+  PlatformCache: 'Platform Cache with 3 MB',
+  PersonAccounts: 'Person accounts',
+  ContactsToMultipleAccounts: 'Relate a contact to several accounts',
+  StateAndCountryPicklist: 'State and country picklists',
+  MarketingUser: 'Campaigns',
+  LightningSalesConsole: 'One Lightning Sales Console license',
+  ServiceCloud: 'Service Cloud license',
+  ServiceUser: 'One Service Cloud user license',
+  LightningServiceConsole: 'Lightning Service Console license',
+  Entitlements: 'Entitlements for service agreements',
+  Knowledge: 'Salesforce Knowledge articles',
+  Communities: 'Experience Cloud sites',
+  Sites: 'Public Salesforce Sites',
+  Chatbot: 'Build and deploy bots',
+  ForceComPlatform: 'One Salesforce Platform user license',
+  DevelopmentWave: 'CRM Analytics development',
+  CustomerDataPlatform: 'Data Cloud license',
+  HealthCloudAddOn: 'Health Cloud',
+};
+
+/** The most used features first, then every other feature Salesforce lists, A to Z. Anything else can be typed in by name. */
 export const FEATURES: Feature[] = [
-  { name: 'API', desc: 'SOAP, Streaming and Bulk APIs', group: 'Building' },
-  { name: 'AuthorApex', desc: 'View and change Apex code', group: 'Building' },
-  { name: 'DebugApex', desc: 'Apex Interactive Debugger', group: 'Building' },
-  { name: 'Interaction', desc: 'Screen and autolaunched flows', group: 'Building' },
-  { name: 'EnableSetPasswordInApi', desc: 'Set user passwords through the API', group: 'Building' },
-  { name: 'EventLogFile', desc: 'API access to event log files', group: 'Building' },
-  { name: 'PlatformCache', desc: 'Platform Cache with 3 MB', group: 'Building' },
-  { name: 'PersonAccounts', desc: 'Person accounts', group: 'Sales and service' },
-  { name: 'ContactsToMultipleAccounts', desc: 'Relate a contact to several accounts', group: 'Sales and service' },
-  { name: 'StateAndCountryPicklist', desc: 'State and country picklists', group: 'Sales and service' },
-  { name: 'MarketingUser', desc: 'Campaigns', group: 'Sales and service' },
-  { name: 'LightningSalesConsole', desc: 'One Lightning Sales Console license', group: 'Sales and service' },
-  { name: 'ServiceCloud', desc: 'Service Cloud license', group: 'Sales and service' },
-  { name: 'ServiceUser', desc: 'One Service Cloud user license', group: 'Sales and service' },
-  { name: 'LightningServiceConsole', desc: 'Lightning Service Console license', group: 'Sales and service' },
-  { name: 'Entitlements', desc: 'Entitlements for service agreements', group: 'Sales and service' },
-  { name: 'Knowledge', desc: 'Salesforce Knowledge articles', group: 'Sales and service' },
-  { name: 'Communities', desc: 'Experience Cloud sites', group: 'Sites and more' },
-  { name: 'Sites', desc: 'Public Salesforce Sites', group: 'Sites and more' },
-  { name: 'Chatbot', desc: 'Build and deploy bots', group: 'Sites and more' },
-  { name: 'ForceComPlatform', desc: 'One Salesforce Platform user license', group: 'Sites and more' },
-  { name: 'DevelopmentWave', desc: 'CRM Analytics development', group: 'Sites and more' },
-  { name: 'CustomerDataPlatform', desc: 'Data Cloud license', group: 'Sites and more' },
-  { name: 'HealthCloudAddOn', desc: 'Health Cloud', group: 'Sites and more' },
+  ...Object.entries(COMMON).map(([name, desc]) => ({ name, desc, common: true, number: false })),
+  ...FEATURE_LIST.filter(([name]) => !(name in COMMON))
+    .map(([name, desc, number]) => ({ name, desc, common: false, number: !!number }))
+    .sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' })),
 ];
+
+/** The name part of a feature, without its number: MaxCustomLabels:5 gives MaxCustomLabels. */
+export function featureBase(feature: string): string {
+  return feature.split(':')[0].trim();
+}
+
+/** The listed feature with this name, in any letter case. */
+export function findFeature(name: string): Feature | undefined {
+  const base = featureBase(name).toLowerCase();
+  return FEATURES.find((f) => f.name.toLowerCase() === base);
+}
 
 /** A feature name as sf takes it: a plain name, or a name and a number like MaxCustomLabels:5. Matches the Rust check. */
 export function validFeature(name: string): boolean {
@@ -58,9 +83,36 @@ export function validFeature(name: string): boolean {
 /** Case-insensitive, so a typed "multicurrency" matches the catalog's spelling. */
 export function canonicalFeature(name: string): string {
   const n = name.trim();
-  const [base, qty] = n.split(':');
-  const known = FEATURES.find((f) => f.name.toLowerCase() === base.toLowerCase());
+  const qty = n.split(':')[1];
+  const known = findFeature(n);
   return known ? (qty !== undefined ? `${known.name}:${qty}` : known.name) : n;
+}
+
+/** Why a feature can't be used as written, or null when it can. */
+export function featureProblem(feature: string): string | null {
+  if (!validFeature(feature)) return `"${feature}" isn't a feature name. Use letters and numbers, like PersonAccounts or MaxCustomLabels:5.`;
+  const known = findFeature(feature);
+  if (known?.number && !feature.includes(':')) return `${known.name} needs a number, like ${known.name}:5.`;
+  return null;
+}
+
+/** Adds a feature, or replaces the one with the same name (so MaxCustomLabels:5 replaces MaxCustomLabels:1). */
+export function withFeature(list: string[], feature: string): string[] {
+  const base = featureBase(feature).toLowerCase();
+  const i = list.findIndex((f) => featureBase(f).toLowerCase() === base);
+  if (i < 0) return [...list, feature];
+  return list.map((f, j) => (j === i ? feature : f));
+}
+
+export function withoutFeature(list: string[], feature: string): string[] {
+  const base = featureBase(feature).toLowerCase();
+  return list.filter((f) => featureBase(f).toLowerCase() !== base);
+}
+
+/** The chosen entry for a listed feature, like MaxCustomLabels:5, or undefined when it isn't chosen. */
+export function chosen(list: string[], name: string): string | undefined {
+  const base = name.toLowerCase();
+  return list.find((f) => featureBase(f).toLowerCase() === base);
 }
 
 export function editionFromText(v: unknown): EditionKey | null {

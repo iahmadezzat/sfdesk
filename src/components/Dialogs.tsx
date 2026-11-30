@@ -1,7 +1,7 @@
 import { FileJson, Plus, TriangleAlert, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { KINDS, plural, slug } from '../lib/orgs';
-import { buildDefinition, EDITIONS, FEATURES, settingsCount, type EditionKey } from '../lib/scratch';
+import { buildDefinition, chosen, EDITIONS, FEATURES, settingsCount, type EditionKey } from '../lib/scratch';
 import type { Org } from '../lib/types';
 import { addInstanceUrl, cmd, devHubs, useStore, type AddEnv } from '../state/store';
 import { useUi } from '../theme/theme';
@@ -253,19 +253,20 @@ function Field({ id, label, children, hint }: { id: string; label: string; child
   );
 }
 
-/** A scratch org's life in days (1 to 30). It can be cleared and typed freely, and settles into range when you leave it. */
-function DaysInput({ id, value, onChange }: { id: string; value: number; onChange: (days: number) => void }) {
+/** A whole number that can be cleared and typed freely. It settles into range when you leave it. */
+function NumberField({ id, label, value, min, max, width = 70, height, onChange }: { id?: string; label?: string; value: number; min: number; max: number; width?: number; height?: number; onChange: (n: number) => void }) {
   const { t } = useUi();
   const [draft, setDraft] = useState(String(value));
   useEffect(() => setDraft(String(value)), [value]);
-  const valid = (n: number) => Number.isInteger(n) && n >= 1 && n <= 30;
+  const valid = (n: number) => Number.isInteger(n) && n >= min && n <= max;
   return (
     <input
       id={id}
+      aria-label={label}
       type="number"
       inputMode="numeric"
-      min={1}
-      max={30}
+      min={min}
+      max={max}
       step={1}
       value={draft}
       onChange={(e) => {
@@ -275,11 +276,11 @@ function DaysInput({ id, value, onChange }: { id: string; value: number; onChang
       }}
       onBlur={() => {
         const n = Math.round(Number(draft));
-        const next = draft.trim() === '' || !Number.isFinite(n) ? value : Math.min(30, Math.max(1, n));
+        const next = draft.trim() === '' || !Number.isFinite(n) ? value : Math.min(max, Math.max(min, n));
         setDraft(String(next));
         if (next !== value) onChange(next);
       }}
-      style={{ ...fieldStyle(t), width: 70 }}
+      style={{ ...fieldStyle(t), width, ...(height ? { height } : {}) }}
     />
   );
 }
@@ -297,7 +298,10 @@ export function ScratchDialog() {
   const flex = t.dlgBtnFlex;
   const q = f.query.trim().toLowerCase();
   const shown = FEATURES.filter((x) => !q || x.name.toLowerCase().includes(q) || x.desc.toLowerCase().includes(q));
-  const groups = [...new Set(shown.map((x) => x.group))];
+  const sections = [
+    { key: 'common', label: 'Most used', items: shown.filter((x) => x.common) },
+    { key: 'all', label: 'All other features, A to Z', items: shown.filter((x) => !x.common) },
+  ].filter((g) => g.items.length);
   const nSettings = settingsCount(f.file);
   const line = cmd.scratch(hub?.target ?? '<dev-hub>', alias, f.days, f.setDefault, f.file?.name ?? null);
 
@@ -343,7 +347,7 @@ export function ScratchDialog() {
                 </Field>
                 <Field id="od-sc-days" label="Lasts">
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <DaysInput id="od-sc-days" value={f.days} onChange={(days) => act.setScratch({ days })} />
+                    <NumberField id="od-sc-days" value={f.days} min={1} max={30} onChange={(days) => act.setScratch({ days })} />
                     <span style={{ fontSize: 13, color: t.text2 }}>days</span>
                   </div>
                 </Field>
@@ -413,7 +417,7 @@ export function ScratchDialog() {
                   </span>
                   <label style={{ display: 'flex', alignItems: 'center', ...fieldStyle(t), width: 220, height: 28 }}>
                     <span style={srOnly}>Search features</span>
-                    <input type="search" value={f.query} onChange={(e) => act.setScratch({ query: e.target.value })} placeholder="Search features" spellCheck={false} style={{ flex: 1, minWidth: 0, border: 0, padding: 0, background: 'transparent', color: t.text, fontSize: 12.5, outline: 'none' }} />
+                    <input type="search" value={f.query} onChange={(e) => act.setScratch({ query: e.target.value })} placeholder={`Search ${FEATURES.length} features`} spellCheck={false} style={{ flex: 1, minWidth: 0, border: 0, padding: 0, background: 'transparent', color: t.text, fontSize: 12.5, outline: 'none' }} />
                   </label>
                 </div>
                 {f.features.length > 0 && (
@@ -428,19 +432,28 @@ export function ScratchDialog() {
                     ))}
                   </div>
                 )}
-                <div role="group" aria-label="Features" style={{ maxHeight: 210, overflowY: 'auto', padding: '2px 10px', borderRadius: t.cardRadius, background: t.fieldBg, border: t.fieldBorder }}>
-                  {groups.map((g) => (
-                    <div key={g}>
-                      <div style={{ padding: '10px 2px 4px', fontSize: 11.5, fontWeight: 600, color: t.text2 }}>{g}</div>
-                      {shown
-                        .filter((x) => x.group === g)
-                        .map((x) => (
-                          <label key={x.name} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '6px 2px', fontSize: 13 }}>
-                            <input type="checkbox" checked={f.features.includes(x.name)} onChange={() => act.toggleFeature(x.name)} style={{ width: 15, height: 15, margin: 0, accentColor: t.accent, flex: '0 0 auto' }} />
-                            <span style={{ fontWeight: 600, minWidth: 0 }}>{x.name}</span>
-                            <span style={{ color: t.text2, fontSize: 12, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{x.desc}</span>
-                          </label>
-                        ))}
+                <div role="group" aria-label="Features" style={{ maxHeight: 260, overflowY: 'auto', padding: '2px 10px', borderRadius: t.cardRadius, background: t.fieldBg, border: t.fieldBorder }}>
+                  {sections.map((g) => (
+                    <div key={g.key}>
+                      <div style={{ padding: '10px 2px 4px', fontSize: 11.5, fontWeight: 600, color: t.text2 }}>{g.label}</div>
+                      {g.items.map((x) => {
+                        const entry = chosen(f.features, x.name);
+                        return (
+                          <div key={x.name} style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 30, padding: '2px 2px' }}>
+                            <label title={x.desc || undefined} style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 10, padding: '4px 0', fontSize: 13 }}>
+                              <input type="checkbox" checked={!!entry} onChange={() => act.toggleFeature(x.name)} style={{ width: 15, height: 15, margin: 0, accentColor: t.accent, flex: '0 0 auto' }} />
+                              <span style={{ flex: '0 1 auto', minWidth: 0, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                {x.name}
+                                {x.number && !entry && <span style={{ fontWeight: 400, color: t.text2 }}>:number</span>}
+                              </span>
+                              {x.desc && <span style={{ flex: '1 1 0', minWidth: 0, color: t.text2, fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{x.desc}</span>}
+                            </label>
+                            {x.number && entry && (
+                              <NumberField label={`${x.name} number`} value={Number(entry.split(':')[1]) || 1} min={1} max={999_999_999} width={86} height={28} onChange={(n) => act.setFeatureNumber(x.name, n)} />
+                            )}
+                          </div>
+                        );
+                      })}
                     </div>
                   ))}
                   {!shown.length && <div style={{ padding: '14px 2px', fontSize: 12.5, color: t.text2 }}>No listed feature matches. You can add it by name below.</div>}

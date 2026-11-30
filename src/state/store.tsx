@@ -4,7 +4,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { getBackend, type Backend } from '../lib/backend';
 import { mergeKnownStatus, nameList, normalizeOrgs, plural, slug, STATUS, statusFromDisplay, type FilterKey } from '../lib/orgs';
-import { buildDefinition, canonicalFeature, parseScratchDef, validFeature, type EditionKey, type ScratchFile } from '../lib/scratch';
+import { buildDefinition, canonicalFeature, chosen, featureProblem, findFeature, parseScratchDef, withFeature, withoutFeature, type EditionKey, type ScratchFile } from '../lib/scratch';
 import { DEFAULT_SETTINGS, errorText, isSfError, type AppUpdate, type CliInfo, type Org, type Ran, type Settings } from '../lib/types';
 
 export type FirstRun = 'checking' | 'missing' | 'locate' | 'installing' | 'done' | 'found';
@@ -187,6 +187,7 @@ export interface Actions {
   openScratch(hubUsername?: string): void;
   setScratch(patch: Partial<ScratchForm>): void;
   toggleFeature(name: string): void;
+  setFeatureNumber(name: string, n: number): void;
   addCustomFeature(): void;
   importScratchFile(text: string, name: string): void;
   createScratch(): void;
@@ -496,19 +497,27 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
       toggleFeature(name) {
         set((p) => {
-          const on = p.sc.features.includes(name);
-          return { sc: { ...p.sc, error: null, features: on ? p.sc.features.filter((f) => f !== name) : [...p.sc.features, name] } };
+          if (chosen(p.sc.features, name.split(':')[0])) return { sc: { ...p.sc, error: null, features: withoutFeature(p.sc.features, name) } };
+          // A feature that takes a number starts at 1; the list shows a box to change it.
+          const entry = !name.includes(':') && findFeature(name)?.number ? `${name}:1` : name;
+          return { sc: { ...p.sc, error: null, features: withFeature(p.sc.features, entry) } };
         });
+      },
+
+      setFeatureNumber(name, n) {
+        if (!Number.isInteger(n) || n < 1 || n > 999_999_999) return;
+        set((p) => ({ sc: { ...p.sc, features: withFeature(p.sc.features, `${name}:${n}`) } }));
       },
 
       addCustomFeature() {
         const name = canonicalFeature(ref.current.sc.custom);
         if (!name) return;
-        if (!validFeature(name)) {
-          set((p) => ({ sc: { ...p.sc, error: `"${name}" isn't a feature name. Use letters and numbers, like PersonAccounts or MaxCustomLabels:5.` } }));
+        const problem = featureProblem(name);
+        if (problem) {
+          set((p) => ({ sc: { ...p.sc, error: problem } }));
           return;
         }
-        set((p) => ({ sc: { ...p.sc, custom: '', error: null, features: p.sc.features.includes(name) ? p.sc.features : [...p.sc.features, name] } }));
+        set((p) => ({ sc: { ...p.sc, custom: '', error: null, features: withFeature(p.sc.features, name) } }));
       },
 
       importScratchFile(text, name) {
