@@ -4,6 +4,7 @@ import { canSignInAgain, KINDS, relTime } from '../lib/orgs';
 import { useStore } from '../state/store';
 import { ACCENTS, type AccentKey } from '../theme/tokens';
 import { useUi } from '../theme/theme';
+import { sidebarPopLeft } from './Sidebar';
 import { APP_ICONS, AppIcon, KindAvatar, PopHeader, Popover, Spinner, StatusDot, Switch } from './ui';
 
 /** Re-renders every 30 seconds so "2 min ago" style text stays true. */
@@ -135,10 +136,10 @@ export function Toast() {
 
 export function ActivePicker({ top }: { top: number }) {
   const { s, act } = useStore();
-  const { t, a, dark } = useUi();
+  const { t, a, dark, mac } = useUi();
   if (s.pop !== 'picker') return null;
   return (
-    <Popover label="Choose the active connection" style={{ left: 16, top, width: 320, maxHeight: `calc(100% - ${top + 24}px)`, overflow: 'auto', gap: 10, padding: 14 }}>
+    <Popover label="Choose the active connection" style={{ left: sidebarPopLeft(mac, s.settings.sidebarCollapsed), top, width: 320, maxHeight: `calc(100% - ${top + 24}px)`, overflow: 'auto', gap: 10, padding: 14 }}>
       <PopHeader title="Active connection" onClose={() => act.set({ pop: null })} />
       <span style={{ fontSize: 12, lineHeight: 1.4, color: t.text2 }}>Queries and the other tools run against this org. It's separate from the sf CLI default.</span>
       <div role="radiogroup" aria-label="Active connection" style={{ display: 'flex', flexDirection: 'column', gap: 1, margin: '0 -6px' }}>
@@ -174,7 +175,7 @@ export function ActivePicker({ top }: { top: number }) {
 
 export function UpdatesPopover() {
   const { s, act } = useStore();
-  const { t } = useUi();
+  const { t, mac } = useUi();
   if (s.pop !== 'upd') return null;
   const showCmds = s.settings.showCommands;
   const app = s.appUpd;
@@ -199,7 +200,7 @@ export function UpdatesPopover() {
   else Object.assign(cliRow, { detail: `Up to date · version ${s.cli?.version ?? '?'}`, ok: true });
 
   return (
-    <Popover label="Updates" style={{ left: 16, bottom: 16, gap: 10 }}>
+    <Popover label="Updates" style={{ left: sidebarPopLeft(mac, s.settings.sidebarCollapsed), bottom: 16, gap: 10 }}>
       <PopHeader title="Updates" onClose={() => act.set({ pop: null })} />
       {[appRow, cliRow].map((r) => (
         <div key={r.key} style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: 12, borderRadius: t.cardRadius, background: t.codeBg }}>
@@ -260,7 +261,7 @@ export function SettingsPopover() {
     { key: 'colorful', label: 'Colorful' },
   ] as const;
   return (
-    <Popover label="Settings" style={{ left: 16, bottom: 16, gap: 14 }}>
+    <Popover label="Settings" style={{ left: sidebarPopLeft(mac, s.settings.sidebarCollapsed), bottom: 16, gap: 14 }}>
       <PopHeader title="Settings" onClose={() => act.set({ pop: null })} />
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         <span style={{ fontSize: 12, fontWeight: 600, color: t.text2 }}>Appearance</span>

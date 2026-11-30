@@ -4,7 +4,7 @@ import { AddDialog, RemoveDialog, ScratchDialog } from './components/Dialogs';
 import { FirstRun } from './components/FirstRun';
 import { Inspector } from './components/Inspector';
 import { ActivePicker, BulkBar, LastCommand, SettingsPopover, Toast, UpdatesPopover } from './components/Overlays';
-import { Sidebar } from './components/Sidebar';
+import { Sidebar, isSidebarShortcut } from './components/Sidebar';
 import { AppIcon } from './components/ui';
 import { getBackend } from './lib/backend';
 import { StoreProvider, useStore } from './state/store';
@@ -58,6 +58,19 @@ function Shell() {
   useEffect(() => {
     document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
   }, [dark]);
+
+  // Control-Command-S on macOS, Ctrl+B on Windows: collapse or expand the sidebar.
+  const collapsed = s.settings.sidebarCollapsed;
+  useEffect(() => {
+    if (s.firstRun) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (!isSidebarShortcut(e, mac)) return;
+      e.preventDefault();
+      act.updateSettings({ sidebarCollapsed: !collapsed });
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [s.firstRun, mac, collapsed, act]);
 
   // Escape or a click outside closes the open popover.
   useEffect(() => {
@@ -176,7 +189,7 @@ function Shell() {
         </div>
       )}
 
-      <ActivePicker top={(mac ? 124 : 120) + (fakeTitleBar ? 44 : 0)} />
+      <ActivePicker top={(collapsed ? (mac ? 80 : 56) : mac ? 124 : 120) + (fakeTitleBar ? 44 : 0)} />
       <UpdatesPopover />
       <SettingsPopover />
       {s.dialog === 'add' && <AddDialog />}

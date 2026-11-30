@@ -28,6 +28,8 @@ pub struct Settings {
     pub group_by_type: bool,
     /// The icon shown in the Dock or taskbar: "orgs" or "sf".
     pub app_icon: String,
+    /// Show the sidebar as a slim column of icons.
+    pub sidebar_collapsed: bool,
 }
 
 impl Default for Settings {
@@ -43,6 +45,7 @@ impl Default for Settings {
             last_used: BTreeMap::new(),
             group_by_type: true,
             app_icon: crate::icon::DEFAULT.into(),
+            sidebar_collapsed: false,
         }
     }
 }
@@ -116,5 +119,6 @@ mod tests {
         assert!(s.auto_update_check);
         assert!(s.group_by_type);
         assert_eq!(s.app_icon, "orgs");
+        assert!(!s.sidebar_collapsed);
     }
 }
