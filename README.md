@@ -18,6 +18,11 @@
 
 > sfDesk is a community project. It is not made by, endorsed by or affiliated with Salesforce.
 
+<p align="center">
+  <img src="docs/screenshots/connections-macos.webp" width="900" alt="sfDesk on macOS: the Connections page lists production orgs, developer orgs and sandboxes with their status and when each was last used.">
+</p>
+<p align="center"><sub>Screenshots show made-up sample data, not a real org.</sub></p>
+
 ## Download
 
 <!-- download:start -->
@@ -45,6 +50,32 @@ sfDesk shows every Salesforce org your computer is signed in to, and lets you wo
 - **First run help**: if the Salesforce CLI isn't installed, sfDesk offers to download Salesforce's official installer, checks its signature, and runs it for you.
 - **Learn the commands if you want to**: turn on *Show sf commands* in Settings to see the exact `sf` command behind every button.
 - **Looks at home** on macOS 26 (Liquid Glass) and Windows 11 (Mica), in light, dark or colorful themes with six accent colors. Pick the app icon you like for the Dock or taskbar. Fold the sidebar to a slim strip of icons (⌃⌘S on macOS, Ctrl+B on Windows). ⌘1 to ⌘4 (Ctrl+1 to Ctrl+4) jump between pages.
+
+## A quick tour
+
+### Connect an org
+
+Press **Add connection**, choose where you sign in (production, sandbox or your own My Domain), give the connection a name, and press **Continue in browser**. You sign in on Salesforce's own page; sfDesk never sees your password. The org then shows up in Connections with its status.
+
+<p align="center">
+  <img src="docs/screenshots/add-connection.webp" width="900" alt="The Add a connection dialog: choose Production or Developer Edition, Sandbox or a My Domain URL, then name the connection.">
+</p>
+
+### Run a query
+
+Pick the connection to work with at the top of the sidebar. Open **Query** (⌘2, or Ctrl+2 on Windows), click an object or type SOQL with autocomplete, and press **Run**. The rows show in a table you can sort, copy for Excel, or save as a workbook or CSV.
+
+<p align="center">
+  <img src="docs/screenshots/query-macos.webp" width="900" alt="The Query page in dark mode on macOS: a SOQL query on Account and 50 rows of results with name, industry, annual revenue and owner.">
+</p>
+
+### Windows
+
+The same app follows Windows 11's design: Mica, Fluent controls and the standard window buttons.
+
+<p align="center">
+  <img src="docs/screenshots/connections-windows.webp" width="900" alt="sfDesk on Windows 11: the Connections page with the Windows title bar and window buttons.">
+</p>
 
 ## How it works, and what it never does
 
@@ -110,7 +141,9 @@ cd src-tauri && cargo test
 | `src-tauri/src/sf.rs` | Finds `sf`, runs it safely, removes secrets from its sign-in output |
 | `src-tauri/src/commands.rs` | The fixed list of actions the window may ask for |
 | `src-tauri/src/transfer.rs` | The connections file for export and import, and its password lock |
+| `src-tauri/src/guard.rs` | Checks with the org itself whether it is production before Apex runs |
 | `src-tauri/src/install.rs` | First-run download and signature check of the CLI installer |
+| `docs/` | The release test plan and the screenshots in this README |
 | `.github/workflows/` | Checks, releases and this README's automatic sections |
 
 ## Releases
