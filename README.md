@@ -43,7 +43,7 @@ sfDesk shows every Salesforce org your computer is signed in to, and lets you wo
 - **Stay up to date**: one button checks for new versions of both sfDesk and the Salesforce CLI, and installs them.
 - **First run help**: if the Salesforce CLI isn't installed, sfDesk offers to download Salesforce's official installer, checks its signature, and runs it for you.
 - **Learn the commands if you want to**: turn on *Show sf commands* in Settings to see the exact `sf` command behind every button.
-- **Looks at home** on macOS 26 (Liquid Glass) and Windows 11 (Mica), in light, dark or colorful themes with six accent colors. Pick the app icon you like for the Dock or taskbar. Hide the sidebar on macOS the way Finder does (⌃⌘S), or fold it to a slim strip of icons on Windows (Ctrl+B). ⌘1 to ⌘4 (Ctrl+1 to Ctrl+4) jump between pages.
+- **Looks at home** on macOS 26 (Liquid Glass) and Windows 11 (Mica), in light, dark or colorful themes with six accent colors. Pick the app icon you like for the Dock or taskbar. Fold the sidebar to a slim strip of icons (⌃⌘S on macOS, Ctrl+B on Windows). ⌘1 to ⌘4 (Ctrl+1 to Ctrl+4) jump between pages.
 
 ## How it works, and what it never does
 

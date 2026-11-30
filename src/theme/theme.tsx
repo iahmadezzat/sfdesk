@@ -54,7 +54,8 @@ export function makeUi(platform: Platform, theme: Theme, accentKey: AccentKey): 
     },
     selBg: rgba(a.rgb, dark ? 0.24 : 0.1),
     inspBg: dark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.035)',
-    inspRing: `inset 0 0 0 1.5px ${rgba(a.rgb, dark ? 0.7 : 0.45)}`,
+    // A whole pixel, so all four edges draw the same on any screen.
+    inspRing: `inset 0 0 0 1px ${rgba(a.rgb, dark ? 0.8 : 0.6)}`,
     switchStyle: (on) => switchStyle(t, mac, dark, on),
   };
 }

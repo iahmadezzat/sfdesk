@@ -7,7 +7,7 @@ import { useUi } from '../theme/theme';
 import { Chip, IconButton, KindAvatar, PrimaryButton, SecondaryButton, Spinner, StatusPill, SwitchTrack, srOnly } from './ui';
 import { useHeaderPad } from './Page';
 
-const GRID = '28px minmax(210px, 2.3fr) minmax(120px, 1.1fr) minmax(150px, 1.2fr) minmax(90px, 0.8fr) 72px';
+const GRID = '28px minmax(210px, 2.4fr) minmax(120px, 1.1fr) minmax(150px, 184px) minmax(90px, 0.8fr) 72px';
 
 export function useVisibleOrgs(): Org[] {
   const { s } = useStore();

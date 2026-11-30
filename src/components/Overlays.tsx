@@ -201,7 +201,7 @@ export function UpdatesPopover() {
   else Object.assign(cliRow, { detail: `Up to date · version ${s.cli?.version ?? '?'}`, ok: true });
 
   return (
-    <Popover label="Updates" style={{ left: sidebarPopLeft(mac, s.settings.sidebarCollapsed), bottom: 16, gap: 10 }}>
+    <Popover label="Updates" style={{ left: sidebarPopLeft(mac, s.settings.sidebarCollapsed, s.buttons), bottom: 16, gap: 10 }}>
       <PopHeader title="Updates" onClose={() => act.set({ pop: null })} />
       {[appRow, cliRow].map((r) => (
         <div key={r.key} style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: 12, borderRadius: t.cardRadius, background: t.codeBg }}>
@@ -262,7 +262,7 @@ export function SettingsPopover() {
     { key: 'colorful', label: 'Colorful' },
   ] as const;
   return (
-    <Popover label="Settings" style={{ left: sidebarPopLeft(mac, s.settings.sidebarCollapsed), bottom: 16, gap: 14 }}>
+    <Popover label="Settings" style={{ left: sidebarPopLeft(mac, s.settings.sidebarCollapsed, s.buttons), bottom: 16, gap: 14 }}>
       <PopHeader title="Settings" onClose={() => act.set({ pop: null })} />
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         <span style={{ fontSize: 12, fontWeight: 600, color: t.text2 }}>Appearance</span>

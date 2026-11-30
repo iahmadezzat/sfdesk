@@ -1,4 +1,4 @@
-import { ArrowUpRight, Bug, FileJson, GitFork, Lightbulb, Plus, TriangleAlert, X } from 'lucide-react';
+import { ArrowUpRight, Bug, FileJson, Lightbulb, Plus, TriangleAlert, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { KINDS, plural, slug } from '../lib/orgs';
 import { buildDefinition, chosen, EDITIONS, FEATURES, settingsCount, type EditionKey } from '../lib/scratch';
@@ -543,7 +543,6 @@ export function AboutDialog() {
     { url: REPO, Icon: GithubIcon, label: 'Source code', detail: 'github.com/iahmadezzat/sfdesk' },
     { url: `${REPO}/issues/new?template=bug.yml`, Icon: Bug, label: 'Report a problem', detail: 'Tell us what went wrong' },
     { url: `${REPO}/issues/new?template=idea.yml`, Icon: Lightbulb, label: 'Request a feature', detail: 'Suggest something sfDesk should do' },
-    { url: `${REPO}/fork`, Icon: GitFork, label: 'Fork sfDesk', detail: 'Make your own copy on GitHub' },
   ];
   const link = { border: 0, padding: 0, background: 'transparent', color: t.accentText, font: 'inherit', fontWeight: 600, cursor: 'pointer' } as const;
   return (

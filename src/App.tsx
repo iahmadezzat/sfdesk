@@ -7,7 +7,7 @@ import { ApexView } from './components/Apex';
 import { GraphqlView } from './components/GraphQL';
 import { QueryView } from './components/Query';
 import { ActivePicker, BulkBar, LastCommand, SettingsPopover, Toast, UpdatesPopover } from './components/Overlays';
-import { Sidebar, SidebarToggle, isSidebarShortcut, pageForShortcut } from './components/Sidebar';
+import { Sidebar, SidebarToggle, isSidebarShortcut, pageForShortcut, sidebarWidth } from './components/Sidebar';
 import { AppIcon } from './components/ui';
 import { getBackend } from './lib/backend';
 import { StoreProvider, useStore } from './state/store';
@@ -61,6 +61,19 @@ function Shell() {
   useEffect(() => {
     document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
   }, [dark]);
+
+  // Scroll bars show only while an area scrolls, then fade after a moment (see styles.css).
+  useEffect(() => {
+    const timers = new WeakMap<Element, number>();
+    const onScroll = (e: Event) => {
+      const el = e.target instanceof Element ? e.target : document.documentElement;
+      el.setAttribute('data-scrolling', '');
+      window.clearTimeout(timers.get(el));
+      timers.set(el, window.setTimeout(() => el.removeAttribute('data-scrolling'), 900));
+    };
+    document.addEventListener('scroll', onScroll, { capture: true, passive: true });
+    return () => document.removeEventListener('scroll', onScroll, { capture: true });
+  }, []);
 
   // Each page is kept once opened, so a query, its results and the Apex log survive a visit elsewhere.
   const opened = useRef(new Set<string>());
@@ -194,8 +207,8 @@ function Shell() {
 
       {mac && preview && <FakeLights />}
       {mac && collapsed && !s.firstRun && (
-        // With the sidebar hidden, its button sits just after the window buttons, as in Finder.
-        <SidebarToggle style={{ position: 'absolute', zIndex: 5, left: Math.round(s.buttons.right + 10), top: Math.round(s.buttons.centerY - 14) }} />
+        // With the sidebar collapsed to a rail, its button sits just past the rail, level with the window buttons.
+        <SidebarToggle style={{ position: 'absolute', zIndex: 5, left: sidebarWidth(true, true, s.buttons) + 8, top: Math.round(s.buttons.centerY - 14) }} />
       )}
 
       {s.firstRun ? (

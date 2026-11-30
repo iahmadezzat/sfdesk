@@ -46,7 +46,8 @@ export function useRemembered<T>(key: string, load: (raw: unknown) => T): [T, (p
 /** The page header: title, the connection it runs on, and controls on the right. */
 /**
  * Padding for a page header. On macOS the title sits level with the window buttons,
- * and with the sidebar hidden it starts after them and the sidebar button.
+ * and with the sidebar collapsed it starts after the sidebar button, which then
+ * sits just past the rail.
  */
 export function useHeaderPad(bottom: number): string {
   const { s } = useStore();
@@ -55,7 +56,7 @@ export function useHeaderPad(bottom: number): string {
   const b = s.buttons;
   // The title's line box is 1.2 times its font size; its middle goes on the buttons' middle.
   const top = Math.max(8, Math.round(b.centerY - (parseFloat(t.h1) * 1.2) / 2));
-  const left = s.settings.sidebarCollapsed ? Math.round(b.right + 10 + 28 + 14) : 18;
+  const left = s.settings.sidebarCollapsed ? 8 + 28 + 12 : 18;
   return `${top}px 18px ${bottom}px ${left}px`;
 }
 

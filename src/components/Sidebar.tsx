@@ -15,18 +15,19 @@ export const PAGES: { view: View; label: string; Icon: typeof Table2 }[] = [
 ];
 
 /**
- * Width of the sidebar, including its outer padding. Collapsed, macOS hides it the
- * way Finder and Notes do, and Windows keeps a slim rail of icons, like its own
- * navigation pane.
+ * Width of the sidebar, including its outer padding. Collapsed, it becomes a rail
+ * of icons. On macOS the rail is centered on the window buttons so they sit
+ * inside it with even space on both sides; on Windows it is 48 px, like the
+ * system's own navigation pane.
  */
-export function sidebarWidth(mac: boolean, collapsed: boolean): number {
-  if (mac) return collapsed ? 0 : 236;
+export function sidebarWidth(mac: boolean, collapsed: boolean, b: WindowButtons): number {
+  if (mac) return collapsed ? Math.round(b.left + b.right) : 236;
   return collapsed ? 48 : 248;
 }
 
-/** Where popovers opened from the bottom of the sidebar start. */
-export function sidebarPopLeft(mac: boolean, collapsed: boolean): number {
-  return !mac && collapsed ? sidebarWidth(false, true) + 4 : 16;
+/** Where popovers opened from the bottom of the sidebar start: beside the rail, or over the full sidebar. */
+export function sidebarPopLeft(mac: boolean, collapsed: boolean, b: WindowButtons): number {
+  return collapsed ? sidebarWidth(mac, true, b) + 4 : 16;
 }
 
 export const sidebarShortcut = (mac: boolean) => (mac ? '⌃⌘S' : 'Ctrl+B');
@@ -56,7 +57,7 @@ export function SidebarToggle({ style }: { style?: CSSProperties }) {
   const { s, act } = useStore();
   const { t, mac } = useUi();
   const collapsed = s.settings.sidebarCollapsed;
-  const what = mac ? (collapsed ? 'Show sidebar' : 'Hide sidebar') : collapsed ? 'Expand navigation' : 'Collapse navigation';
+  const what = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
   return (
     <button
       type="button"
@@ -89,9 +90,8 @@ export function Sidebar() {
   const { s, act } = useStore();
   const { t, mac } = useUi();
   const collapsed = s.settings.sidebarCollapsed;
-  if (mac && collapsed) return null;
   const rail = collapsed;
-  const width = sidebarWidth(mac, collapsed);
+  const width = sidebarWidth(mac, collapsed, s.buttons);
   const active = s.orgs.find((o) => o.username === s.settings.activeUsername) ?? null;
   const appUpdate = s.appUpd.state === 'available' || s.appUpd.state === 'ready';
   const appLine = appUpdate ? 'Update available' : `Version ${s.appVersion || '…'}`;
@@ -126,7 +126,7 @@ export function Sidebar() {
           flexDirection: 'column',
           alignItems: rail ? 'center' : 'stretch',
           gap: 2,
-          padding: mac ? '0 8px 10px' : rail ? '4px 0' : '4px 4px 8px',
+          padding: mac ? (rail ? '0 0 10px' : '0 8px 10px') : rail ? '4px 0' : '4px 4px 8px',
           borderRadius: t.sideRadius,
           background: t.sideBg,
           border: t.sideBorder,
@@ -138,10 +138,10 @@ export function Sidebar() {
         }}
       >
         {mac ? (
-          // The real window buttons sit at the left of this row (the title bar is see-through);
-          // the row also drags the window.
-          <div data-tauri-drag-region style={{ flex: `0 0 ${macTopRow(s.buttons)}px`, display: 'flex', alignItems: 'center', justifyContent: 'flex-end', marginRight: -2 }}>
-            <SidebarToggle />
+          // The real window buttons sit in this row (the title bar is see-through); the row
+          // also drags the window. Collapsed, the sidebar button moves just past the rail.
+          <div data-tauri-drag-region style={{ flex: `0 0 ${macTopRow(s.buttons)}px`, alignSelf: 'stretch', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', marginRight: -2 }}>
+            {!rail && <SidebarToggle />}
           </div>
         ) : (
           // Windows keeps the menu button in one place, open or collapsed.
@@ -171,7 +171,7 @@ export function Sidebar() {
             <span aria-hidden style={{ width: 24, height: 1, margin: '6px 0', background: t.sideDivider, opacity: 0.6 }} />
             {PAGES.map(({ view, label, Icon }, i) => (
               <RailButton key={view} label={view === 'connections' ? `${label}, ${s.orgs.length}` : label} tip={`${label} (${pageShortcut(mac, i)})`} current={s.view === view} onClick={() => act.showView(view)}>
-                {s.view === view && pill}
+                {!mac && s.view === view && pill}
                 <Icon size={18} strokeWidth={1.8} aria-hidden />
               </RailButton>
             ))}
@@ -183,7 +183,7 @@ export function Sidebar() {
             <RailButton label="About sfDesk" tip="About sfDesk" onClick={() => act.set({ dialog: 'about', pop: null })}>
               <Info size={18} strokeWidth={1.8} aria-hidden />
             </RailButton>
-            <RailButton label="Settings" tip="Settings (Ctrl+,)" onClick={() => togglePop('settings')} expanded={s.pop === 'settings'}>
+            <RailButton label="Settings" tip={`Settings (${mac ? '⌘,' : 'Ctrl+,'})`} onClick={() => togglePop('settings')} expanded={s.pop === 'settings'}>
               <Gear size={18} strokeWidth={1.8} aria-hidden />
             </RailButton>
           </>
@@ -327,7 +327,7 @@ function NavItem({ current, onClick, pill, title, children }: { current: boolean
   );
 }
 
-/** A square, icon-only button in the Windows rail, with its name as a tooltip. */
+/** A square, icon-only button in the rail, with its name as a tooltip. */
 function RailButton({ label, tip, onClick, current, expanded, children }: { label: string; tip: string; onClick?: () => void; current?: boolean; expanded?: boolean; children: ReactNode }) {
   const { t } = useUi();
   return (
