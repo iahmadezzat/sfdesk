@@ -176,10 +176,12 @@ export function CodeEditor({ id, label, value, onChange, onRun, placeholder, hei
   const accept = (s: Suggestion) => {
     const el = ta.current;
     if (!el || !comp) return;
+    // A choice right after a comma gets a space first: "Id, Name", not "Id,Name".
+    const text = comp.from > 0 && el.value[comp.from - 1] === ',' ? ` ${s.insert}` : s.insert;
     accepting.current = true;
-    insertText(el, comp.from, comp.to, s.insert, onChange);
+    insertText(el, comp.from, comp.to, text, onChange);
     accepting.current = false;
-    const pos = comp.from + s.insert.length - (s.back ?? 0);
+    const pos = comp.from + text.length - (s.back ?? 0);
     el.setSelectionRange(pos, pos);
     setCaret(pos);
     setOpen(!!s.again);

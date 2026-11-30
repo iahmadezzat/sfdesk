@@ -11,6 +11,7 @@ import { ActivePicker, BulkBar, LastCommand, SettingsPopover, Toast, UpdatesPopo
 import { Sidebar, SidebarToggle, isSidebarShortcut, pageForShortcut, sidebarWidth } from './components/Sidebar';
 import { AppIcon } from './components/ui';
 import { getBackend } from './lib/backend';
+import { installScrollbars } from './lib/scrollbars';
 import { StoreProvider, useStore } from './state/store';
 import { detectPlatform, type Platform } from './theme/tokens';
 import { UiProvider, makeUi, useResolvedTheme } from './theme/theme';
@@ -63,25 +64,8 @@ function Shell() {
     document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
   }, [dark]);
 
-  // The Mac app keeps macOS's own scroll bars, which already show only while
-  // scrolling (as the system setting says). WebKit doesn't redraw styled scroll
-  // bars when they change, so the styled ones in styles.css would stay hidden.
-  useEffect(() => {
-    document.documentElement.toggleAttribute('data-native-scroll', native && mac);
-  }, [native, mac]);
-
-  // Scroll bars show only while an area scrolls, then fade after a moment (see styles.css).
-  useEffect(() => {
-    const timers = new WeakMap<Element, number>();
-    const onScroll = (e: Event) => {
-      const el = e.target instanceof Element ? e.target : document.documentElement;
-      el.setAttribute('data-scrolling', '');
-      window.clearTimeout(timers.get(el));
-      timers.set(el, window.setTimeout(() => el.removeAttribute('data-scrolling'), 900));
-    };
-    document.addEventListener('scroll', onScroll, { capture: true, passive: true });
-    return () => document.removeEventListener('scroll', onScroll, { capture: true });
-  }, []);
+  // Slim scroll bars that show only while an area scrolls, on every platform.
+  useEffect(() => installScrollbars(), []);
 
   // Each page is kept once opened, so a query, its results and the Apex log survive a visit elsewhere.
   const opened = useRef(new Set<string>());

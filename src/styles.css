@@ -86,41 +86,16 @@ input[type='search']::-webkit-search-cancel-button {
 .od-sort[data-on] .od-sort-i {
   opacity: 1;
 }
-/* Scroll bars that show only while scrolling, like iPhone: a slim rounded thumb,
-   no track, hidden until the area scrolls (the app marks it data-scrolling for a
-   moment) or the pointer is on the thumb. For Chromium: WebView2 on Windows and
-   the browser preview. The Mac app keeps macOS's own overlay scroll bars
-   (data-native-scroll), which behave this way already. */
-:root:not([data-native-scroll]) ::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
-  background: transparent;
+/* The system scroll bars are hidden everywhere: the app draws slim ones that
+   show only while an area scrolls (src/lib/scrollbars.ts). Scrolling itself,
+   by trackpad, wheel or keyboard, is unchanged. */
+* {
+  scrollbar-width: none;
 }
-:root:not([data-native-scroll]) ::-webkit-scrollbar-track,
-:root:not([data-native-scroll]) ::-webkit-scrollbar-corner {
-  background: transparent;
-}
-:root:not([data-native-scroll]) ::-webkit-scrollbar-thumb {
-  border: 3px solid transparent;
-  border-radius: 999px;
-  background: transparent padding-box;
-  min-height: 32px;
-}
-:root:not([data-native-scroll]) [data-scrolling]::-webkit-scrollbar-thumb {
-  background-color: rgba(128, 128, 128, 0.45);
-}
-:root:not([data-native-scroll]) ::-webkit-scrollbar-thumb:hover {
-  border-width: 2px;
-  background-color: rgba(128, 128, 128, 0.6);
-}
-:root:not([data-native-scroll]) ::-webkit-scrollbar-button {
+::-webkit-scrollbar {
   display: none;
-}
-@supports not selector(::-webkit-scrollbar) {
-  * {
-    scrollbar-width: thin;
-    scrollbar-color: rgba(128, 128, 128, 0.45) transparent;
-  }
+  width: 0;
+  height: 0;
 }
 .od-act:hover:not(:disabled) {
   background: rgba(127, 127, 127, 0.13) !important;
