@@ -1,13 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Header, Filters, ExpiredBanner, OrgTable } from './components/Connections';
-import { AddDialog, RemoveDialog, ScratchDialog } from './components/Dialogs';
+import { AboutDialog, AddDialog, RemoveDialog, ScratchDialog } from './components/Dialogs';
 import { FirstRun } from './components/FirstRun';
 import { Inspector } from './components/Inspector';
 import { ApexView } from './components/Apex';
 import { GraphqlView } from './components/GraphQL';
 import { QueryView } from './components/Query';
 import { ActivePicker, BulkBar, LastCommand, SettingsPopover, Toast, UpdatesPopover } from './components/Overlays';
-import { Sidebar, isSidebarShortcut } from './components/Sidebar';
+import { Sidebar, SidebarToggle, isSidebarShortcut, pageForShortcut } from './components/Sidebar';
 import { AppIcon } from './components/ui';
 import { getBackend } from './lib/backend';
 import { StoreProvider, useStore } from './state/store';
@@ -67,10 +67,22 @@ function Shell() {
   opened.current.add(s.view);
 
   // Control-Command-S on macOS, Ctrl+B on Windows: collapse or expand the sidebar.
+  // Command-1 to 4 (Ctrl+1 to 4) open the pages, and Command-comma (Ctrl+comma) Settings.
   const collapsed = s.settings.sidebarCollapsed;
   useEffect(() => {
     if (s.firstRun) return;
     const onKey = (e: KeyboardEvent) => {
+      const page = pageForShortcut(e, mac);
+      if (page) {
+        e.preventDefault();
+        act.showView(page);
+        return;
+      }
+      if (e.code === 'Comma' && (mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) && !e.altKey && !e.shiftKey) {
+        e.preventDefault();
+        act.set({ pop: 'settings' });
+        return;
+      }
       if (!isSidebarShortcut(e, mac)) return;
       e.preventDefault();
       act.updateSettings({ sidebarCollapsed: !collapsed });
@@ -94,6 +106,22 @@ function Shell() {
       window.removeEventListener('mousedown', onDown);
     };
   }, [s.pop, act]);
+
+  // The connection picker opens under the sidebar's connection card, or beside it in the rail.
+  const winRef = useRef<HTMLDivElement | null>(null);
+  const [pickerAt, setPickerAt] = useState({ top: 120, left: 16 });
+  useLayoutEffect(() => {
+    if (s.pop !== 'picker') return;
+    const box = winRef.current;
+    const anchor = document.getElementById('active-picker')?.getBoundingClientRect();
+    if (!box) return;
+    const w = box.getBoundingClientRect();
+    const x = w.left + box.clientLeft;
+    const y = w.top + box.clientTop;
+    if (!anchor) setPickerAt({ top: 76, left: 16 });
+    else if (collapsed) setPickerAt({ top: Math.round(anchor.top - y), left: Math.round(anchor.right - x + 8) });
+    else setPickerAt({ top: Math.round(anchor.bottom - y + 6), left: Math.round(anchor.left - x) });
+  }, [s.pop, collapsed]);
 
   if (!s.booted) {
     return <div style={{ minHeight: '100vh', background: native ? 'transparent' : t.wall }} />;
@@ -122,6 +150,7 @@ function Shell() {
 
   const win = (
     <div
+      ref={winRef}
       style={{
         position: 'relative',
         display: 'flex',
@@ -163,11 +192,17 @@ function Shell() {
         </div>
       )}
 
+      {mac && preview && <FakeLights />}
+      {mac && collapsed && !s.firstRun && (
+        // With the sidebar hidden, its button sits just after the window buttons, as in Finder.
+        <SidebarToggle style={{ position: 'absolute', zIndex: 5, left: Math.round(s.buttons.right + 10), top: Math.round(s.buttons.centerY - 14) }} />
+      )}
+
       {s.firstRun ? (
-        <FirstRun fakeLights={preview} />
+        <FirstRun />
       ) : (
         <div style={{ flex: '1 1 auto', display: 'flex', minHeight: 0, position: 'relative' }}>
-          <Sidebar fakeLights={preview} />
+          <Sidebar />
           <main
             style={{
               flex: '1 1 auto',
@@ -204,12 +239,13 @@ function Shell() {
         </div>
       )}
 
-      <ActivePicker top={(collapsed ? (mac ? 91 : 58) : mac ? 124 : 120) + (fakeTitleBar ? 44 : 0)} />
+      <ActivePicker top={pickerAt.top} left={pickerAt.left} />
       <UpdatesPopover />
       <SettingsPopover />
       {s.dialog === 'add' && <AddDialog />}
       {s.dialog === 'remove' && <RemoveDialog />}
       {s.dialog === 'scratch' && <ScratchDialog />}
+      {s.dialog === 'about' && <AboutDialog />}
       {s.firstRun && <Toast />}
     </div>
   );
@@ -222,6 +258,25 @@ function Shell() {
         win
       )}
     </UiProvider>
+  );
+}
+
+/** The browser preview draws the macOS window buttons where the app measures them. */
+function FakeLights() {
+  const { s } = useStore();
+  const b = s.buttons;
+  const size = 14;
+  const step = (b.right - b.left - size) / 2;
+  return (
+    <>
+      {['#ff5f57', '#febc2e', '#28c840'].map((c, i) => (
+        <span
+          key={c}
+          aria-hidden
+          style={{ position: 'absolute', zIndex: 6, left: b.left + i * step, top: b.centerY - size / 2, width: size, height: size, borderRadius: '50%', background: c, boxShadow: 'inset 0 0 0 0.5px rgba(0,0,0,0.25)' }}
+        />
+      ))}
+    </>
   );
 }
 

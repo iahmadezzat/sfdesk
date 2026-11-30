@@ -3,7 +3,7 @@
 // commands from here. Outside Tauri (a plain browser, for UI work and
 // screenshots) the same calls go to an in-memory mock.
 
-import type { AppUpdate, CliInfo, Ran, Settings } from './types';
+import type { AppUpdate, CliInfo, Ran, Settings, WindowButtons } from './types';
 import type { Cell } from './soql';
 
 export type SaveKind = 'csv' | 'json' | 'log';
@@ -48,6 +48,8 @@ export interface Backend {
   saveXlsx(name: string, sheet: string, columns: string[], rows: Cell[][]): Promise<string>;
   /** Shows the last saved file in Finder or File Explorer. */
   revealSaved(): Promise<void>;
+  /** Where the macOS window buttons are. Null on Windows and in full screen. */
+  windowButtons(): Promise<WindowButtons | null>;
 
   settingsGet(): Promise<Settings>;
   settingsSet(settings: Settings): Promise<Settings>;
@@ -126,6 +128,7 @@ async function tauriBackend(): Promise<Backend> {
     saveFile: (name, ext, content) => invoke('save_file', { name, ext, content }),
     saveXlsx: (name, sheet, columns, rows) => invoke('save_xlsx', { name, sheet, columns, rows }),
     revealSaved: () => invoke('reveal_saved'),
+    windowButtons: () => invoke('window_buttons'),
 
     settingsGet: () => invoke('settings_get'),
     settingsSet: (settings) => invoke('settings_set', { settings }),

@@ -135,12 +135,12 @@ export function Toast() {
   );
 }
 
-export function ActivePicker({ top }: { top: number }) {
+export function ActivePicker({ top, left }: { top: number; left: number }) {
   const { s, act } = useStore();
-  const { t, a, dark, mac } = useUi();
+  const { t, a, dark } = useUi();
   if (s.pop !== 'picker') return null;
   return (
-    <Popover label="Choose the active connection" style={{ left: sidebarPopLeft(mac, s.settings.sidebarCollapsed), top, width: 320, maxHeight: `calc(100% - ${top + 24}px)`, overflow: 'auto', gap: 10, padding: 14 }}>
+    <Popover label="Choose the active connection" style={{ left, top, width: 320, maxHeight: `calc(100% - ${top + 24}px)`, overflow: 'auto', gap: 10, padding: 14 }}>
       <PopHeader title="Active connection" onClose={() => act.set({ pop: null })} />
       <span style={{ fontSize: 12, lineHeight: 1.4, color: t.text2 }}>Queries and the other tools run against this org. It's separate from the sf CLI default.</span>
       <div role="radiogroup" aria-label="Active connection" style={{ display: 'flex', flexDirection: 'column', gap: 1, margin: '0 -6px' }}>

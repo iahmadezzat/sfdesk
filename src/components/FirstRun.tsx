@@ -6,7 +6,7 @@ import { AppIcon, PrimaryButton, SecondaryButton, Spinner, fieldStyle } from './
 const OTHER_WAYS = 'https://developer.salesforce.com/tools/salesforcecli';
 
 /** Shown when sfDesk can't find the Salesforce CLI: offers to install it, or to point at it. */
-export function FirstRun({ fakeLights }: { fakeLights: boolean }) {
+export function FirstRun() {
   const { s, act } = useStore();
   const { t, mac, tone } = useUi();
   const fr = s.firstRun;
@@ -22,13 +22,6 @@ export function FirstRun({ fakeLights }: { fakeLights: boolean }) {
 
   return (
     <div data-tauri-drag-region style={{ flex: '1 1 auto', position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '56px 20px', background: t.contentBg, color: t.text, overflow: 'auto' }}>
-      {mac && fakeLights && (
-        <div aria-hidden style={{ position: 'absolute', top: 18, left: 20, display: 'flex', gap: 8 }}>
-          {['#ff5f57', '#febc2e', '#28c840'].map((c) => (
-            <span key={c} style={{ width: 12, height: 12, borderRadius: '50%', background: c, boxShadow: 'inset 0 0 0 0.5px rgba(0,0,0,0.25)' }} />
-          ))}
-        </div>
-      )}
       <div style={{ width: 480, maxWidth: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 20, textAlign: 'center', animation: 'od-in 0.25s ease-out' }}>
         <AppIcon size={72} style={{ borderRadius: 16, boxShadow: '0 12px 28px rgba(0,0,0,0.2)' }} />
         <div>

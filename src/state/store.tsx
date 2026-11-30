@@ -6,7 +6,7 @@ import { getBackend, type Backend, type SaveKind } from '../lib/backend';
 import { mergeKnownStatus, nameList, normalizeOrgs, plural, slug, STATUS, statusFromDisplay, type FilterKey } from '../lib/orgs';
 import { oneLine, type Cell, type ObjectInfo } from '../lib/soql';
 import { buildDefinition, canonicalFeature, chosen, featureProblem, findFeature, parseScratchDef, withFeature, withoutFeature, type EditionKey, type ScratchFile } from '../lib/scratch';
-import { DEFAULT_SETTINGS, errorText, isSfError, type AppUpdate, type CliInfo, type Org, type Ran, type Settings } from '../lib/types';
+import { DEFAULT_BUTTONS, DEFAULT_SETTINGS, errorText, isSfError, type AppUpdate, type CliInfo, type Org, type Ran, type Settings, type WindowButtons } from '../lib/types';
 
 export type FirstRun = 'checking' | 'missing' | 'locate' | 'installing' | 'done' | 'found';
 export type AddEnv = 'prod' | 'sandbox' | 'custom';
@@ -79,7 +79,7 @@ export interface State {
   aliasDraft: string | null;
   filter: FilterKey;
   query: string;
-  dialog: 'add' | 'remove' | 'scratch' | null;
+  dialog: 'add' | 'remove' | 'scratch' | 'about' | null;
   sc: ScratchForm;
   removeTargets: string[];
   removing: boolean;
@@ -97,6 +97,8 @@ export interface State {
   toast: { msg: string; tone: 'ok' | 'error'; id: number } | null;
   last: LastCommand | null;
   view: View;
+  /** Where the macOS window buttons are, so the sidebar and page titles line up with them. */
+  buttons: WindowButtons;
 }
 
 const initial: State = {
@@ -138,6 +140,7 @@ const initial: State = {
   toast: null,
   last: null,
   view: savedView(),
+  buttons: DEFAULT_BUTTONS,
 };
 
 const UPDATE_CHECK_KEY = 'sfdesk.lastUpdateCheck';
@@ -983,6 +986,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setNative(be.current.native);
         const [settings, appVersion] = await Promise.all([b().settingsGet().catch(() => DEFAULT_SETTINGS), b().appVersion().catch(() => '')]);
         set({ settings, appVersion, booted: true, firstRun: 'checking' });
+        // macOS draws the window buttons after the first paint, so measure once more a moment later.
+        const measure = () =>
+          b()
+            .windowButtons()
+            .then((v) => v && set({ buttons: v }))
+            .catch(() => {});
+        measure();
+        setTimeout(measure, 800);
         let info: CliInfo;
         try {
           info = await b().cliInfo();

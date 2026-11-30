@@ -1,3 +1,4 @@
+mod chrome;
 mod commands;
 mod icon;
 mod install;
@@ -62,6 +63,7 @@ pub fn run() {
             commands::save_file,
             commands::save_xlsx,
             commands::reveal_saved,
+            commands::window_buttons,
             commands::settings_get,
             commands::settings_set,
         ])

@@ -13,7 +13,7 @@
         "center": true,
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,
-        "trafficLightPosition": { "x": 22, "y": 26 },
+        "trafficLightPosition": { "x": 20, "y": 32 },
         "windowEffects": {
           "effects": ["liquidGlassRegular", "sidebar"],
           "state": "followsWindowActiveState"

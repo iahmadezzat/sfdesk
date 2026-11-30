@@ -43,7 +43,7 @@ sfDesk shows every Salesforce org your computer is signed in to, and lets you wo
 - **Stay up to date**: one button checks for new versions of both sfDesk and the Salesforce CLI, and installs them.
 - **First run help**: if the Salesforce CLI isn't installed, sfDesk offers to download Salesforce's official installer, checks its signature, and runs it for you.
 - **Learn the commands if you want to**: turn on *Show sf commands* in Settings to see the exact `sf` command behind every button.
-- **Looks at home** on macOS 26 (Liquid Glass) and Windows 11 (Mica), in light, dark or colorful themes with six accent colors. Pick the app icon you like for the Dock or taskbar, and collapse the sidebar to a slim strip of icons (⌃⌘S on macOS, Ctrl+B on Windows).
+- **Looks at home** on macOS 26 (Liquid Glass) and Windows 11 (Mica), in light, dark or colorful themes with six accent colors. Pick the app icon you like for the Dock or taskbar. Hide the sidebar on macOS the way Finder does (⌃⌘S), or fold it to a slim strip of icons on Windows (Ctrl+B). ⌘1 to ⌘4 (Ctrl+1 to Ctrl+4) jump between pages.
 
 ## How it works, and what it never does
 
@@ -140,6 +140,10 @@ Keep the updater private key safe: if it is lost, installed copies can no longer
 ## Contributing
 
 Ideas, bug reports and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Credits
+
+sfDesk is made by [Ahmad Ezzat](https://ahmadezzat.me). Found a problem or want something added? [Report a problem](https://github.com/iahmadezzat/sfdesk/issues/new?template=bug.yml) or [request a feature](https://github.com/iahmadezzat/sfdesk/issues/new?template=idea.yml). Built with [Tauri](https://tauri.app), [React](https://react.dev) and the official [Salesforce CLI](https://developer.salesforce.com/tools/salesforcecli); icons by [Lucide](https://lucide.dev).
 
 ## License
 

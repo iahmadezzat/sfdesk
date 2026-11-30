@@ -5,6 +5,7 @@ import type { Org } from '../lib/types';
 import { devHubs, liveStatus, useStore } from '../state/store';
 import { useUi } from '../theme/theme';
 import { Chip, IconButton, KindAvatar, PrimaryButton, SecondaryButton, Spinner, StatusPill, SwitchTrack, srOnly } from './ui';
+import { useHeaderPad } from './Page';
 
 const GRID = '28px minmax(210px, 2.3fr) minmax(120px, 1.1fr) minmax(150px, 1.2fr) minmax(90px, 0.8fr) 72px';
 
@@ -21,6 +22,7 @@ export function Header() {
   const { s, act } = useStore();
   const { t } = useUi();
   const active = s.orgs.find((o) => o.username === s.settings.activeUsername);
+  const pad = useHeaderPad(12);
   const summary = !s.loaded
     ? 'Loading connections…'
     : !s.orgs.length
@@ -28,7 +30,7 @@ export function Header() {
       : `${plural(s.orgs.length, 'connection', 'connections')} · ${active ? `Active: ${active.name}` : 'No active connection'}`;
 
   return (
-    <div data-tauri-drag-region style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, padding: '16px 18px 12px' }}>
+    <div data-tauri-drag-region style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, padding: pad }}>
       <div data-tauri-drag-region style={{ flex: '1 1 200px', minWidth: 0 }}>
         <h1 style={{ margin: 0, fontSize: t.h1, lineHeight: 1.2, fontWeight: Number(t.h1w), letterSpacing: '-0.01em' }}>Connections</h1>
         <p style={{ margin: '3px 0 0', fontSize: 12.5, color: t.text2 }}>{summary}</p>
@@ -166,8 +168,16 @@ function Row({ o }: { o: Org }) {
   const live = liveStatus(s, o);
   const inspect = () => act.set({ inspect: o.username, aliasDraft: null });
   return (
+    // The whole row opens the details. The name stays a button for the keyboard,
+    // and the checkbox and the row's own buttons keep their clicks.
     <div
+      className="od-row"
+      data-state={sel ? 'selected' : insp ? 'open' : undefined}
+      onClick={(e) => {
+        if (!(e.target as HTMLElement).closest('button, input, a, label')) inspect();
+      }}
       style={{
+        cursor: 'pointer',
         display: 'grid',
         gridTemplateColumns: GRID,
         alignItems: 'center',
@@ -176,13 +186,13 @@ function Row({ o }: { o: Org }) {
         marginTop: 2,
         padding: '0 10px',
         borderRadius: t.rowRadius,
-        background: sel ? selBg : insp ? inspBg : 'transparent',
+        background: sel ? selBg : insp ? inspBg : undefined,
         boxShadow: insp ? inspRing : 'none',
       }}
     >
-      <span style={{ display: 'flex' }}>
+      <label style={{ display: 'flex', alignItems: 'center', alignSelf: 'stretch', cursor: 'pointer' }}>
         <input type="checkbox" checked={sel} onChange={() => act.toggleSelect(o.username)} aria-label={`Select ${o.name}`} style={{ width: 15, height: 15, margin: 0, accentColor: t.accent }} />
-      </span>
+      </label>
       <button type="button" onClick={inspect} style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, padding: '6px 0', border: 0, background: 'transparent', color: t.text, textAlign: 'left' }}>
         <KindAvatar kind={o.kind} />
         <span style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>

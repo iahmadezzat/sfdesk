@@ -44,11 +44,27 @@ export function useRemembered<T>(key: string, load: (raw: unknown) => T): [T, (p
 }
 
 /** The page header: title, the connection it runs on, and controls on the right. */
+/**
+ * Padding for a page header. On macOS the title sits level with the window buttons,
+ * and with the sidebar hidden it starts after them and the sidebar button.
+ */
+export function useHeaderPad(bottom: number): string {
+  const { s } = useStore();
+  const { t, mac } = useUi();
+  if (!mac) return `16px 18px ${bottom}px`;
+  const b = s.buttons;
+  // The title's line box is 1.2 times its font size; its middle goes on the buttons' middle.
+  const top = Math.max(8, Math.round(b.centerY - (parseFloat(t.h1) * 1.2) / 2));
+  const left = s.settings.sidebarCollapsed ? Math.round(b.right + 10 + 28 + 14) : 18;
+  return `${top}px 18px ${bottom}px ${left}px`;
+}
+
 export function PageShell({ visible, title, org, right, children }: { visible: boolean; title: string; org: Org | null; right?: ReactNode; children: ReactNode }) {
   const { t } = useUi();
+  const pad = useHeaderPad(14);
   return (
     <div style={{ flex: '1 1 auto', minHeight: 0, display: visible ? 'flex' : 'none', flexDirection: 'column' }}>
-      <div data-tauri-drag-region style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, padding: '16px 18px 14px' }}>
+      <div data-tauri-drag-region style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, padding: pad }}>
         <div data-tauri-drag-region style={{ flex: '1 1 200px', minWidth: 0 }}>
           <h1 style={{ margin: 0, fontSize: t.h1, lineHeight: 1.2, fontWeight: Number(t.h1w), letterSpacing: '-0.01em' }}>{title}</h1>
           <p style={{ margin: '3px 0 0', display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: t.text2, minWidth: 0 }}>

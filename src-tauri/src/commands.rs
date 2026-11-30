@@ -746,6 +746,15 @@ async fn save_download(
     Ok(file_name)
 }
 
+/// Where the macOS window buttons are, so the sidebar and page titles can line up
+/// with them. Nothing on Windows.
+#[tauri::command]
+pub async fn window_buttons(
+    window: tauri::WebviewWindow,
+) -> R<Option<crate::chrome::WindowButtons>> {
+    Ok(crate::chrome::window_buttons(window).await)
+}
+
 /// Shows the last saved file in Finder or File Explorer.
 #[tauri::command]
 pub fn reveal_saved(state: State<'_, AppState>) -> R<()> {

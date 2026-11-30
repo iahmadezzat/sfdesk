@@ -1,30 +1,36 @@
 import type { CSSProperties, ReactNode } from 'react';
-import { ChevronsUpDown, Cloud, Download, Menu, PanelLeftClose, PanelLeftOpen, Settings as Gear, SquareCode, SquareTerminal, Table2 } from 'lucide-react';
+import { ChevronsUpDown, Cloud, Download, Info, Menu, PanelLeft, Settings as Gear, SquareCode, SquareTerminal, Table2 } from 'lucide-react';
 import { GraphqlIcon } from './icons';
 import { useStore, type View } from '../state/store';
 import { useUi } from '../theme/theme';
+import type { WindowButtons } from '../lib/types';
 import { AppIcon, KindAvatar, StatusDot } from './ui';
 
-/** The pages after Connections, in sidebar order. */
-const PAGES: { view: View; label: string; Icon: typeof Table2 }[] = [
+/** Every page, in sidebar order. Command-1 to Command-4 (Ctrl+1 to Ctrl+4 on Windows) open them. */
+export const PAGES: { view: View; label: string; Icon: typeof Table2 }[] = [
+  { view: 'connections', label: 'Connections', Icon: Cloud },
   { view: 'query', label: 'Query', Icon: Table2 },
   { view: 'graphql', label: 'GraphQL', Icon: GraphqlIcon },
   { view: 'apex', label: 'Anonymous Apex', Icon: SquareCode },
 ];
 
-/** Width of the sidebar, including its outer padding. Collapsed, macOS keeps room for the window buttons. */
+/**
+ * Width of the sidebar, including its outer padding. Collapsed, macOS hides it the
+ * way Finder and Notes do, and Windows keeps a slim rail of icons, like its own
+ * navigation pane.
+ */
 export function sidebarWidth(mac: boolean, collapsed: boolean): number {
-  return collapsed ? (mac ? 92 : 60) : 232;
+  if (mac) return collapsed ? 0 : 236;
+  return collapsed ? 48 : 248;
 }
 
-/** Where popovers opened from the sidebar start: over the full sidebar, or beside the slim one. */
+/** Where popovers opened from the bottom of the sidebar start. */
 export function sidebarPopLeft(mac: boolean, collapsed: boolean): number {
-  return collapsed ? sidebarWidth(mac, true) + (mac ? 0 : 4) : 16;
+  return !mac && collapsed ? sidebarWidth(false, true) + 4 : 16;
 }
 
-export function sidebarShortcut(mac: boolean): string {
-  return mac ? '⌃⌘S' : 'Ctrl+B';
-}
+export const sidebarShortcut = (mac: boolean) => (mac ? '⌃⌘S' : 'Ctrl+B');
+export const pageShortcut = (mac: boolean, i: number) => (mac ? `⌘${i + 1}` : `Ctrl+${i + 1}`);
 
 /** The keyboard shortcut that collapses or expands the sidebar: Control-Command-S on macOS, Ctrl+B on Windows. */
 export function isSidebarShortcut(e: KeyboardEvent, mac: boolean): boolean {
@@ -32,49 +38,72 @@ export function isSidebarShortcut(e: KeyboardEvent, mac: boolean): boolean {
   return mac ? e.metaKey && e.ctrlKey && e.code === 'KeyS' : e.ctrlKey && !e.metaKey && e.code === 'KeyB';
 }
 
-export function Sidebar({ fakeLights }: { fakeLights: boolean }) {
+/** The page a Command-1…4 (Ctrl+1…4) press opens, if it is one. */
+export function pageForShortcut(e: KeyboardEvent, mac: boolean): View | null {
+  if (e.altKey || e.shiftKey || (mac ? !e.metaKey || e.ctrlKey : !e.ctrlKey || e.metaKey)) return null;
+  const n = /^Digit([1-9])$/.exec(e.code);
+  return n ? PAGES[Number(n[1]) - 1]?.view ?? null : null;
+}
+
+/** Height of the sidebar's top row on macOS, so its middle is level with the window buttons. */
+export function macTopRow(b: WindowButtons): number {
+  // The sidebar panel starts 8 px down, inside a 1 px border.
+  return Math.max(32, Math.round(2 * (b.centerY - 9)));
+}
+
+/** The button that shows or hides the sidebar. */
+export function SidebarToggle({ style }: { style?: CSSProperties }) {
   const { s, act } = useStore();
   const { t, mac } = useUi();
   const collapsed = s.settings.sidebarCollapsed;
+  const what = mac ? (collapsed ? 'Show sidebar' : 'Hide sidebar') : collapsed ? 'Expand navigation' : 'Collapse navigation';
+  return (
+    <button
+      type="button"
+      className="od-act"
+      onClick={() => act.updateSettings({ sidebarCollapsed: !collapsed })}
+      aria-label={what}
+      aria-expanded={!collapsed}
+      title={`${what} (${sidebarShortcut(mac)})`}
+      style={{
+        flex: '0 0 auto',
+        width: mac ? 28 : 40,
+        height: mac ? 28 : 40,
+        padding: 0,
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        border: 0,
+        borderRadius: mac ? 8 : t.navRadius,
+        background: 'transparent',
+        color: mac ? t.sideText2 : t.sideText,
+        ...style,
+      }}
+    >
+      {mac ? <PanelLeft size={17} strokeWidth={1.7} aria-hidden /> : <Menu size={17} strokeWidth={1.6} aria-hidden />}
+    </button>
+  );
+}
+
+export function Sidebar() {
+  const { s, act } = useStore();
+  const { t, mac } = useUi();
+  const collapsed = s.settings.sidebarCollapsed;
+  if (mac && collapsed) return null;
+  const rail = collapsed;
   const width = sidebarWidth(mac, collapsed);
   const active = s.orgs.find((o) => o.username === s.settings.activeUsername) ?? null;
   const appUpdate = s.appUpd.state === 'available' || s.appUpd.state === 'ready';
   const appLine = appUpdate ? 'Update available' : `Version ${s.appVersion || '…'}`;
   const cliLine = s.cliUpd.state === 'available' ? 'Update available' : s.cli?.version ? `Version ${s.cli.version}` : 'Not found';
   const anyUpdate = appUpdate || s.cliUpd.state === 'available';
-  /** Icon size in the slim sidebar. */
-  const ri = mac ? 21 : 19;
 
-  const toggleLabel = `${collapsed ? 'Expand' : 'Collapse'} sidebar (${sidebarShortcut(mac)})`;
   /** Windows marks the current page with a short accent bar. */
   const pill = <span aria-hidden style={{ position: 'absolute', left: 0, top: '50%', width: 3, height: 16, marginTop: -8, borderRadius: 2, background: t.navPill }} />;
-  const toggle = (
-    <button
-      type="button"
-      className="od-act"
-      onClick={() => act.updateSettings({ sidebarCollapsed: !collapsed })}
-      aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-      aria-expanded={!collapsed}
-      title={toggleLabel}
-      style={{
-        flex: '0 0 auto',
-        width: mac ? (collapsed ? 52 : 30) : collapsed ? 44 : 40,
-        height: mac ? (collapsed ? 32 : 26) : 36,
-        padding: 0,
-        display: 'inline-flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        border: 0,
-        borderRadius: t.navRadius,
-        background: 'transparent',
-        color: t.sideText2,
-      }}
-    >
-      {!mac ? <Menu size={collapsed ? 18 : 16} strokeWidth={1.6} aria-hidden /> : collapsed ? <PanelLeftOpen size={20} strokeWidth={1.7} aria-hidden /> : <PanelLeftClose size={17} strokeWidth={1.7} aria-hidden />}
-    </button>
-  );
+  const togglePop = (pop: 'settings' | 'upd') => act.set({ pop: s.pop === pop ? null : pop });
 
   const pickerProps = {
+    id: 'active-picker',
     type: 'button' as const,
     onClick: () => act.set({ pop: s.pop === 'picker' ? null : 'picker' }),
     'aria-haspopup': 'dialog' as const,
@@ -86,7 +115,7 @@ export function Sidebar({ fakeLights }: { fakeLights: boolean }) {
   return (
     <nav
       aria-label="Main"
-      style={{ flex: `0 0 ${width}px`, width, boxSizing: 'border-box', padding: t.sidePad, display: 'flex', color: t.sideText, minHeight: 0, transition: 'flex-basis 0.18s ease, width 0.18s ease' }}
+      style={{ flex: `0 0 ${width}px`, width, boxSizing: 'border-box', padding: t.sidePad, display: 'flex', color: t.sideText, minHeight: 0 }}
     >
       <div
         style={{
@@ -95,9 +124,9 @@ export function Sidebar({ fakeLights }: { fakeLights: boolean }) {
           minHeight: 0,
           display: 'flex',
           flexDirection: 'column',
-          alignItems: collapsed ? 'center' : 'stretch',
+          alignItems: rail ? 'center' : 'stretch',
           gap: 2,
-          padding: collapsed && !mac ? '10px 4px' : '10px 8px',
+          padding: mac ? '0 8px 10px' : rail ? '4px 0' : '4px 4px 8px',
           borderRadius: t.sideRadius,
           background: t.sideBg,
           border: t.sideBorder,
@@ -108,65 +137,59 @@ export function Sidebar({ fakeLights }: { fakeLights: boolean }) {
           overflowY: 'auto',
         }}
       >
-        {mac && (
-          // On macOS the real window buttons sit here (title bar overlay); this strip also drags the window.
-          <div data-tauri-drag-region style={{ alignSelf: 'stretch', display: 'flex', alignItems: 'center', gap: 8, padding: '4px 6px 16px', minHeight: 12 }}>
-            {fakeLights &&
-              ['#ff5f57', '#febc2e', '#28c840'].map((c) => (
-                <span key={c} aria-hidden style={{ width: 12, height: 12, borderRadius: '50%', background: c, boxShadow: 'inset 0 0 0 0.5px rgba(0,0,0,0.25)' }} />
-              ))}
-            {!collapsed && <span style={{ marginLeft: 'auto', marginTop: -7, marginBottom: -7, marginRight: -4 }}>{toggle}</span>}
+        {mac ? (
+          // The real window buttons sit at the left of this row (the title bar is see-through);
+          // the row also drags the window.
+          <div data-tauri-drag-region style={{ flex: `0 0 ${macTopRow(s.buttons)}px`, display: 'flex', alignItems: 'center', justifyContent: 'flex-end', marginRight: -2 }}>
+            <SidebarToggle />
+          </div>
+        ) : (
+          // Windows keeps the menu button in one place, open or collapsed.
+          <div style={{ display: 'flex', alignSelf: rail ? 'center' : 'flex-start', margin: rail ? '0 0 4px' : '0 0 4px -4px' }}>
+            <SidebarToggle />
           </div>
         )}
-        {mac && collapsed && <div style={{ margin: '-6px 0 10px' }}>{toggle}</div>}
-        {!mac && <div style={{ display: 'flex', marginBottom: collapsed ? 6 : 0 }}>{toggle}</div>}
 
-        {collapsed ? (
+        {rail ? (
           <>
             <button
               {...pickerProps}
-              title={active ? `Active connection: ${active.name}` : undefined}
-              style={{ position: 'relative', flex: '0 0 auto', width: mac ? 52 : 44, height: mac ? 52 : 44, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', borderRadius: t.cardRadius, border: t.cliCardBorder, background: t.cliCardBg, color: t.sideText }}
+              title={active ? `Active connection: ${active.name}` : 'Choose the active connection'}
+              style={{ position: 'relative', flex: '0 0 auto', width: 40, height: 40, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', border: 0, borderRadius: t.navRadius, background: 'transparent', color: t.sideText }}
             >
               {active ? (
                 <>
-                  <KindAvatar kind={active.kind} size={mac ? 36 : 30} letter />
-                  <span style={{ position: 'absolute', right: mac ? 4 : 3, bottom: mac ? 4 : 3, display: 'inline-flex', padding: 2, borderRadius: '50%', background: t.cliCardBg }}>
-                    <StatusDot status={active.status} size={9} />
+                  <KindAvatar kind={active.kind} size={28} letter />
+                  <span style={{ position: 'absolute', right: 3, bottom: 3, display: 'inline-flex', padding: 1.5, borderRadius: '50%', background: t.winBg.startsWith('linear') ? '#ffffff' : t.contentBg }}>
+                    <StatusDot status={active.status} size={8} />
                   </span>
                 </>
               ) : (
-                <ChevronsUpDown size={ri - 2} strokeWidth={2} aria-hidden />
+                <ChevronsUpDown size={17} strokeWidth={2} aria-hidden />
               )}
             </button>
-            <span style={{ height: 10 }} />
-            <RailButton label={`Connections, ${s.orgs.length}`} tip="Connections" current={s.view === 'connections'} onClick={() => act.showView('connections')}>
-              {!mac && s.view === 'connections' && pill}
-              <Cloud size={ri} strokeWidth={1.8} aria-hidden />
-            </RailButton>
-            {PAGES.map(({ view, label, Icon }) => (
-              <RailButton key={view} label={label} tip={label} current={s.view === view} onClick={() => act.showView(view)}>
-                {!mac && s.view === view && pill}
-                <Icon size={ri} strokeWidth={1.8} aria-hidden />
+            <span aria-hidden style={{ width: 24, height: 1, margin: '6px 0', background: t.sideDivider, opacity: 0.6 }} />
+            {PAGES.map(({ view, label, Icon }, i) => (
+              <RailButton key={view} label={view === 'connections' ? `${label}, ${s.orgs.length}` : label} tip={`${label} (${pageShortcut(mac, i)})`} current={s.view === view} onClick={() => act.showView(view)}>
+                {s.view === view && pill}
+                <Icon size={18} strokeWidth={1.8} aria-hidden />
               </RailButton>
             ))}
-            <div style={{ flex: '1 1 24px', alignSelf: 'stretch' }} data-tauri-drag-region />
-            <RailButton
-              label={anyUpdate ? 'Check for updates. An update is available' : 'Check for updates'}
-              tip={anyUpdate ? 'Update available' : 'Check for updates'}
-              onClick={() => act.checkUpdates()}
-              expanded={s.pop === 'upd'}
-            >
-              <Download size={ri} strokeWidth={1.8} aria-hidden />
-              {anyUpdate && <span aria-hidden style={{ position: 'absolute', top: 7, right: mac ? 12 : 9, width: 8, height: 8, borderRadius: '50%', background: t.accent, boxShadow: `0 0 0 2px ${t.cliCardBg}` }} />}
+            <div style={{ flex: '1 1 24px', alignSelf: 'stretch' }} />
+            <RailButton label={anyUpdate ? 'Check for updates. An update is available' : 'Check for updates'} tip={anyUpdate ? 'Update available' : 'Check for updates'} onClick={() => togglePop('upd')} expanded={s.pop === 'upd'}>
+              <Download size={18} strokeWidth={1.8} aria-hidden />
+              {anyUpdate && <span aria-hidden style={{ position: 'absolute', top: 8, right: 8, width: 7, height: 7, borderRadius: '50%', background: t.accent }} />}
             </RailButton>
-            <RailButton label="Settings" tip="Settings" onClick={() => act.set({ pop: s.pop === 'settings' ? null : 'settings' })} expanded={s.pop === 'settings'}>
-              <Gear size={ri} strokeWidth={1.8} aria-hidden />
+            <RailButton label="About sfDesk" tip="About sfDesk" onClick={() => act.set({ dialog: 'about', pop: null })}>
+              <Info size={18} strokeWidth={1.8} aria-hidden />
+            </RailButton>
+            <RailButton label="Settings" tip="Settings (Ctrl+,)" onClick={() => togglePop('settings')} expanded={s.pop === 'settings'}>
+              <Gear size={18} strokeWidth={1.8} aria-hidden />
             </RailButton>
           </>
         ) : (
           <>
-            <div style={{ padding: '2px 0 12px', position: 'relative' }}>
+            <div style={{ padding: mac ? '2px 0 12px' : '4px 0 12px', position: 'relative' }}>
               <span style={{ display: 'block', padding: '0 10px 6px', fontSize: 11.5, fontWeight: 600, color: t.sideText2, whiteSpace: 'nowrap' }}>Active connection</span>
               <button
                 {...pickerProps}
@@ -203,15 +226,11 @@ export function Sidebar({ fakeLights }: { fakeLights: boolean }) {
               </button>
             </div>
 
-            <NavItem current={s.view === 'connections'} onClick={() => act.showView('connections')} pill={pill}>
-              <Cloud size={16} strokeWidth={1.8} aria-hidden />
-              <span style={{ flex: 1 }}>Connections</span>
-              <span style={{ fontSize: 12, fontWeight: 500, opacity: 0.85 }}>{s.orgs.length}</span>
-            </NavItem>
-            {PAGES.map(({ view, label, Icon }) => (
-              <NavItem key={view} current={s.view === view} onClick={() => act.showView(view)} pill={pill}>
+            {PAGES.map(({ view, label, Icon }, i) => (
+              <NavItem key={view} current={s.view === view} onClick={() => act.showView(view)} pill={pill} title={`${label} (${pageShortcut(mac, i)})`}>
                 <Icon size={16} strokeWidth={1.8} aria-hidden />
                 <span style={{ flex: 1 }}>{label}</span>
+                {view === 'connections' && <span style={{ fontSize: 12, fontWeight: 500, opacity: 0.85 }}>{s.orgs.length}</span>}
               </NavItem>
             ))}
 
@@ -236,7 +255,7 @@ export function Sidebar({ fakeLights }: { fakeLights: boolean }) {
               </div>
               <button
                 type="button"
-                onClick={() => act.checkUpdates()}
+                onClick={() => togglePop('upd')}
                 aria-haspopup="dialog"
                 aria-expanded={s.pop === 'upd'}
                 style={{ height: 30, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6, borderRadius: t.btnRadius, border: t.sideBtnBorder, background: t.sideBtnBg, color: t.sideText, fontSize: 12.5, fontWeight: 500, whiteSpace: 'nowrap' }}
@@ -245,16 +264,30 @@ export function Sidebar({ fakeLights }: { fakeLights: boolean }) {
                 <span>Check for updates</span>
               </button>
             </div>
-            <button
-              type="button"
-              onClick={() => act.set({ pop: s.pop === 'settings' ? null : 'settings' })}
-              aria-haspopup="dialog"
-              aria-expanded={s.pop === 'settings'}
-              style={{ marginTop: 6, display: 'flex', alignItems: 'center', gap: 10, height: t.navH, padding: '0 10px', border: 0, borderRadius: t.navRadius, background: 'transparent', color: t.sideText, fontSize: 13, textAlign: 'left' }}
-            >
-              <Gear size={16} strokeWidth={1.8} aria-hidden />
-              <span>Settings</span>
-            </button>
+            <div style={{ marginTop: 6, display: 'flex', alignItems: 'center', gap: 2 }}>
+              <button
+                type="button"
+                className="od-act"
+                onClick={() => togglePop('settings')}
+                aria-haspopup="dialog"
+                aria-expanded={s.pop === 'settings'}
+                title={`Settings (${mac ? '⌘,' : 'Ctrl+,'})`}
+                style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 10, height: t.navH, padding: '0 10px', border: 0, borderRadius: t.navRadius, background: 'transparent', color: t.sideText, fontSize: 13, textAlign: 'left' }}
+              >
+                <Gear size={16} strokeWidth={1.8} aria-hidden />
+                <span>Settings</span>
+              </button>
+              <button
+                type="button"
+                className="od-act"
+                onClick={() => act.set({ dialog: 'about', pop: null })}
+                aria-label="About sfDesk"
+                title="About sfDesk"
+                style={{ flex: '0 0 auto', width: t.navH, height: t.navH, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', border: 0, borderRadius: t.navRadius, background: 'transparent', color: t.sideText }}
+              >
+                <Info size={16} strokeWidth={1.8} aria-hidden />
+              </button>
+            </div>
           </>
         )}
       </div>
@@ -263,13 +296,14 @@ export function Sidebar({ fakeLights }: { fakeLights: boolean }) {
 }
 
 /** A page in the full sidebar. */
-function NavItem({ current, onClick, pill, children }: { current: boolean; onClick: () => void; pill: ReactNode; children: ReactNode }) {
+function NavItem({ current, onClick, pill, title, children }: { current: boolean; onClick: () => void; pill: ReactNode; title: string; children: ReactNode }) {
   const { t, mac } = useUi();
   return (
     <button
       type="button"
       className={current ? undefined : 'od-act'}
       onClick={onClick}
+      title={title}
       aria-current={current ? 'page' : undefined}
       style={{
         position: 'relative',
@@ -293,23 +327,9 @@ function NavItem({ current, onClick, pill, children }: { current: boolean; onCli
   );
 }
 
-/** An icon-only button in the collapsed sidebar, with its name as a tooltip. */
+/** A square, icon-only button in the Windows rail, with its name as a tooltip. */
 function RailButton({ label, tip, onClick, current, expanded, children }: { label: string; tip: string; onClick?: () => void; current?: boolean; expanded?: boolean; children: ReactNode }) {
-  const { t, mac } = useUi();
-  const style: CSSProperties = {
-    position: 'relative',
-    flex: '0 0 auto',
-    width: mac ? 52 : 44,
-    height: mac ? 42 : 40,
-    padding: 0,
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    border: 0,
-    borderRadius: t.navRadius,
-    background: current ? t.navActiveBg : 'transparent',
-    color: current ? t.navActiveFg : t.sideText,
-  };
+  const { t } = useUi();
   return (
     <button
       type="button"
@@ -320,7 +340,20 @@ function RailButton({ label, tip, onClick, current, expanded, children }: { labe
       aria-current={current ? 'page' : undefined}
       aria-haspopup={expanded === undefined ? undefined : 'dialog'}
       aria-expanded={expanded}
-      style={style}
+      style={{
+        position: 'relative',
+        flex: '0 0 auto',
+        width: 40,
+        height: 40,
+        padding: 0,
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        border: 0,
+        borderRadius: t.navRadius,
+        background: current ? t.navActiveBg : 'transparent',
+        color: current ? t.navActiveFg : t.sideText,
+      }}
     >
       {children}
     </button>

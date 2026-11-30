@@ -1,11 +1,12 @@
-import { FileJson, Plus, TriangleAlert, X } from 'lucide-react';
+import { ArrowUpRight, Bug, FileJson, GitFork, Lightbulb, Plus, TriangleAlert, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { KINDS, plural, slug } from '../lib/orgs';
 import { buildDefinition, chosen, EDITIONS, FEATURES, settingsCount, type EditionKey } from '../lib/scratch';
 import type { Org } from '../lib/types';
 import { addInstanceUrl, cmd, devHubs, useStore, type AddEnv } from '../state/store';
 import { useUi } from '../theme/theme';
-import { CmdLine, IconButton, PrimaryButton, SecondaryButton, Spinner, fieldStyle, srOnly } from './ui';
+import { AppIcon, CloseButton, CmdLine, IconButton, PrimaryButton, SecondaryButton, Spinner, fieldStyle, srOnly } from './ui';
+import { GithubIcon } from './icons';
 
 function Modal({ children, onClose, labelledBy, width = 520 }: { children: ReactNode; onClose: () => void; labelledBy: string; width?: number }) {
   const { t } = useUi();
@@ -525,6 +526,74 @@ export function ScratchDialog() {
           )}
         </Footer>
       </form>
+    </Modal>
+  );
+}
+
+const REPO = 'https://github.com/iahmadezzat/sfdesk';
+const AUTHOR_SITE = 'https://ahmadezzat.me';
+
+/** Who made sfDesk, where its code lives, and how to report a problem or ask for a feature. */
+export function AboutDialog() {
+  const { s, act } = useStore();
+  const { t } = useUi();
+  const close = () => act.closeDialog();
+  const open = (url: string) => act.openUrl(url);
+  const links = [
+    { url: REPO, Icon: GithubIcon, label: 'Source code', detail: 'github.com/iahmadezzat/sfdesk' },
+    { url: `${REPO}/issues/new?template=bug.yml`, Icon: Bug, label: 'Report a problem', detail: 'Tell us what went wrong' },
+    { url: `${REPO}/issues/new?template=idea.yml`, Icon: Lightbulb, label: 'Request a feature', detail: 'Suggest something sfDesk should do' },
+    { url: `${REPO}/fork`, Icon: GitFork, label: 'Fork sfDesk', detail: 'Make your own copy on GitHub' },
+  ];
+  const link = { border: 0, padding: 0, background: 'transparent', color: t.accentText, font: 'inherit', fontWeight: 600, cursor: 'pointer' } as const;
+  return (
+    <Modal onClose={close} labelledBy="about-title" width={400}>
+      <div style={{ position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, padding: '28px 24px 18px', textAlign: 'center' }}>
+        <span style={{ position: 'absolute', top: 12, right: 12 }}>
+          <CloseButton onClick={close} />
+        </span>
+        <AppIcon size={72} style={{ borderRadius: 16, boxShadow: '0 10px 24px rgba(0,0,0,0.18)', marginBottom: 10 }} />
+        <h2 id="about-title" style={{ margin: 0, fontSize: 20, fontWeight: 700, letterSpacing: '-0.01em' }}>
+          sfDesk
+        </h2>
+        <span style={{ fontSize: 12.5, color: t.text2 }}>Version {s.appVersion || '…'}</span>
+        <span style={{ marginTop: 6, fontSize: 13, lineHeight: 1.45, color: t.text2 }}>A friendly desktop app for the Salesforce CLI.</span>
+        <span style={{ marginTop: 10, fontSize: 13 }}>
+          Made by <strong style={{ fontWeight: 600 }}>Ahmad Ezzat</strong> ·{' '}
+          <button type="button" onClick={() => open(AUTHOR_SITE)} style={link}>
+            ahmadezzat.me
+          </button>
+        </span>
+      </div>
+      <div style={{ margin: '0 16px', display: 'flex', flexDirection: 'column', borderRadius: t.cardRadius, background: t.codeBg, overflow: 'hidden' }}>
+        {links.map(({ url, Icon, label, detail }, i) => (
+          <button
+            key={url}
+            type="button"
+            className="od-act"
+            onClick={() => open(url)}
+            style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 12px', border: 0, borderTop: i ? `1px solid ${t.divider}` : 0, borderRadius: 0, background: 'transparent', color: t.text, textAlign: 'left' }}
+          >
+            <span aria-hidden style={{ flex: '0 0 auto', width: 28, height: 28, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', borderRadius: t.avatarRadius, background: t.chipBg, color: t.text }}>
+              <Icon size={15} strokeWidth={2} />
+            </span>
+            <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 1 }}>
+              <span style={{ fontSize: 13, fontWeight: 600 }}>{label}</span>
+              <span style={{ fontSize: 11.5, color: t.text2 }}>{detail}</span>
+            </span>
+            <ArrowUpRight size={14} strokeWidth={2} aria-hidden style={{ color: t.text2 }} />
+          </button>
+        ))}
+      </div>
+      <p style={{ margin: 0, padding: '14px 24px 22px', fontSize: 11.5, lineHeight: 1.5, color: t.text2, textAlign: 'center' }}>
+        Free and open source under the{' '}
+        <button type="button" onClick={() => open(`${REPO}/blob/HEAD/LICENSE`)} style={{ ...link, fontWeight: 500 }}>
+          Apache License 2.0
+        </button>
+        . Built with Tauri, React and the official Salesforce CLI. Icons by Lucide.
+        <br />
+        Not made by or affiliated with Salesforce. Salesforce and Salesforce CLI are trademarks of Salesforce, Inc.
+      </p>
     </Modal>
   );
 }

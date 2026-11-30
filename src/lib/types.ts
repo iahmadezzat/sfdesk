@@ -66,6 +66,22 @@ export interface CliInfo {
   installer: string | null;
 }
 
+/** Where the macOS window buttons are, in page coordinates. */
+export interface WindowButtons {
+  /** Left edge of the close button. */
+  left: number;
+  /** Right edge of the zoom button. */
+  right: number;
+  /** Their vertical center. */
+  centerY: number;
+}
+
+/**
+ * Where macOS 26 draws the window buttons for this window's settings, used until
+ * the app measures them, and by the browser preview.
+ */
+export const DEFAULT_BUTTONS: WindowButtons = { left: 20, right: 80, centerY: 29 };
+
 export interface Settings {
   theme: 'system' | 'light' | 'dark' | 'colorful';
   accent: 'ocean' | 'grape' | 'sunset' | 'forest' | 'rose' | 'graphite';
