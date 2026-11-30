@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canSignInAgain, connectionStatus, mergeKnownStatus, nameList, normalizeOrgs, relTime, slug, sortOrgs, DAY } from './orgs';
+import { canSignInAgain, connectionStatus, mergeKnownStatus, nameBreaks, nameList, normalizeOrgs, relTime, slug, sortOrgs, DAY } from './orgs';
 
 const NOW = new Date(2026, 10, 30, 12, 0, 0).getTime(); // Nov 30, 2026, local time
 const settings = { categories: {}, lastUsed: {} };
@@ -144,5 +144,16 @@ describe('helpers', () => {
     expect(relTime(new Date(2026, 6, 10).getTime(), NOW)).toBe('Jul 10');
     expect(relTime(new Date(2025, 6, 10).getTime(), NOW)).toBe('Jul 10, 2025');
     expect(relTime(null, NOW)).toBe('Never');
+  });
+});
+
+describe('nameBreaks', () => {
+  it('breaks names at natural points only', () => {
+    expect(nameBreaks('MountainView3')).toEqual(['Mountain', 'View', '3']);
+    expect(nameBreaks('acme-prod')).toEqual(['acme-', 'prod']);
+    expect(nameBreaks('feature_cart.v2')).toEqual(['feature_', 'cart.', 'v', '2']);
+    expect(nameBreaks('UAT')).toEqual(['UAT']);
+    expect(nameBreaks('trailing-')).toEqual(['trailing-']);
+    expect(nameBreaks('')).toEqual(['']);
   });
 });

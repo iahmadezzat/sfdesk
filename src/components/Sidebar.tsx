@@ -1,8 +1,9 @@
-import type { CSSProperties, ReactNode } from 'react';
+import { Fragment, type CSSProperties, type ReactNode } from 'react';
 import { ChevronsUpDown, Cloud, Download, Info, Menu, PanelLeft, Settings as Gear, SquareCode, SquareTerminal, Table2 } from 'lucide-react';
 import { GraphqlIcon } from './icons';
 import { useStore, type View } from '../state/store';
 import { useUi } from '../theme/theme';
+import { nameBreaks } from '../lib/orgs';
 import type { WindowButtons } from '../lib/types';
 import { AppIcon, KindAvatar, StatusDot } from './ui';
 
@@ -166,7 +167,15 @@ export function Sidebar() {
                       <StatusDot status={active.status} size={8} />
                     </span>
                   </span>
-                  <span style={{ maxWidth: '100%', fontSize: 11, lineHeight: 1.25, fontWeight: 600, textAlign: 'center', overflowWrap: 'anywhere', display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden' }}>{active.name}</span>
+                  <span style={{ maxWidth: '100%', minHeight: '2.5em', fontSize: 11, lineHeight: 1.25, fontWeight: 600, textAlign: 'center', overflowWrap: 'anywhere', display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden' }}>
+                    {/* Two lines, always reserved so the pages below don't move when the connection changes. Names break at natural points ("Mountain / View3"); a part too long for the rail breaks anywhere. */}
+                    {nameBreaks(active.name).map((part, i) => (
+                      <Fragment key={i}>
+                        {i > 0 && <wbr />}
+                        {part}
+                      </Fragment>
+                    ))}
+                  </span>
                 </>
               ) : (
                 <ChevronsUpDown size={20} strokeWidth={2} aria-hidden />

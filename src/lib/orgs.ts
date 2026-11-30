@@ -60,6 +60,19 @@ export function slug(v: string | null | undefined): string {
   return (v ?? '').trim().replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^[-.]+|-+$/g, '').slice(0, 80);
 }
 
+/**
+ * Splits a connection name where it can break nicely across lines: after a dash,
+ * dot or underscore, before a capital that follows a small letter, and before a
+ * number that follows a letter. "MountainView3" gives Mountain, View, 3.
+ */
+export function nameBreaks(name: string): string[] {
+  return name
+    .replace(/([-._])(?=.)/g, '$1\u0000')
+    .replace(/([a-z])(?=[A-Z])/g, '$1\u0000')
+    .replace(/([A-Za-z])(?=\d)/g, '$1\u0000')
+    .split('\u0000');
+}
+
 export function plural(n: number, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`;
 }
