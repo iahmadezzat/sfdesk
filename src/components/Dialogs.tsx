@@ -8,7 +8,7 @@ import { useUi } from '../theme/theme';
 import { AppIcon, CloseButton, CmdLine, IconButton, PrimaryButton, SecondaryButton, Spinner, fieldStyle, srOnly } from './ui';
 import { GithubIcon } from './icons';
 
-function Modal({ children, onClose, labelledBy, width = 520 }: { children: ReactNode; onClose: () => void; labelledBy: string; width?: number }) {
+export function Modal({ children, onClose, labelledBy, width = 520 }: { children: ReactNode; onClose: () => void; labelledBy: string; width?: number }) {
   const { t } = useUi();
   const box = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
@@ -52,7 +52,7 @@ function Modal({ children, onClose, labelledBy, width = 520 }: { children: React
   );
 }
 
-function Footer({ children }: { children: ReactNode }) {
+export function Footer({ children }: { children: ReactNode }) {
   const { t } = useUi();
   // Stays at the bottom of a tall dialog so its buttons are always in reach.
   return (
@@ -62,7 +62,7 @@ function Footer({ children }: { children: ReactNode }) {
   );
 }
 
-function Note({ children }: { children: ReactNode }) {
+export function Note({ children }: { children: ReactNode }) {
   const { t } = useUi();
   return (
     <div role="note" style={{ display: 'flex', gap: 10, alignItems: 'flex-start', padding: '10px 12px', borderRadius: t.bannerRadius, background: t.bannerBg, border: t.bannerBorder, fontSize: 12.5 }}>
@@ -241,7 +241,7 @@ export function RemoveDialog() {
   );
 }
 
-function Field({ id, label, children, hint }: { id: string; label: string; children: ReactNode; hint?: ReactNode }) {
+export function Field({ id, label, children, hint }: { id: string; label: string; children: ReactNode; hint?: ReactNode }) {
   const { t } = useUi();
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 }}>

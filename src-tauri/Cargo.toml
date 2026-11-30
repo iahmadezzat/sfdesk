@@ -28,6 +28,11 @@ ureq = "3"
 which = "8"
 png = "0.18"
 rust_xlsxwriter = "0.102"
+argon2 = { version = "0.6", default-features = false, features = ["alloc", "zeroize"] }
+chacha20poly1305 = { version = "0.11", default-features = false, features = ["alloc", "zeroize"] }
+base64 = "0.23"
+getrandom = "0.3"
+zeroize = "1"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
@@ -40,3 +45,11 @@ lto = true
 opt-level = "s"
 panic = "abort"
 strip = true
+
+# Locking a connections file derives a key with Argon2id (64 MiB). Unoptimized, that
+# takes many seconds, so these stay fast in development builds too.
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3

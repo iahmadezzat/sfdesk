@@ -5,11 +5,13 @@ use crate::icon;
 use crate::install;
 use crate::settings::Settings;
 use crate::sf::{self, exec, parse_json, Ran, Sf, SfError};
+use crate::transfer;
 use serde::Serialize;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, State};
+use zeroize::Zeroizing;
 
 type R<T> = Result<T, SfError>;
 
@@ -30,6 +32,9 @@ pub struct AppState {
     pub apex_cancel: Cancel,
     /// The last file Save wrote to Downloads, so "Show in folder" can point at it.
     pub last_saved: std::sync::Mutex<Option<PathBuf>>,
+    /// The connections file being imported, with its sign-ins, until the Import
+    /// dialog closes. The sign-ins never go to the UI.
+    pub import: std::sync::Mutex<Vec<crate::transfer::Entry>>,
 }
 
 pub type Cancel = std::sync::Mutex<Option<tokio::sync::oneshot::Sender<()>>>;
@@ -373,12 +378,15 @@ impl TempFile {
             "sfdesk-{prefix}-{}-{nanos}.{ext}",
             std::process::id()
         ));
-        let mut f = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&path)?;
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        // Only this user can read it. Windows already keeps the temp folder per user.
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
+        let mut f = opts.open(&path)?;
+        let file = Self(path);
         f.write_all(text.as_bytes())?;
-        Ok(Self(path))
+        Ok(file)
     }
 
     fn arg(&self) -> String {
@@ -753,6 +761,229 @@ pub async fn window_buttons(
     window: tauri::WebviewWindow,
 ) -> R<Option<crate::chrome::WindowButtons>> {
     Ok(crate::chrome::window_buttons(window).await)
+}
+
+// ---------------------------------------------------------------------------
+// Moving connections to another computer
+// ---------------------------------------------------------------------------
+
+/// What an export saved, and the connections that went without their sign-in.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Exported {
+    file: String,
+    /// In the file, but whoever imports it signs in to them in the browser.
+    without_sign_in: Vec<String>,
+    /// Scratch orgs whose sign-in couldn't be read. They can't be signed in to
+    /// another way, so they are not in the file.
+    left_out: Vec<String>,
+}
+
+/// Saves connections to a file in Downloads. Without a password it is a plain list
+/// to share. With one, each connection's sign-in is read from sf and the file is
+/// locked with the password.
+#[tauri::command]
+pub async fn connections_export(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    name: String,
+    connections: Vec<transfer::Connection>,
+    password: Option<String>,
+) -> R<Exported> {
+    if connections.is_empty() {
+        return Err(SfError::Invalid("Pick at least one connection.".into()));
+    }
+    if connections.len() > transfer::MAX_CONNECTIONS {
+        return Err(SfError::Invalid(
+            "That's too many connections for one file.".into(),
+        ));
+    }
+    let list = connections
+        .into_iter()
+        .map(|c| {
+            let user = c.username.clone();
+            c.checked()
+                .ok_or_else(|| SfError::Invalid(format!("{user} can't be exported.")))
+        })
+        .collect::<R<Vec<_>>>()?;
+
+    let Some(password) = password.map(Zeroizing::new) else {
+        let text = transfer::list_file(&list)?;
+        let file = save_download(&app, &state, name, "json".into(), text.into_bytes()).await?;
+        return Ok(Exported {
+            file,
+            without_sign_in: vec![],
+            left_out: vec![],
+        });
+    };
+    transfer::check_password(&password)?;
+
+    let s = get_sf(&state).await?;
+    let entries = read_sign_ins(&s, list).await?;
+    let (entries, left): (Vec<_>, Vec<_>) = entries
+        .into_iter()
+        .partition(|e| e.sign_in.is_some() || e.connection.kind != "scratch");
+    let without_sign_in = entries
+        .iter()
+        .filter(|e| e.sign_in.is_none())
+        .map(|e| e.connection.username.clone())
+        .collect();
+    let left_out = left.into_iter().map(|e| e.connection.username).collect();
+    if entries.is_empty() {
+        return Err(SfError::Invalid(
+            "None of these could be exported. Their sign-ins couldn't be read.".into(),
+        ));
+    }
+    let text = tauri::async_runtime::spawn_blocking(move || {
+        transfer::locked_file(&entries, &password, transfer::EXPORT_COST)
+    })
+    .await
+    .map_err(join_err)??;
+    let file = save_download(&app, &state, name, "json".into(), text.into_bytes()).await?;
+    Ok(Exported {
+        file,
+        without_sign_in,
+        left_out,
+    })
+}
+
+/// Each connection's sign-in, from `sf org display --verbose`, four at a time. A
+/// connection signed in with a JWT key or an access token, or whose sign-in has
+/// expired, has none.
+async fn read_sign_ins(s: &Sf, list: Vec<transfer::Connection>) -> R<Vec<transfer::Entry>> {
+    let gate = std::sync::Arc::new(tokio::sync::Semaphore::new(4));
+    let jobs: Vec<_> = list
+        .into_iter()
+        .map(|connection| {
+            let s = s.clone();
+            let gate = gate.clone();
+            tauri::async_runtime::spawn(async move {
+                let _turn = gate.acquire_owned().await.ok();
+                let a = args(&[
+                    "org",
+                    "display",
+                    "--target-org",
+                    &connection.username,
+                    "--verbose",
+                    "--json",
+                ]);
+                let sign_in = match s.run_raw(&a, QUICK).await {
+                    Ok(run) if run.ok => run
+                        .json
+                        .as_ref()
+                        .and_then(|v| v.pointer("/result/sfdxAuthUrl"))
+                        .and_then(Value::as_str)
+                        .and_then(transfer::check_sign_in),
+                    _ => None,
+                };
+                transfer::Entry {
+                    connection,
+                    sign_in,
+                }
+            })
+        })
+        .collect();
+    let mut out = Vec::with_capacity(jobs.len());
+    for job in jobs {
+        out.push(job.await.map_err(join_err)?);
+    }
+    Ok(out)
+}
+
+/// One connection in a file being imported. Its sign-in stays in the backend.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportItem {
+    #[serde(flatten)]
+    connection: transfer::Connection,
+    has_sign_in: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Opened {
+    /// The file is locked and no password was given, so nothing is listed yet.
+    locked: bool,
+    connections: Vec<ImportItem>,
+}
+
+/// Reads a connections file the person picked. A locked file needs its password;
+/// without one this only says that it is locked.
+#[tauri::command]
+pub async fn connections_open(
+    state: State<'_, AppState>,
+    content: String,
+    password: Option<String>,
+) -> R<Opened> {
+    let password = password.map(Zeroizing::new);
+    let given = password.is_some();
+    let opened = tauri::async_runtime::spawn_blocking(move || {
+        transfer::open(&content, password.as_deref().map(String::as_str))
+    })
+    .await
+    .map_err(join_err)??;
+    let connections = opened
+        .entries
+        .iter()
+        .map(|e| ImportItem {
+            connection: e.connection.clone(),
+            has_sign_in: e.sign_in.is_some(),
+        })
+        .collect();
+    *state.import.lock().map_err(join_err)? = opened.entries;
+    Ok(Opened {
+        locked: opened.locked && !given,
+        connections,
+    })
+}
+
+/// Adds one connection from the opened file with its sign-in, using
+/// `sf org login sfdx-url`. The sign-in goes to sf in a file only this user can
+/// read, removed as soon as sf is done.
+#[tauri::command]
+pub async fn connections_import(
+    state: State<'_, AppState>,
+    username: String,
+    alias: Option<String>,
+) -> R<Ran> {
+    let user = sf::check_target(&username)?;
+    let sign_in = state
+        .import
+        .lock()
+        .map_err(join_err)?
+        .iter()
+        .find(|e| e.connection.username == user)
+        .and_then(|e| e.sign_in.clone())
+        .ok_or_else(|| {
+            SfError::Invalid(
+                "This connection has no sign-in in the file. Sign in to it in the browser.".into(),
+            )
+        })?;
+    let file = TempFile::write("signin", "txt", &sign_in)?;
+    drop(sign_in);
+    let mut a = args(&["org", "login", "sfdx-url", "--sfdx-url-file", &file.arg()]);
+    let mut shown = args(&["org", "login", "sfdx-url", "--sfdx-url-file", "sign-in.txt"]);
+    if let Some(al) = alias.filter(|s| !s.is_empty()) {
+        let al = sf::check_alias(&al)?;
+        a.extend(["--alias".to_string(), al.clone()]);
+        shown.extend(["--alias".to_string(), al]);
+    }
+    a.push("--json".into());
+    shown.push("--json".into());
+    let s = get_sf(&state).await?;
+    let out = s.run(&a, QUICK).await;
+    drop(file);
+    out.map(|r| Ran {
+        command: sf::display_command("sf", &shown),
+        ..r
+    })
+}
+
+/// Forgets the file being imported and its sign-ins.
+#[tauri::command]
+pub fn connections_close(state: State<'_, AppState>) -> R<()> {
+    state.import.lock().map_err(join_err)?.clear();
+    Ok(())
 }
 
 /// Shows the last saved file in Finder or File Explorer.

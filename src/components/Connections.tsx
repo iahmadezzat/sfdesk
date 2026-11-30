@@ -5,7 +5,8 @@ import type { Org } from '../lib/types';
 import { devHubs, liveStatus, useStore } from '../state/store';
 import { useUi } from '../theme/theme';
 import { Chip, IconButton, KindAvatar, PrimaryButton, SecondaryButton, Spinner, StatusPill, SwitchTrack, srOnly } from './ui';
-import { useHeaderPad } from './Page';
+import { MenuButton, useHeaderPad } from './Page';
+import { useImportPicker } from './Transfer';
 
 const GRID = '28px minmax(210px, 2.4fr) minmax(120px, 1.1fr) minmax(150px, 184px) minmax(90px, 0.8fr) 72px';
 
@@ -23,6 +24,7 @@ export function Header() {
   const { t } = useUi();
   const active = s.orgs.find((o) => o.username === s.settings.activeUsername);
   const pad = useHeaderPad(12);
+  const [picker, pickFile] = useImportPicker();
   const summary = !s.loaded
     ? 'Loading connections…'
     : !s.orgs.length
@@ -74,6 +76,16 @@ export function Header() {
       >
         <RefreshCw size={15} strokeWidth={2} aria-hidden style={s.refreshing ? { animation: 'od-spin 1s linear infinite' } : undefined} />
       </button>
+      {picker}
+      <MenuButton
+        iconOnly
+        Icon={Ellipsis}
+        label="Import and export"
+        items={[
+          { label: 'Import connections…', onPick: pickFile },
+          { label: 'Export connections…', onPick: () => act.openExport(), disabled: !s.orgs.some((o) => o.status !== 'expired') },
+        ]}
+      />
       {devHubs(s.orgs).length > 0 && (
         <SecondaryButton onClick={() => act.openScratch()} style={{ padding: '0 12px 0 10px' }}>
           <FlaskConical size={15} strokeWidth={2} aria-hidden />
@@ -293,6 +305,7 @@ function SortHead({ k, sort, onSort }: { k: SortKey; sort: Sort; onSort: (k: Sor
 export function OrgTable() {
   const { s, act } = useStore();
   const { t } = useUi();
+  const [picker, pickFile] = useImportPicker();
   const [sort, onSort] = useSort();
   const visible = sortOrgs(useVisibleOrgs(), sort);
   const allSelected = visible.length > 0 && visible.every((o) => s.selected[o.username]);
@@ -315,10 +328,14 @@ export function OrgTable() {
           {s.listError ? (
             <SecondaryButton onClick={() => act.refresh()}>Try again</SecondaryButton>
           ) : (
-            <PrimaryButton onClick={() => act.openAdd()} style={{ padding: '0 14px 0 10px' }}>
-              <Plus size={15} strokeWidth={2.4} aria-hidden />
-              Add connection
-            </PrimaryButton>
+            <>
+              <PrimaryButton onClick={() => act.openAdd()} style={{ padding: '0 14px 0 10px' }}>
+                <Plus size={15} strokeWidth={2.4} aria-hidden />
+                Add connection
+              </PrimaryButton>
+              <SecondaryButton onClick={pickFile}>Import from a file…</SecondaryButton>
+              {picker}
+            </>
           )}
         </div>
       </div>

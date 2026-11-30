@@ -1,4 +1,4 @@
-import { Check, CircleAlert, KeyRound, SquareTerminal, Trash2, X } from 'lucide-react';
+import { Check, CircleAlert, KeyRound, SquareTerminal, Trash2, Upload, X } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { canSignInAgain, KINDS, relTime } from '../lib/orgs';
 import { useStore } from '../state/store';
@@ -81,6 +81,10 @@ export function BulkBar() {
           {fixable.length === ids.length ? 'Sign in again' : `Sign in again (${fixable.length})`}
         </button>
       )}
+      <button type="button" onClick={() => act.openExport(ids)} style={{ ...btn, color: t.text, fontWeight: 500 }}>
+        <Upload size={15} strokeWidth={1.9} aria-hidden />
+        Export…
+      </button>
       <button type="button" onClick={() => act.askRemove(ids)} style={{ ...btn, color: t.danger, fontWeight: 600 }}>
         <Trash2 size={15} strokeWidth={1.9} aria-hidden />
         Remove…

@@ -200,10 +200,12 @@ export function ToolButton({ Icon, children, onClick, disabled, title }: { Icon:
 export interface MenuItem {
   label: string;
   onPick: () => void;
+  disabled?: boolean;
 }
 
 /** A toolbar button that opens a short menu, like Copy with "for Excel" and "as CSV". */
-export function MenuButton({ Icon, label, items }: { Icon: LucideIcon; label: string; items: MenuItem[] }) {
+/** A button that opens a short menu. `iconOnly` draws a square toolbar button with `label` as its tooltip. */
+export function MenuButton({ Icon, label, items, iconOnly }: { Icon: LucideIcon; label: string; items: MenuItem[]; iconOnly?: boolean }) {
   const { t } = useUi();
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLSpanElement | null>(null);
@@ -234,11 +236,19 @@ export function MenuButton({ Icon, label, items }: { Icon: LucideIcon; label: st
             setOpen(true);
           }
         }}
-        style={{ height: 28, padding: '0 8px 0 10px', fontSize: 12.5 }}
+        aria-label={iconOnly ? label : undefined}
+        title={iconOnly ? label : undefined}
+        style={iconOnly ? { width: 32, height: 32, padding: 0 } : { height: 28, padding: '0 8px 0 10px', fontSize: 12.5 }}
       >
-        <Icon size={13} strokeWidth={2} aria-hidden />
-        {label}
-        <ChevronDown size={12} strokeWidth={2.2} aria-hidden style={{ marginLeft: -1, opacity: 0.7 }} />
+        {iconOnly ? (
+          <Icon size={16} strokeWidth={2.2} aria-hidden />
+        ) : (
+          <>
+            <Icon size={13} strokeWidth={2} aria-hidden />
+            {label}
+            <ChevronDown size={12} strokeWidth={2.2} aria-hidden style={{ marginLeft: -1, opacity: 0.7 }} />
+          </>
+        )}
       </SecondaryButton>
       {open && (
         <div
@@ -266,11 +276,12 @@ export function MenuButton({ Icon, label, items }: { Icon: LucideIcon; label: st
               type="button"
               role="menuitem"
               className="od-act"
+              disabled={it.disabled}
               onClick={() => {
                 close(true);
                 it.onPick();
               }}
-              style={{ display: 'block', width: '100%', height: 28, padding: '0 10px', border: 0, borderRadius: 6, background: 'transparent', color: t.text, fontSize: 13, textAlign: 'left', whiteSpace: 'nowrap' }}
+              style={{ display: 'block', width: '100%', height: 28, padding: '0 10px', border: 0, borderRadius: 6, background: 'transparent', color: t.text, fontSize: 13, textAlign: 'left', whiteSpace: 'nowrap', opacity: it.disabled ? 0.45 : 1 }}
             >
               {it.label}
             </button>

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Header, Filters, ExpiredBanner, OrgTable } from './components/Connections';
 import { AboutDialog, AddDialog, RemoveDialog, ScratchDialog } from './components/Dialogs';
+import { ExportDialog, ImportDialog } from './components/Transfer';
 import { FirstRun } from './components/FirstRun';
 import { Inspector } from './components/Inspector';
 import { ApexView } from './components/Apex';
@@ -259,6 +260,8 @@ function Shell() {
       {s.dialog === 'remove' && <RemoveDialog />}
       {s.dialog === 'scratch' && <ScratchDialog />}
       {s.dialog === 'about' && <AboutDialog />}
+      {s.dialog === 'export' && <ExportDialog />}
+      {s.dialog === 'import' && <ImportDialog />}
       {s.firstRun && <Toast />}
     </div>
   );

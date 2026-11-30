@@ -4,6 +4,7 @@ mod icon;
 mod install;
 mod settings;
 mod sf;
+mod transfer;
 mod xlsx;
 
 use commands::AppState;
@@ -32,6 +33,7 @@ pub fn run() {
                 graphql_cancel: std::sync::Mutex::new(None),
                 apex_cancel: std::sync::Mutex::new(None),
                 last_saved: std::sync::Mutex::new(None),
+                import: std::sync::Mutex::new(Vec::new()),
             });
             Ok(())
         })
@@ -64,6 +66,10 @@ pub fn run() {
             commands::save_xlsx,
             commands::reveal_saved,
             commands::window_buttons,
+            commands::connections_export,
+            commands::connections_open,
+            commands::connections_import,
+            commands::connections_close,
             commands::settings_get,
             commands::settings_set,
         ])

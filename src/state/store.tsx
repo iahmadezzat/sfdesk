@@ -5,6 +5,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { getBackend, type Backend, type SaveKind } from '../lib/backend';
 import { mergeKnownStatus, nameList, normalizeOrgs, plural, slug, STATUS, statusFromDisplay, type FilterKey } from '../lib/orgs';
 import { oneLine, type Cell, type ObjectInfo } from '../lib/soql';
+import { exportable, importRows, MAX_FILE, passwordProblem, toTransfer, transferName, type Exported, type ImportRow } from '../lib/transfer';
 import { buildDefinition, canonicalFeature, chosen, featureProblem, findFeature, parseScratchDef, withFeature, withoutFeature, type EditionKey, type ScratchFile } from '../lib/scratch';
 import { DEFAULT_BUTTONS, DEFAULT_SETTINGS, errorText, isSfError, type AppUpdate, type CliInfo, type Org, type Ran, type Settings, type WindowButtons } from '../lib/types';
 
@@ -41,6 +42,33 @@ export interface ScratchForm {
   query: string;
   custom: string;
 }
+
+/** The Export dialog. `usernames` empty means every connection. */
+export interface ExportForm {
+  usernames: string[];
+  withSignIns: boolean;
+  password: string;
+  confirm: string;
+  phase: 'form' | 'saving' | 'done';
+  error: string | null;
+  result: Exported | null;
+}
+
+const NEW_EXPORT: ExportForm = { usernames: [], withSignIns: false, password: '', confirm: '', phase: 'form', error: null, result: null };
+
+/** The Import dialog. `content` is the file as read; a locked one holds nothing readable. */
+export interface ImportForm {
+  fileName: string;
+  content: string;
+  password: string;
+  phase: 'opening' | 'unlock' | 'unlocking' | 'choose' | 'importing';
+  error: string | null;
+  rows: ImportRow[];
+  /** The file had sign-ins (it was locked). */
+  locked: boolean;
+}
+
+const NEW_IMPORT: ImportForm = { fileName: '', content: '', password: '', phase: 'opening', error: null, rows: [], locked: false };
 
 const NEW_SCRATCH: ScratchForm = { hub: '', alias: '', edition: 'developer', days: 7, features: [], file: null, setDefault: false, phase: 'form', error: null, query: '', custom: '' };
 
@@ -79,8 +107,10 @@ export interface State {
   aliasDraft: string | null;
   filter: FilterKey;
   query: string;
-  dialog: 'add' | 'remove' | 'scratch' | 'about' | null;
+  dialog: 'add' | 'remove' | 'scratch' | 'about' | 'export' | 'import' | null;
   sc: ScratchForm;
+  xp: ExportForm;
+  im: ImportForm;
   removeTargets: string[];
   removing: boolean;
   cleaning: boolean;
@@ -124,6 +154,8 @@ const initial: State = {
   query: '',
   dialog: null,
   sc: NEW_SCRATCH,
+  xp: NEW_EXPORT,
+  im: NEW_IMPORT,
   removeTargets: [],
   removing: false,
   cleaning: false,
@@ -193,6 +225,8 @@ export const cmd = {
   describe: (target: string, name: string, tooling: boolean) => `sf sobject describe --sobject ${name} --target-org ${target}${tooling ? ' --use-tooling-api' : ''} --json`,
   graphql: (target: string) => `sf api request graphql --body query.graphql --target-org ${target} --json`,
   apex: (target: string) => `sf apex run --file script.apex --target-org ${target} --debug-level DETAIL --json`,
+  signIn: (target: string) => `sf org display --target-org ${target} --verbose --json`,
+  importOne: (alias: string | null) => `sf org login sfdx-url --sfdx-url-file sign-in.txt${alias ? ` --alias ${alias}` : ''} --json`,
 };
 
 export interface Actions {
@@ -249,6 +283,19 @@ export interface Actions {
   /** Saves a table as an Excel workbook in Downloads. Returns the file name, or null if it failed. */
   saveXlsx(name: string, sheet: string, columns: string[], rows: Cell[][]): Promise<string | null>;
   revealSaved(): void;
+  /** Opens the Export dialog for these connections, or all of them. */
+  openExport(usernames?: string[]): void;
+  setExport(patch: Partial<ExportForm>): void;
+  doExport(): void;
+  /** Reads a connections file the person picked and opens the Import dialog. */
+  openImport(file: File): void;
+  setImport(patch: Partial<ImportForm>): void;
+  unlockImport(): void;
+  toggleImportRow(username: string): void;
+  doImport(): void;
+  /** Signs in to a connection from the file in the browser, for one without a sign-in. */
+  importSignIn(username: string): void;
+  cancelImportSignIn(): void;
 }
 
 interface Store {
@@ -640,6 +687,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const st = ref.current;
         if (st.dialog === 'add' && st.addPhase === 'waiting') b().orgLoginCancel().catch(() => {});
         if (st.dialog === 'scratch' && st.sc.phase === 'creating') b().orgCreateScratchCancel().catch(() => {});
+        if (st.dialog === 'export') {
+          if (st.xp.phase === 'saving') return;
+          set({ xp: NEW_EXPORT });
+        }
+        if (st.dialog === 'import') {
+          if (st.im.phase === 'importing') return;
+          if (st.im.rows.some((r) => r.state === 'working')) b().orgLoginCancel().catch(() => {});
+          b().connectionsClose().catch(() => {});
+          set({ im: NEW_IMPORT });
+        }
         set({ dialog: null });
       },
 
@@ -978,6 +1035,152 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         b()
           .revealSaved()
           .catch((e) => toast(errorText(e), 'error'));
+      },
+
+      openExport(usernames = []) {
+        set({ dialog: 'export', pop: null, xp: { ...NEW_EXPORT, usernames } });
+      },
+
+      setExport(patch) {
+        set((p) => ({ xp: { ...p.xp, ...patch } }));
+      },
+
+      async doExport() {
+        const st = ref.current;
+        const f = st.xp;
+        const list = exportable(st.orgs, f.usernames, f.withSignIns);
+        const setXp = (patch: Partial<ExportForm>) => set((p) => ({ xp: { ...p.xp, ...patch } }));
+        if (!list.length) {
+          setXp({ error: 'There are no connections to export here.' });
+          return;
+        }
+        let password: string | null = null;
+        if (f.withSignIns) {
+          // The same characters typed on a Mac and on Windows give the same password.
+          const pw = f.password.normalize('NFC');
+          const problem = passwordProblem(pw, f.confirm.normalize('NFC'));
+          if (problem) {
+            setXp({ error: problem });
+            return;
+          }
+          password = pw;
+        }
+        setXp({ phase: 'saving', error: null });
+        if (password) started(list.length === 1 ? cmd.signIn(list[0].target) : `${cmd.signIn(list[0].target)}   (one per connection)`);
+        try {
+          const result = await b().connectionsExport(transferName(f.withSignIns, new Date()), list.map(toTransfer), password);
+          if (password) set((p) => ({ last: p.last && { ...p.last, running: false, at: now() } }));
+          setXp({ phase: 'done', result, password: '', confirm: '' });
+        } catch (e) {
+          if (password) failed(cmd.signIn(list[0].target), e);
+          setXp({ phase: 'form', error: errorText(e) });
+        }
+      },
+
+      async openImport(file) {
+        if (file.size > MAX_FILE) {
+          toast('This file is too big to be an sfDesk connections file.', 'error');
+          return;
+        }
+        let content: string;
+        try {
+          content = await file.text();
+        } catch (e) {
+          toast(`Couldn't read ${file.name}: ${errorText(e)}`, 'error');
+          return;
+        }
+        set({ dialog: 'import', pop: null, im: { ...NEW_IMPORT, fileName: file.name, content } });
+        try {
+          const r = await b().connectionsOpen(content, null);
+          if (r.locked) set((p) => ({ im: { ...p.im, phase: 'unlock', locked: true } }));
+          else set((p) => ({ im: { ...p.im, phase: 'choose', rows: importRows(r.connections, ref.current.orgs) } }));
+        } catch (e) {
+          set({ dialog: null, im: NEW_IMPORT });
+          toast(errorText(e), 'error');
+        }
+      },
+
+      setImport(patch) {
+        set((p) => ({ im: { ...p.im, ...patch } }));
+      },
+
+      async unlockImport() {
+        const st = ref.current.im;
+        const password = st.password.normalize('NFC');
+        if (!password || st.phase !== 'unlock') return;
+        set((p) => ({ im: { ...p.im, phase: 'unlocking', error: null } }));
+        try {
+          const r = await b().connectionsOpen(st.content, password);
+          set((p) => ({ im: { ...p.im, phase: 'choose', password: '', rows: importRows(r.connections, ref.current.orgs) } }));
+        } catch (e) {
+          set((p) => ({ im: { ...p.im, phase: 'unlock', error: errorText(e) } }));
+        }
+      },
+
+      toggleImportRow(username) {
+        set((p) => ({ im: { ...p.im, rows: p.im.rows.map((r) => (r.username === username && r.hasSignIn && r.state !== 'added' ? { ...r, pick: !r.pick } : r)) } }));
+      },
+
+      async doImport() {
+        const rows = ref.current.im.rows.filter((r) => r.pick && r.hasSignIn && r.state !== 'added');
+        if (!rows.length || ref.current.im.phase !== 'choose') return;
+        const patchRow = (username: string, patch: Partial<ImportRow>) =>
+          set((p) => ({ im: { ...p.im, rows: p.im.rows.map((r) => (r.username === username ? { ...r, ...patch } : r)) } }));
+        set((p) => ({ im: { ...p.im, phase: 'importing' } }));
+        const added: string[] = [];
+        for (const r of rows) {
+          patchRow(r.username, { state: 'working', error: null });
+          const line = cmd.importOne(r.saveAs);
+          started(line);
+          try {
+            record(await b().connectionsImport(r.username, r.saveAs));
+            added.push(r.username);
+            patchRow(r.username, { state: 'added', pick: false });
+          } catch (e) {
+            failed(line, e);
+            // An expired or revoked sign-in won't work on a second try; the browser can still sign in.
+            const stale = /refresh.?token|expired|invalid_grant/i.test(errorText(e));
+            patchRow(r.username, { state: 'failed', pick: false, error: stale ? 'The sign-in in the file no longer works. Sign in in the browser instead.' : errorText(e) });
+          }
+        }
+        if (added.length) {
+          await loadOrgs(false);
+          added.forEach((u) => markStatus(u, 'connected'));
+          if (!ref.current.settings.activeUsername) patchSettings({ activeUsername: added[0] });
+        }
+        set((p) => ({ im: { ...p.im, phase: 'choose' } }));
+        const failedCount = rows.length - added.length;
+        if (added.length) toast(`Added ${plural(added.length, 'connection', 'connections')}${failedCount ? `. ${failedCount} couldn't be added.` : ''}`, failedCount ? 'error' : 'ok');
+      },
+
+      cancelImportSignIn() {
+        b()
+          .orgLoginCancel()
+          .catch(() => {});
+      },
+
+      async importSignIn(username) {
+        const r = ref.current.im.rows.find((x) => x.username === username);
+        if (!r || ref.current.im.phase !== 'choose' || ref.current.im.rows.some((x) => x.state === 'working')) return;
+        const patchRow = (patch: Partial<ImportRow>) => set((p) => ({ im: { ...p.im, rows: p.im.rows.map((x) => (x.username === username ? { ...x, ...patch } : x)) } }));
+        patchRow({ state: 'working', error: null });
+        const line = cmd.login(r.instanceUrl, r.saveAs);
+        started(line);
+        try {
+          const res = await b().orgLoginWeb(r.instanceUrl, r.saveAs, false);
+          record(res);
+          patchRow({ state: 'added' });
+          const signedIn = String((res.result as { username?: string } | null)?.username ?? '');
+          await loadOrgs(false);
+          if (signedIn) {
+            markStatus(signedIn, 'connected');
+            if (!ref.current.settings.activeUsername) patchSettings({ activeUsername: signedIn });
+          }
+        } catch (e) {
+          failed(line, e);
+          if (isSfError(e) && e.kind === 'cancelled') patchRow({ state: 'idle' });
+          else patchRow({ state: 'failed', error: errorText(e) });
+        }
       },
 
       // Used once at start.

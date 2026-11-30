@@ -12,6 +12,7 @@ import { mockDescribe, mockObjects, mockQuery } from './mock-query';
 import { mockApex, mockGraphql } from './mock-scripts';
 import { DAY, type RawOrg } from './orgs';
 import { oneLine } from './soql';
+import type { ImportItem } from './transfer';
 import { DEFAULT_SETTINGS, type CliInfo, type Ran, type SfError, type Settings } from './types';
 
 const LATEST_CLI = '2.159.7';
@@ -52,6 +53,21 @@ function seed(): MockOrg[] {
   ];
 }
 
+/** What the preview finds in a locked connections file, once unlocked with MOCK_PASSWORD. */
+const MOCK_PASSWORD = 'correct horse battery';
+function lockedSample(): ImportItem[] {
+  const c = (username: string, alias: string | null, instanceUrl: string, kind: ImportItem['kind'], hasSignIn = true): ImportItem => ({ username, alias, instanceUrl, kind, hasSignIn });
+  return [
+    c('admin@acme.example', 'acme-prod', 'https://acme.my.salesforce.com', 'prod'),
+    c('admin@acme.example.uat', 'acme-uat', 'https://acme--uat.sandbox.my.salesforce.com', 'sandbox'),
+    c('ahmad@globex.example', 'globex-prod', 'https://globex.my.salesforce.com', 'prod'),
+    c('ahmad@globex.example.staging', 'globex-staging', 'https://globex--staging.sandbox.my.salesforce.com', 'sandbox'),
+    c('hub@globex.example', 'devhub', 'https://globex-hub.my.salesforce.com', 'prod'),
+    c('expired@globex.example.qa', 'globex-qa', 'https://globex--qa.sandbox.my.salesforce.com', 'sandbox'),
+    c('ci@globex.example', 'globex-ci', 'https://globex.my.salesforce.com', 'prod', false),
+  ];
+}
+
 function fail(message: string, name = 'Error'): never {
   const e: SfError = { kind: 'command', message, name };
   throw e;
@@ -72,6 +88,7 @@ export function mockBackend(): Backend {
   };
   let appVersion = APP_VERSION;
   let loginCancelled = false;
+  let importing: ImportItem[] = [];
   let scratchCancelled = false;
   let queryCancelled = false;
 
@@ -353,6 +370,57 @@ export function mockBackend(): Backend {
     saveXlsx: async (name) => `${name.replace(/[^A-Za-z0-9 ._-]/g, '-').slice(0, 80) || 'sfdesk'}.xlsx`,
     revealSaved: async () => {},
     windowButtons: async () => null,
+
+    async connectionsExport(name, connections, password) {
+      await wait(password ? 1800 : 300);
+      const jwt = new Set(orgs.filter((o) => o.usesJwt).map((o) => o.username));
+      const withoutSignIn = password ? connections.filter((c) => jwt.has(c.username)).map((c) => c.username) : [];
+      return { file: `${name.replace(/[^A-Za-z0-9 ._-]/g, '-').slice(0, 80) || 'sfdesk'}.json`, withoutSignIn, leftOut: [] };
+    },
+    async connectionsOpen(content, password) {
+      await wait(password ? 900 : 150);
+      let file: { format?: string; version?: number; connections?: ImportItem[]; locked?: unknown };
+      try {
+        file = JSON.parse(content);
+      } catch {
+        return fail("This isn't an sfDesk connections file.");
+      }
+      if (file.format !== 'sfdesk-connections' || !(file.connections || file.locked)) fail("This isn't an sfDesk connections file.");
+      if (file.locked) {
+        if (password === null) return { locked: true, connections: [] };
+        if (password !== MOCK_PASSWORD) fail("That password doesn't open this file.");
+        importing = lockedSample();
+      } else {
+        importing = (file.connections ?? []).map((c) => ({ ...c, hasSignIn: false }));
+      }
+      return { locked: false, connections: importing };
+    },
+    async connectionsImport(username, alias) {
+      needCli();
+      const it = importing.find((c) => c.username === username && c.hasSignIn) ?? fail('This connection has no sign-in in the file. Sign in to it in the browser.');
+      const cmd = `sf org login sfdx-url --sfdx-url-file sign-in.txt${alias ? ` --alias ${alias}` : ''} --json`;
+      await wait(1100);
+      if (username.startsWith('expired@')) fail('Error authenticating with the refresh token due to: expired access/refresh token', 'RefreshTokenAuthError');
+      const existing = orgs.find((o) => o.username === username);
+      if (existing) {
+        existing.health = 'Connected';
+        return ran(cmd, 0, { username, orgId: existing.orgId, instanceUrl: existing.instanceUrl });
+      }
+      const o: MockOrg = {
+        username,
+        alias: alias ?? null,
+        orgId: `00D9b00000${Math.random().toString(36).slice(2, 6).toUpperCase()}EAA`,
+        instanceUrl: it.instanceUrl,
+        isSandbox: it.kind === 'sandbox',
+        health: 'Connected',
+        lastUsed: new Date().toISOString(),
+      };
+      orgs = [o, ...orgs];
+      return ran(cmd, 0, { username, orgId: o.orgId, instanceUrl: o.instanceUrl });
+    },
+    connectionsClose: async () => {
+      importing = [];
+    },
 
     settingsGet: async () => settings,
     async settingsSet(s) {

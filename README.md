@@ -39,6 +39,7 @@ sfDesk shows every Salesforce org your computer is signed in to, and lets you wo
 - **Run GraphQL queries** with the Salesforce GraphQL API (UI API). Records come back as a table you can sort, copy or save for Excel or as CSV, and the full JSON response is one click away. Errors point to the line in your query. The page only reads: mutations are refused.
 - **Run anonymous Apex** in tabs: keep several scripts open, pin the ones you use often (pinned tabs stay first and can't be closed by accident), rename them, and pick up where you left off next time. After a run you see whether it compiled, any exception with its line, and the debug log, with a **Debug only** switch that shows just your `System.debug` lines. Copy or save the log. On a production org sfDesk asks before the first run.
 - **Rename, remove and clean up**: change an alias, sign out of one or many orgs at once, and clear out expired scratch orgs.
+- **Move your connections to another computer, or share the list.** Export (in the **⋯** menu on Connections, or for the ones you've selected) saves a file in Downloads. A plain list of names, usernames and sign-in addresses is safe to share: your team signs in with their own accounts. Or include the sign-ins, locked with a password you choose, and the connections work on your other computer without signing in again. Import reads either kind of file and skips the connections you already have.
 - **Pick an active connection** for sfDesk. Queries run against it. It is separate from the sf CLI's own default org, which you can also set with a switch.
 - **Stay up to date**: one button checks for new versions of both sfDesk and the Salesforce CLI, and installs them.
 - **First run help**: if the Salesforce CLI isn't installed, sfDesk offers to download Salesforce's official installer, checks its signature, and runs it for you.
@@ -52,6 +53,7 @@ sfDesk is a thin, friendly layer over the official [Salesforce CLI](https://deve
 - **No passwords or tokens are stored by sfDesk.** The Salesforce CLI keeps your sign-ins, encrypted, exactly as it does when you use it in Terminal. sfDesk removes tokens from anything it reads before the window ever sees it.
 - **Only a fixed list of commands can run.** The window can't ask for arbitrary commands; every button maps to one named action, and every value (aliases, usernames, sign-in addresses, object names, queries, scripts) is checked first. Commands run directly, never through a shell.
 - **Sign-in happens in your browser**, on Salesforce's own page.
+- **Sign-ins leave the Salesforce CLI only when you ask.** An export with sign-ins is locked with your password (Argon2id and XChaCha20-Poly1305), and nothing in it, not even the usernames, can be read without it. sfDesk never keeps the password.
 - **Nothing is sent anywhere else.** The only network calls sfDesk makes itself are the update checks (GitHub for sfDesk, the npm registry for the CLI version, and Salesforce's download site when you choose to install the CLI).
 
 See [SECURITY.md](SECURITY.md) for details and how to report a problem.
@@ -107,6 +109,7 @@ cd src-tauri && cargo test
 | `src/lib/backend.ts` | The only place the interface talks to the Rust core |
 | `src-tauri/src/sf.rs` | Finds `sf`, runs it safely, removes secrets from its output |
 | `src-tauri/src/commands.rs` | The fixed list of actions the window may ask for |
+| `src-tauri/src/transfer.rs` | The connections file for export and import, and its password lock |
 | `src-tauri/src/install.rs` | First-run download and signature check of the CLI installer |
 | `.github/workflows/` | Checks, releases and this README's automatic sections |
 

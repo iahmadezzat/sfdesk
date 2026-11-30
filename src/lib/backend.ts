@@ -5,6 +5,7 @@
 
 import type { AppUpdate, CliInfo, Ran, Settings, WindowButtons } from './types';
 import type { Cell } from './soql';
+import type { Exported, OpenedFile, TransferConnection } from './transfer';
 
 export type SaveKind = 'csv' | 'json' | 'log';
 
@@ -50,6 +51,15 @@ export interface Backend {
   revealSaved(): Promise<void>;
   /** Where the macOS window buttons are. Null on Windows and in full screen. */
   windowButtons(): Promise<WindowButtons | null>;
+
+  /** Saves connections to a file in Downloads: a plain list, or with sign-ins locked by `password`. */
+  connectionsExport(name: string, connections: TransferConnection[], password: string | null): Promise<Exported>;
+  /** Reads a connections file. A locked file without its password only reports that it is locked. */
+  connectionsOpen(content: string, password: string | null): Promise<OpenedFile>;
+  /** Adds one connection from the opened file with its sign-in. */
+  connectionsImport(username: string, alias: string | null): Promise<Ran>;
+  /** Forgets the opened file and its sign-ins. */
+  connectionsClose(): Promise<void>;
 
   settingsGet(): Promise<Settings>;
   settingsSet(settings: Settings): Promise<Settings>;
@@ -129,6 +139,10 @@ async function tauriBackend(): Promise<Backend> {
     saveXlsx: (name, sheet, columns, rows) => invoke('save_xlsx', { name, sheet, columns, rows }),
     revealSaved: () => invoke('reveal_saved'),
     windowButtons: () => invoke('window_buttons'),
+    connectionsExport: (name, connections, password) => invoke('connections_export', { name, connections, password }),
+    connectionsOpen: (content, password) => invoke('connections_open', { content, password }),
+    connectionsImport: (username, alias) => invoke('connections_import', { username, alias }),
+    connectionsClose: () => invoke('connections_close'),
 
     settingsGet: () => invoke('settings_get'),
     settingsSet: (settings) => invoke('settings_set', { settings }),
