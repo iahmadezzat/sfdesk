@@ -1,0 +1,15 @@
+name: An idea or a missing sf action
+description: Suggest something sfDesk should do
+labels: [idea]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like to do?
+      description: Describe the task in your own words. If you know the sf command for it today, include it.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why does it matter to you?

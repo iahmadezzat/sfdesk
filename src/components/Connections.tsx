@@ -1,0 +1,280 @@
+import { CloudUpload, Ellipsis, ExternalLink, Plus, RefreshCw, Search, TriangleAlert, X } from 'lucide-react';
+import { CATS, FILTERS, KINDS, matches, plural, relTime } from '../lib/orgs';
+import type { Org } from '../lib/types';
+import { liveStatus, useStore } from '../state/store';
+import { useUi } from '../theme/theme';
+import { Chip, IconButton, KindAvatar, PrimaryButton, SecondaryButton, StatusPill, SwitchTrack, srOnly } from './ui';
+
+const GRID = '28px minmax(210px, 2.3fr) minmax(120px, 1.1fr) minmax(150px, 1.2fr) minmax(90px, 0.8fr) 72px';
+
+export function useVisibleOrgs(): Org[] {
+  const { s } = useStore();
+  const q = s.query.trim().toLowerCase();
+  return s.orgs.filter((o) => {
+    if (q && !`${o.alias ?? ''} ${o.username}`.toLowerCase().includes(q)) return false;
+    return matches(o, s.filter);
+  });
+}
+
+export function Header() {
+  const { s, act } = useStore();
+  const { t } = useUi();
+  const active = s.orgs.find((o) => o.username === s.settings.activeUsername);
+  const summary = !s.loaded
+    ? 'Loading connections…'
+    : !s.orgs.length
+      ? 'No connections yet'
+      : `${plural(s.orgs.length, 'connection', 'connections')} · ${active ? `Active: ${active.name}` : 'No active connection'}`;
+
+  return (
+    <div data-tauri-drag-region style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, padding: '16px 18px 12px' }}>
+      <div data-tauri-drag-region style={{ flex: '1 1 200px', minWidth: 0 }}>
+        <h1 style={{ margin: 0, fontSize: t.h1, lineHeight: 1.2, fontWeight: Number(t.h1w), letterSpacing: '-0.01em' }}>Connections</h1>
+        <p style={{ margin: '3px 0 0', fontSize: 12.5, color: t.text2 }}>{summary}</p>
+      </div>
+      <label
+        style={{
+          position: 'relative',
+          display: 'flex',
+          alignItems: 'center',
+          gap: 6,
+          height: 32,
+          padding: '0 12px',
+          flex: '0 1 260px',
+          minWidth: 170,
+          boxSizing: 'border-box',
+          borderRadius: t.searchRadius,
+          background: t.fieldBg,
+          border: t.fieldBorder,
+          boxShadow: t.fieldUnderline,
+          color: t.text2,
+        }}
+      >
+        <Search size={14} strokeWidth={2} aria-hidden />
+        <span style={srOnly}>Search connections</span>
+        <input
+          type="search"
+          value={s.query}
+          onChange={(e) => act.set({ query: e.target.value })}
+          placeholder="Search alias or username"
+          spellCheck={false}
+          style={{ flex: 1, minWidth: 0, height: 28, padding: 0, border: 0, background: 'transparent', color: t.text, fontSize: 13, outline: 'none' }}
+        />
+      </label>
+      <button
+        type="button"
+        onClick={() => act.refresh()}
+        disabled={s.refreshing || !s.loaded}
+        aria-label="Refresh status"
+        title="Refresh status"
+        style={{ width: 32, height: 32, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', borderRadius: t.btnRadius, border: t.btnBorder, background: t.btnBg, boxShadow: t.btnShadow, color: t.text }}
+      >
+        <RefreshCw size={15} strokeWidth={2} aria-hidden style={s.refreshing ? { animation: 'od-spin 1s linear infinite' } : undefined} />
+      </button>
+      <PrimaryButton onClick={() => act.openAdd()} style={{ padding: '0 14px 0 10px' }}>
+        <Plus size={15} strokeWidth={2.4} aria-hidden />
+        <span>Add connection</span>
+      </PrimaryButton>
+    </div>
+  );
+}
+
+export function Filters() {
+  const { s, act } = useStore();
+  const { t, seg, switchStyle } = useUi();
+  if (!s.orgs.length) return null;
+  const group = s.settings.groupByType;
+  return (
+    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px 14px', padding: '0 18px 12px' }}>
+      <div role="group" aria-label="Show" style={{ display: 'flex', flexWrap: 'wrap', gap: 2, padding: t.segPad, borderRadius: t.segRadius, background: t.segTrack }}>
+        {FILTERS.map((f) => {
+          const on = s.filter === f.key;
+          const count = s.orgs.filter((o) => matches(o, f.key)).length;
+          return (
+            <button
+              key={f.key}
+              type="button"
+              onClick={() => act.set({ filter: f.key })}
+              aria-pressed={on}
+              style={{ height: 28, padding: '0 10px', display: 'inline-flex', alignItems: 'center', gap: 6, border: 0, borderRadius: t.segItemRadius, fontSize: 12.5, ...seg(on) }}
+            >
+              {f.label}
+              <span style={{ fontSize: 11.5, opacity: 0.8 }}>{count}</span>
+            </button>
+          );
+        })}
+      </div>
+      <span style={{ flex: 1 }} />
+      <button
+        type="button"
+        role="switch"
+        aria-checked={group}
+        onClick={() => act.updateSettings({ groupByType: !group })}
+        style={{ display: 'inline-flex', alignItems: 'center', gap: 10, padding: '4px 2px', border: 0, background: 'transparent', color: t.text, fontSize: 13 }}
+      >
+        <span>Group by type</span>
+        <SwitchTrack on={group} sw={switchStyle(group)} />
+      </button>
+    </div>
+  );
+}
+
+export function ExpiredBanner() {
+  const { s, act } = useStore();
+  const { t } = useUi();
+  const n = s.orgs.filter((o) => o.status === 'expired').length;
+  if (!n || s.bannerHidden) return null;
+  return (
+    <div role="status" style={{ margin: '0 18px 10px', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px 10px', padding: '8px 8px 8px 12px', borderRadius: t.bannerRadius, background: t.bannerBg, border: t.bannerBorder, fontSize: 13 }}>
+      <span aria-hidden style={{ display: 'inline-flex', color: t.bannerIcon }}>
+        <TriangleAlert size={16} strokeWidth={2} />
+      </span>
+      <span style={{ flex: '1 1 260px' }}>
+        {n === 1 ? '1 scratch org has expired.' : `${n} scratch orgs have expired.`} Clean up removes their leftover sign-ins from this computer.
+      </span>
+      <SecondaryButton onClick={() => act.cleanUp()} style={{ height: 28, padding: '0 12px', fontSize: 12.5, fontWeight: 600 }}>
+        Clean up
+      </SecondaryButton>
+      <IconButton label="Dismiss" onClick={() => act.set({ bannerHidden: true })} style={{ width: 28, height: 28 }}>
+        <X size={13} strokeWidth={2.2} aria-hidden />
+      </IconButton>
+    </div>
+  );
+}
+
+function Row({ o }: { o: Org }) {
+  const { s, act } = useStore();
+  const { t, selBg, inspBg, inspRing } = useUi();
+  const sel = !!s.selected[o.username];
+  const insp = s.inspect === o.username;
+  const live = liveStatus(s, o);
+  const inspect = () => act.set({ inspect: o.username, aliasDraft: null });
+  return (
+    <div
+      style={{
+        display: 'grid',
+        gridTemplateColumns: GRID,
+        alignItems: 'center',
+        columnGap: 10,
+        minHeight: 52,
+        marginTop: 2,
+        padding: '0 10px',
+        borderRadius: t.rowRadius,
+        background: sel ? selBg : insp ? inspBg : 'transparent',
+        boxShadow: insp ? inspRing : 'none',
+      }}
+    >
+      <span style={{ display: 'flex' }}>
+        <input type="checkbox" checked={sel} onChange={() => act.toggleSelect(o.username)} aria-label={`Select ${o.name}`} style={{ width: 15, height: 15, margin: 0, accentColor: t.accent }} />
+      </span>
+      <button type="button" onClick={inspect} style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, padding: '6px 0', border: 0, background: 'transparent', color: t.text, textAlign: 'left' }}>
+        <KindAvatar kind={o.kind} />
+        <span style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+          <span style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+            <span style={{ fontSize: 13.5, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{o.name}</span>
+            {s.settings.activeUsername === o.username && <Chip solid>Active</Chip>}
+            {o.isDefault && s.settings.showCommands && <Chip>CLI default</Chip>}
+            {o.isDevHubDefault && <Chip>Dev Hub</Chip>}
+          </span>
+          <span style={{ fontSize: 12, color: t.text2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{o.username}</span>
+        </span>
+      </button>
+      <span style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+        <span style={{ fontSize: 13 }}>{KINDS[o.kind].label}</span>
+        <span style={{ fontSize: 12, color: t.text2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{o.sub}</span>
+      </span>
+      <span style={{ display: 'flex', minWidth: 0 }}>
+        <StatusPill status={live.status} label={live.label} />
+      </span>
+      <span style={{ fontSize: 12.5, color: t.text2 }}>{relTime(o.lastUsedMs, Date.now())}</span>
+      <span style={{ display: 'flex', gap: 2, justifyContent: 'flex-end' }}>
+        <IconButton label={`Open ${o.name} in browser`} title="Open in browser" onClick={() => act.openOrg(o)} disabled={o.status === 'expired'}>
+          <ExternalLink size={15} strokeWidth={1.9} aria-hidden />
+        </IconButton>
+        <IconButton label={`Details for ${o.name}`} title="Details" onClick={inspect}>
+          <Ellipsis size={16} strokeWidth={2.4} aria-hidden />
+        </IconButton>
+      </span>
+    </div>
+  );
+}
+
+export function OrgTable() {
+  const { s, act } = useStore();
+  const { t } = useUi();
+  const visible = useVisibleOrgs();
+  const allSelected = visible.length > 0 && visible.every((o) => s.selected[o.username]);
+
+  if (!s.loaded) {
+    return <div style={{ padding: '56px 16px', textAlign: 'center', fontSize: 13.5, color: t.text2 }}>Loading your connections from the Salesforce CLI…</div>;
+  }
+
+  if (!s.orgs.length) {
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12, padding: '72px 16px', textAlign: 'center' }}>
+        <span aria-hidden style={{ width: 56, height: 56, borderRadius: t.avatarRadiusLg, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: t.chipBg, color: t.accentText }}>
+          <CloudUpload size={28} strokeWidth={1.7} />
+        </span>
+        <strong style={{ fontSize: 16 }}>{s.listError ? "Couldn't read your connections" : 'No connections yet'}</strong>
+        <span style={{ maxWidth: 380, fontSize: 13, lineHeight: 1.45, color: t.text2 }}>
+          {s.listError ?? 'Sign in to a Salesforce org with your browser. Your password goes only to Salesforce.'}
+        </span>
+        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 8, marginTop: 4 }}>
+          {s.listError ? (
+            <SecondaryButton onClick={() => act.refresh()}>Try again</SecondaryButton>
+          ) : (
+            <PrimaryButton onClick={() => act.openAdd()} style={{ padding: '0 14px 0 10px' }}>
+              <Plus size={15} strokeWidth={2.4} aria-hidden />
+              Add connection
+            </PrimaryButton>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  const groups = s.settings.groupByType
+    ? CATS.map((c) => ({ key: c.key, title: c.title, rows: visible.filter((o) => o.kind === c.key), header: true })).filter((g) => g.rows.length)
+    : visible.length
+      ? [{ key: 'all', title: 'All connections', rows: visible, header: false }]
+      : [];
+
+  return (
+    <div style={{ minWidth: 740 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: GRID, alignItems: 'center', columnGap: 10, height: 34, padding: '0 10px', fontSize: 12, fontWeight: 500, color: t.text2, borderBottom: `1px solid ${t.divider}` }}>
+        <span style={{ display: 'flex' }}>
+          <input
+            type="checkbox"
+            checked={allSelected}
+            onChange={() => act.selectMany(visible.map((o) => o.username), !allSelected)}
+            aria-label="Select all shown connections"
+            style={{ width: 15, height: 15, margin: 0, accentColor: t.accent }}
+          />
+        </span>
+        <span>Name</span>
+        <span>Type</span>
+        <span>Status</span>
+        <span>Last used</span>
+        <span />
+      </div>
+      {groups.map((g) => (
+        <section key={g.key} aria-label={g.title}>
+          {g.header && (
+            <h2 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8, padding: '16px 10px 6px', fontSize: 12.5, fontWeight: 600, color: t.text2 }}>
+              {g.title}
+              <span style={{ fontSize: 11.5, fontWeight: 600, padding: '1px 7px', borderRadius: 999, background: t.codeBg }}>{g.rows.length}</span>
+            </h2>
+          )}
+          {g.rows.map((o) => (
+            <Row key={o.username} o={o} />
+          ))}
+        </section>
+      ))}
+      {!visible.length && (
+        <div style={{ padding: '56px 16px', textAlign: 'center', fontSize: 13.5, color: t.text2 }}>
+          {s.query.trim() ? `No connections match “${s.query.trim()}”.` : 'Nothing here. Try another filter, or add a connection.'}
+        </div>
+      )}
+    </div>
+  );
+}

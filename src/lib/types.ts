@@ -1,0 +1,106 @@
+// Shapes shared by the UI and the backend wrappers.
+
+export type Kind = 'prod' | 'dev' | 'sandbox' | 'scratch';
+
+export type StatusKey =
+  | 'connected'
+  | 'unknown'
+  | 'checking'
+  | 'signing'
+  | 'expiring'
+  | 'relogin'
+  | 'expired'
+  | 'down'
+  | 'stale';
+
+/** One org connection, as the UI shows it. Built from `sf org list` by `normalizeOrgs`. */
+export interface Org {
+  /** sf's username is the stable key; aliases can change. */
+  username: string;
+  alias: string | null;
+  /** What to call it: the alias, or the username when there is none. */
+  name: string;
+  /** What to pass to `--target-org`. */
+  target: string;
+  orgId: string;
+  instanceUrl: string;
+  instanceHost: string;
+  kind: Kind;
+  /** The kind before any category override, for prod and dev orgs. */
+  detectedKind: Kind;
+  sub: string;
+  status: StatusKey;
+  statusLabel: string;
+  lastUsedMs: number | null;
+  isDefault: boolean;
+  isDevHubDefault: boolean;
+  isDevHub: boolean;
+  auth: string;
+  /** Scratch orgs only, as YYYY-MM-DD. */
+  expirationDate: string | null;
+  devHubUsername: string | null;
+}
+
+/** What the backend returns for every sf command it runs. */
+export interface Ran {
+  command: string;
+  ms: number;
+  result: unknown;
+}
+
+/** How a failed command comes back from the backend. */
+export interface SfError {
+  kind: 'notFound' | 'invalid' | 'command' | 'timeout' | 'cancelled' | 'io';
+  message: string;
+  name: string | null;
+}
+
+export interface CliInfo {
+  found: boolean;
+  path: string | null;
+  version: string | null;
+  node: string | null;
+  npmInstall: boolean;
+  installer: string | null;
+}
+
+export interface Settings {
+  theme: 'system' | 'light' | 'dark' | 'colorful';
+  accent: 'ocean' | 'grape' | 'sunset' | 'forest' | 'rose' | 'graphite';
+  showCommands: boolean;
+  autoUpdateCheck: boolean;
+  activeUsername: string | null;
+  categories: Record<string, 'prod' | 'dev'>;
+  sfPath: string | null;
+  lastUsed: Record<string, number>;
+  groupByType: boolean;
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  theme: 'system',
+  accent: 'ocean',
+  showCommands: false,
+  autoUpdateCheck: true,
+  activeUsername: null,
+  categories: {},
+  sfPath: null,
+  lastUsed: {},
+  groupByType: true,
+};
+
+/** A downloadable new version of sfDesk itself. */
+export interface AppUpdate {
+  version: string;
+  install(onProgress: (pct: number | null) => void): Promise<void>;
+}
+
+export function isSfError(e: unknown): e is SfError {
+  return typeof e === 'object' && e !== null && 'message' in e && 'kind' in e;
+}
+
+export function errorText(e: unknown): string {
+  if (isSfError(e)) return e.message;
+  if (e instanceof Error) return e.message;
+  if (typeof e === 'string') return e;
+  return 'Something went wrong.';
+}

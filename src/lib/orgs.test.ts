@@ -1,0 +1,119 @@
+import { describe, expect, it } from 'vitest';
+import { connectionStatus, mergeKnownStatus, normalizeOrgs, relTime, slug, DAY } from './orgs';
+
+const NOW = new Date(2026, 10, 30, 12, 0, 0).getTime(); // Nov 30, 2026, local time
+const settings = { categories: {}, lastUsed: {} };
+const iso = (daysAgo: number) => new Date(NOW - daysAgo * DAY).toISOString();
+
+describe('connectionStatus', () => {
+  it('maps the strings sf uses', () => {
+    expect(connectionStatus('Connected').status).toBe('connected');
+    expect(connectionStatus('Unknown').status).toBe('unknown');
+    expect(connectionStatus(undefined).status).toBe('unknown');
+    expect(connectionStatus('RefreshTokenAuthError').status).toBe('relogin');
+    expect(connectionStatus('INVALID_SESSION_ID').status).toBe('relogin');
+    expect(connectionStatus('expired access/refresh token').status).toBe('relogin');
+    expect(connectionStatus('Down (Maintenance)')).toEqual({ status: 'down', label: 'Down for maintenance' });
+    expect(connectionStatus('Bad Response').status).toBe('down');
+    expect(connectionStatus('ENOTFOUND').status).toBe('down');
+    expect(connectionStatus('Something new')).toEqual({ status: 'down', label: "Can't connect" });
+  });
+});
+
+describe('normalizeOrgs', () => {
+  const result = {
+    nonScratchOrgs: [
+      { username: 'admin@acme.example', alias: 'acme-prod', orgId: '00D1', instanceUrl: 'https://acme.my.salesforce.com', connectedStatus: 'Connected', isDefaultUsername: true, lastUsed: iso(0.1) },
+      { username: 'hub@acme.example', alias: 'devhub', instanceUrl: 'https://acme-hub.my.salesforce.com', connectedStatus: 'Connected', isDevHub: true, isDefaultDevHubUsername: true, usesJwt: true, lastUsed: iso(1) },
+      { username: 'admin@acme.example.uat', alias: 'acme-uat', instanceUrl: 'https://acme--uat.sandbox.my.salesforce.com', isSandbox: true, connectedStatus: 'RefreshTokenAuthError', lastUsed: iso(12) },
+      { username: 'me@dev.example', instanceUrl: 'https://me-dev-ed.develop.my.salesforce.com', connectedStatus: 'Connected', lastUsed: iso(143) },
+      { username: 'learner@pg.example', alias: 'pg', instanceUrl: 'https://fox.trailblaze.my.salesforce.com', connectedStatus: 'Down (Maintenance)', lastUsed: iso(4) },
+    ],
+    scratchOrgs: [
+      { username: 'test-a@example.com', alias: 'cart', instanceUrl: 'https://ruby.scratch.my.salesforce.com', status: 'Active', expirationDate: '2026-12-02', devHubUsername: 'hub@acme.example', isScratch: true },
+      { username: 'test-b@example.com', alias: 'login', instanceUrl: 'https://calm.scratch.my.salesforce.com', status: 'Active', expirationDate: '2026-11-21', isScratch: true },
+      { username: 'test-c@example.com', alias: 'later', status: 'Active', expirationDate: '2026-12-20', isScratch: true },
+    ],
+    // The same org again in another bucket must not show twice.
+    devHubs: [{ username: 'hub@acme.example' }],
+    other: [{ username: 'admin@acme.example' }],
+  };
+  const orgs = normalizeOrgs(result, settings, NOW);
+  const by = (u: string) => orgs.find((o) => o.username === u)!;
+
+  it('keeps one row per username', () => {
+    expect(orgs).toHaveLength(8);
+  });
+
+  it('detects the kind from flags and domains', () => {
+    expect(by('admin@acme.example').kind).toBe('prod');
+    expect(by('admin@acme.example.uat').kind).toBe('sandbox');
+    expect(by('me@dev.example').kind).toBe('dev');
+    expect(by('learner@pg.example').kind).toBe('dev');
+    expect(by('learner@pg.example').sub).toBe('Trailhead Playground');
+    expect(by('test-a@example.com').kind).toBe('scratch');
+  });
+
+  it('derives status labels', () => {
+    expect(by('admin@acme.example').status).toBe('connected');
+    expect(by('admin@acme.example.uat').status).toBe('relogin');
+    expect(by('me@dev.example')).toMatchObject({ status: 'stale', statusLabel: 'Unused 143 days' });
+    expect(by('learner@pg.example')).toMatchObject({ status: 'down', statusLabel: 'Down for maintenance' });
+    expect(by('test-a@example.com')).toMatchObject({ status: 'expiring', statusLabel: 'Expires in 2 days', sub: 'Expires Dec 2' });
+    expect(by('test-b@example.com')).toMatchObject({ status: 'expired', sub: 'Expired Nov 21' });
+    expect(by('test-c@example.com').status).toBe('connected');
+  });
+
+  it('reads defaults, Dev Hub and sign-in method', () => {
+    expect(by('admin@acme.example').isDefault).toBe(true);
+    expect(by('hub@acme.example')).toMatchObject({ isDevHub: true, isDevHubDefault: true, auth: 'JWT certificate', sub: 'Dev Hub enabled' });
+    expect(by('test-a@example.com').auth).toBe('Created by a Dev Hub');
+  });
+
+  it('falls back to the username when there is no alias', () => {
+    expect(by('me@dev.example')).toMatchObject({ name: 'me@dev.example', target: 'me@dev.example', alias: null });
+  });
+
+  it('applies category overrides only to production and developer orgs', () => {
+    const over = normalizeOrgs(result, { categories: { 'admin@acme.example': 'dev', 'admin@acme.example.uat': 'dev' }, lastUsed: {} }, NOW);
+    expect(over.find((o) => o.username === 'admin@acme.example')).toMatchObject({ kind: 'dev', detectedKind: 'prod' });
+    expect(over.find((o) => o.username === 'admin@acme.example.uat')!.kind).toBe('sandbox');
+  });
+
+  it('uses sfDesk’s own last-used time when it is newer', () => {
+    const recent = normalizeOrgs(result, { categories: {}, lastUsed: { 'me@dev.example': NOW - 60_000 } }, NOW);
+    expect(recent.find((o) => o.username === 'me@dev.example')!.status).toBe('connected');
+  });
+
+  it('handles empty and odd input', () => {
+    expect(normalizeOrgs(null, settings, NOW)).toEqual([]);
+    expect(normalizeOrgs({ nonScratchOrgs: [{ alias: 'no-username' }] }, settings, NOW)).toEqual([]);
+  });
+});
+
+describe('mergeKnownStatus', () => {
+  it('keeps a known status when the quick list has none', () => {
+    const known = normalizeOrgs({ nonScratchOrgs: [{ username: 'a@x', connectedStatus: 'RefreshTokenAuthError' }] }, settings, NOW);
+    const quick = normalizeOrgs({ nonScratchOrgs: [{ username: 'a@x' }] }, settings, NOW);
+    expect(mergeKnownStatus(quick, known)[0].status).toBe('relogin');
+  });
+});
+
+describe('helpers', () => {
+  it('slugs aliases', () => {
+    expect(slug('  Acme UAT!  ')).toBe('Acme-UAT');
+    expect(slug('--x')).toBe('x');
+    expect(slug('')).toBe('');
+  });
+
+  it('formats relative times', () => {
+    expect(relTime(NOW - 10_000, NOW)).toBe('Just now');
+    expect(relTime(NOW - 5 * 60_000, NOW)).toBe('5 min ago');
+    expect(relTime(NOW - 3 * 3_600_000, NOW)).toBe('3 hours ago');
+    expect(relTime(NOW - 1.2 * DAY, NOW)).toBe('Yesterday');
+    expect(relTime(NOW - 12 * DAY, NOW)).toBe('12 days ago');
+    expect(relTime(new Date(2026, 6, 10).getTime(), NOW)).toBe('Jul 10');
+    expect(relTime(new Date(2025, 6, 10).getTime(), NOW)).toBe('Jul 10, 2025');
+    expect(relTime(null, NOW)).toBe('Never');
+  });
+});

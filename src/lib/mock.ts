@@ -1,0 +1,242 @@
+// A pretend Salesforce CLI for running the UI in a plain browser
+// (`npm run dev`, screenshots, design work). Nothing here ships in the app's
+// behaviour: the Tauri build talks to the real sf through the Rust core.
+//
+// URL switches for previews:
+//   ?firstrun=1  start with no Salesforce CLI installed
+//   ?empty=1     start with no connections
+//   ?theme=dark|light|colorful  &accent=grape  &platform=mac|windows
+
+import type { Backend } from './backend';
+import { DAY, type RawOrg } from './orgs';
+import { DEFAULT_SETTINGS, type CliInfo, type Ran, type SfError, type Settings } from './types';
+
+const LATEST_CLI = '2.159.7';
+const APP_VERSION = '0.1.0';
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const params = () => new URLSearchParams(window.location.search);
+
+function day(offset: number): string {
+  const d = new Date(Date.now() + offset * DAY);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+function ago(days: number): string {
+  return new Date(Date.now() - days * DAY).toISOString();
+}
+
+interface MockOrg extends RawOrg {
+  username: string;
+  scratch?: boolean;
+  /** What a status check reports. */
+  health: string;
+}
+
+function seed(): MockOrg[] {
+  return [
+    { username: 'admin@acme.example', alias: 'acme-prod', orgId: '00D5j00000A1cmEEAR', instanceUrl: 'https://acme.my.salesforce.com', health: 'Connected', isDefaultUsername: true, lastUsed: ago(0.09) },
+    { username: 'devhub@acme.example', alias: 'devhub', orgId: '00D5j00000HubAcEAQ', instanceUrl: 'https://acme-hub.my.salesforce.com', health: 'Connected', isDevHub: true, isDefaultDevHubUsername: true, usesJwt: true, lastUsed: ago(1.1) },
+    { username: 'admin@acme.example.uat', alias: 'acme-uat', orgId: '00D7a00000UatXYEA2', instanceUrl: 'https://acme--uat.sandbox.my.salesforce.com', isSandbox: true, health: 'Connected', lastUsed: ago(1.3) },
+    { username: 'admin@acme.example.dev1', alias: 'acme-dev1', orgId: '00D7a00000Dev1QEAS', instanceUrl: 'https://acme--dev1.sandbox.my.salesforce.com', isSandbox: true, health: 'RefreshTokenAuthError', lastUsed: ago(12) },
+    { username: 'test-x7ak2lqm@example.com', alias: 'feature-cart', orgId: '00DDn00000Cart1EAB', instanceUrl: 'https://ruby-flow-4821.scratch.my.salesforce.com', scratch: true, status: 'Active', expirationDate: day(2), devHubUsername: 'devhub@acme.example', health: 'Connected', lastUsed: ago(0.13) },
+    { username: 'test-p9qd1vzr@example.com', alias: 'feature-login', orgId: '00DDn00000Logn2EAC', instanceUrl: 'https://calm-sea-1180.scratch.my.salesforce.com', scratch: true, status: 'Active', expirationDate: day(-9), devHubUsername: 'devhub@acme.example', health: 'Connected', lastUsed: ago(10) },
+    { username: 'test-kd82mwye@example.com', alias: 'pkg-smoke', orgId: '00DDn00000Smok3EAD', instanceUrl: 'https://bold-pine-7713.scratch.my.salesforce.com', scratch: true, status: 'Active', expirationDate: day(-16), devHubUsername: 'devhub@acme.example', health: 'Connected', lastUsed: ago(17) },
+    { username: 'me@my-dev-ed.example', alias: 'my-dev-ed', orgId: '00D8d00000DevEdEAA', instanceUrl: 'https://my-dev-ed.develop.my.salesforce.com', health: 'Connected', lastUsed: ago(143) },
+    { username: 'learner@playground.example', alias: 'trailhead-pg', orgId: '00D8d00000TrlPgEAB', instanceUrl: 'https://curious-fox-3x9k.trailblaze.my.salesforce.com', health: 'Down (Maintenance)', lastUsed: ago(4) },
+    { username: 'demo@partner-demo.example', alias: 'partner-demo', orgId: '00D3k00000PdemEEAQ', instanceUrl: 'https://partner-demo.my.salesforce.com', health: 'Connected', lastUsed: ago(210) },
+  ];
+}
+
+function fail(message: string, name = 'Error'): never {
+  const e: SfError = { kind: 'command', message, name };
+  throw e;
+}
+
+export function mockBackend(): Backend {
+  const p = params();
+  let cli: CliInfo = p.get('firstrun')
+    ? { found: false, path: null, version: null, node: null, npmInstall: false, installer: /Mac/i.test(navigator.userAgent) || p.get('platform') === 'mac' ? 'sf-arm64.pkg' : 'sf-x64.exe' }
+    : { found: true, path: '/usr/local/bin/sf', version: '2.157.4', node: '22.23.5', npmInstall: false, installer: 'sf-arm64.pkg' };
+  let orgs: MockOrg[] = p.get('empty') ? [] : seed();
+  let settings: Settings = {
+    ...DEFAULT_SETTINGS,
+    activeUsername: orgs.length ? 'admin@acme.example' : null,
+    theme: (p.get('theme') as Settings['theme']) || DEFAULT_SETTINGS.theme,
+    accent: (p.get('accent') as Settings['accent']) || DEFAULT_SETTINGS.accent,
+    showCommands: p.get('cmds') === '1',
+  };
+  let appVersion = APP_VERSION;
+  let loginCancelled = false;
+
+  const ran = async (command: string, ms: number, result: unknown = null): Promise<Ran> => {
+    await wait(ms);
+    return { command, ms, result };
+  };
+  const needCli = () => {
+    if (!cli.found) {
+      const e: SfError = { kind: 'notFound', message: 'The Salesforce CLI was not found on this computer.', name: null };
+      throw e;
+    }
+  };
+  const find = (target: string) => orgs.find((o) => o.alias === target || o.username === target) ?? fail(`No authorization information found for ${target}.`, 'NamedOrgNotFoundError');
+  const touch = (o: MockOrg) => {
+    o.lastUsed = new Date().toISOString();
+  };
+  const listResult = (check: boolean) => {
+    const strip = ({ health, scratch, ...rest }: MockOrg): RawOrg => ({ ...rest, connectedStatus: check ? health : 'Unknown' });
+    const non = orgs.filter((o) => !o.scratch).map(strip);
+    const scr = orgs.filter((o) => o.scratch).map((o) => strip(o));
+    return { other: [], sandboxes: non.filter((o) => o.isSandbox), nonScratchOrgs: non, devHubs: non.filter((o) => o.isDevHub), scratchOrgs: scr };
+  };
+
+  return {
+    native: false,
+    appVersion: async () => appVersion,
+    async appCheckUpdate() {
+      await wait(700);
+      if (appVersion === '0.2.0') return null;
+      return {
+        version: '0.2.0',
+        async install(onProgress) {
+          for (const pct of [10, 35, 60, 85, 100]) {
+            await wait(350);
+            onProgress(pct);
+          }
+          appVersion = '0.2.0';
+        },
+      };
+    },
+    appRestart: async () => {
+      await wait(800);
+    },
+    setWindowTheme: async () => {},
+    openUrl: async (url) => {
+      window.open(url, '_blank', 'noopener');
+    },
+
+    cliInfo: async () => {
+      await wait(500);
+      return cli;
+    },
+    cliRescan: async () => {
+      await wait(500);
+      return cli;
+    },
+    async cliLocate(path) {
+      await wait(500);
+      if (!/(^|[\\/])sf(\.cmd|\.exe)?$/i.test(path.trim())) fail('That file is not the Salesforce CLI. Pick the file named sf (sf.cmd on Windows).');
+      cli = { found: true, path: path.trim(), version: '2.157.4', node: '22.23.5', npmInstall: false, installer: cli.installer };
+      return cli;
+    },
+    cliLatest: async () => {
+      await wait(600);
+      return LATEST_CLI;
+    },
+    async cliUpdate() {
+      needCli();
+      const r = await ran('sf update stable', 2600);
+      cli = { ...cli, version: LATEST_CLI };
+      return r;
+    },
+    async cliInstall(onStep) {
+      for (const [step, ms] of [[0, 300], [1, 1400], [2, 1200], [3, 1700]] as const) {
+        onStep(step);
+        await wait(ms);
+      }
+      cli = { found: true, path: '/usr/local/bin/sf', version: LATEST_CLI, node: '22.23.5', npmInstall: false, installer: cli.installer };
+      onStep(4);
+      await wait(300);
+      return cli;
+    },
+
+    async orgList(check) {
+      needCli();
+      const cmd = `sf org list --all --json${check ? '' : ' --skip-connection-status'}`;
+      return ran(cmd, check ? 1600 : 350, listResult(check));
+    },
+    async orgDisplay(target) {
+      needCli();
+      const o = find(target);
+      return ran(`sf org display --target-org ${target} --json`, 1100, { username: o.username, alias: o.alias, connectedStatus: o.health, status: o.status });
+    },
+    async orgOpen(target, page, privateWindow) {
+      needCli();
+      const o = find(target);
+      let cmd = `sf org open --target-org ${target}`;
+      if (page === 'setup') cmd += ' --path lightning/setup/SetupOneHome/home';
+      if (privateWindow) cmd += ' --private';
+      touch(o);
+      return ran(`${cmd} --json`, 1200, { orgId: o.orgId, username: o.username });
+    },
+    async orgLoginWeb(instanceUrl, alias, setDefault) {
+      needCli();
+      let cmd = `sf org login web --instance-url ${instanceUrl}`;
+      if (alias) cmd += ` --alias ${alias}`;
+      if (setDefault) cmd += ' --set-default';
+      loginCancelled = false;
+      await wait(2600);
+      if (loginCancelled) {
+        const e: SfError = { kind: 'cancelled', message: 'Cancelled.', name: null };
+        throw e;
+      }
+      const sandbox = /test\.salesforce\.com|\.sandbox\./.test(instanceUrl);
+      const existing = orgs.find((o) => o.alias === alias && alias);
+      if (existing) {
+        existing.health = 'Connected';
+        touch(existing);
+        return ran(`${cmd} --json`, 0, { username: existing.username, orgId: existing.orgId, instanceUrl: existing.instanceUrl });
+      }
+      const n = Date.now().toString(36).slice(-4);
+      const o: MockOrg = {
+        username: sandbox ? `you.${n}@acme.example.qa` : `you.${n}@acme.example`,
+        alias: alias ?? null,
+        orgId: `00D9b00000${n.toUpperCase()}EAA`,
+        instanceUrl: sandbox ? 'https://acme--qa.sandbox.my.salesforce.com' : 'https://acme.my.salesforce.com',
+        isSandbox: sandbox,
+        health: 'Connected',
+        lastUsed: new Date().toISOString(),
+      };
+      if (setDefault) orgs.forEach((x) => (x.isDefaultUsername = false));
+      o.isDefaultUsername = setDefault;
+      orgs = [o, ...orgs];
+      return ran(`${cmd} --json`, 0, { username: o.username, orgId: o.orgId, instanceUrl: o.instanceUrl });
+    },
+    orgLoginCancel: async () => {
+      loginCancelled = true;
+    },
+    async orgLogout(target) {
+      needCli();
+      const o = find(target);
+      orgs = orgs.filter((x) => x !== o);
+      return ran(`sf org logout --target-org ${target} --no-prompt --json`, 700);
+    },
+    async orgClean() {
+      needCli();
+      const today = day(0);
+      orgs = orgs.filter((o) => !(o.scratch && (o.expirationDate ?? '9999') < today));
+      return ran('sf org list --clean --no-prompt --json', 1500);
+    },
+    async aliasSet(alias, username, oldAlias) {
+      needCli();
+      const o = find(username);
+      o.alias = alias;
+      return ran(`sf alias set ${alias}=${username} --json${oldAlias ? `  ·  sf alias unset ${oldAlias} --json` : ''}`, 900);
+    },
+    async configDefault(kind, target) {
+      needCli();
+      const key = kind === 'org' ? 'target-org' : 'target-dev-hub';
+      const flag = kind === 'org' ? 'isDefaultUsername' : 'isDefaultDevHubUsername';
+      const o = target ? find(target) : null;
+      orgs.forEach((x) => (x[flag] = x === o));
+      return ran(target ? `sf config set ${key}=${target} --global --json` : `sf config unset ${key} --global --json`, 600);
+    },
+
+    settingsGet: async () => settings,
+    async settingsSet(s) {
+      settings = { ...s, sfPath: settings.sfPath };
+      return settings;
+    },
+  };
+}
