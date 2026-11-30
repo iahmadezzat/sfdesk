@@ -275,8 +275,12 @@ export interface Actions {
   /** Runs a GraphQL query. The result is the HTTP status and the response body. */
   runGraphql(o: Org, query: string): Promise<Ran>;
   cancelGraphql(): void;
-  /** Runs anonymous Apex. A compile error or exception is a result too, with success false. */
-  runApex(o: Org, code: string): Promise<Ran>;
+  /**
+   * Runs anonymous Apex. A compile error or exception is a result too, with success false.
+   * On a production org the core asks for a confirmation first: it fails with kind
+   * 'production' until `confirmed` names that org.
+   */
+  runApex(o: Org, code: string, confirmed: string | null): Promise<Ran>;
   cancelApex(): void;
   /** Saves a file in Downloads. Returns the file name, or null if it failed (a toast says why). */
   saveFile(name: string, ext: SaveKind, content: string): Promise<string | null>;
@@ -989,16 +993,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           .catch(() => {});
       },
 
-      async runApex(o, code) {
-        const line = cmd.apex(o.target);
+      async runApex(o, code, confirmed) {
+        // The username, unlike an alias, always means the same org, so the core's
+        // production check can't be pointed at a different org.
+        const line = cmd.apex(o.username);
         started(line);
         try {
-          const r = await b().apexRun(o.target, code);
+          const r = await b().apexRun(o.username, code, confirmed);
           record(r);
           touch(o.username);
           return r;
         } catch (e) {
-          failed(line, e);
+          if (isSfError(e) && e.kind === 'production') set({ last: null });
+          else failed(line, e);
           throw e;
         }
       },

@@ -338,9 +338,23 @@ export function mockBackend(): Backend {
     graphqlCancel: async () => {
       queryCancelled = true;
     },
-    async apexRun(target, code) {
+    async apexRun(target, code, confirmed) {
       needCli();
       const o = signedIn(target);
+      // Like the core: the org's own type decides, not the category picked in sfDesk.
+      const host = String(o.instanceUrl ?? '').toLowerCase();
+      const orgId = String(o.orgId ?? '');
+      const production = !o.scratch && !o.isSandbox && !/\.(develop|trailblaze)\./.test(host);
+      if (production && confirmed !== orgId) {
+        await wait(300);
+        const e: SfError = {
+          kind: 'production',
+          message: 'This is a production org. Apex runs for real there.',
+          name: null,
+          production: { confirm: orgId, orgId, orgName: o.alias === 'partner-demo' ? 'Partner Demo Co' : 'Acme Inc', edition: 'Enterprise Edition' },
+        };
+        throw e;
+      }
       queryCancelled = false;
       const ms = 700 + Math.round(Math.random() * 900);
       await wait(ms);

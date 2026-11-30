@@ -5,7 +5,7 @@
 import { CircleCheck, Copy, Download, Pin, PinOff, Plus, Search, SquareCode, TriangleAlert, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { afterClose, debugText, filterLog, isDebug, logName, nextTitle, offsetOf, orderTabs, parseLog, scriptLine, STARTER_APEX, type ApexResult, type ApexTab, type LogEntry } from '../lib/apex';
-import { isSfError } from '../lib/types';
+import { isSfError, type ProductionOrg } from '../lib/types';
 import { useStore } from '../state/store';
 import { useUi } from '../theme/theme';
 import { CodeEditor } from './CodeEditor';
@@ -43,6 +43,12 @@ function loadSaved(v: unknown): Saved {
   return { tabs, activeId, debugOnly: r.debugOnly !== false };
 }
 
+/** "Acme Inc (Enterprise Edition, org ID 00D…)": how Salesforce names the org. */
+function orgLabel(p: ProductionOrg): string {
+  const details = [p.edition, p.orgId && `org ID ${p.orgId}`].filter(Boolean).join(', ');
+  return `${p.orgName ?? 'this org'}${details ? ` (${details})` : ''}`;
+}
+
 export function ApexView({ visible }: { visible: boolean }) {
   const { s, act } = useStore();
   const { t, tone } = useUi();
@@ -53,10 +59,12 @@ export function ApexView({ visible }: { visible: boolean }) {
   const [runningTab, setRunningTab] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<{ id: string; draft: string } | null>(null);
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
-  const [askProd, setAskProd] = useState(false);
+  /** The production org the core asked about, until the person confirms or cancels. */
+  const [askProd, setAskProd] = useState<ProductionOrg | null>(null);
   const [search, setSearch] = useState('');
   const [savedFile, setSavedFile] = useState<string | null>(null);
-  const confirmed = useRef(new Set<string>());
+  /** Confirmations this session: username → the org the person confirmed. */
+  const confirmed = useRef(new Map<string, string>());
   const runId = useRef(0);
   const editor = useRef<HTMLTextAreaElement | null>(null);
   const strip = useRef<HTMLDivElement | null>(null);
@@ -82,7 +90,7 @@ export function ApexView({ visible }: { visible: boolean }) {
   }, [menu]);
 
   // A different connection needs its own production check.
-  useEffect(() => setAskProd(false), [active?.username]);
+  useEffect(() => setAskProd(null), [active?.username]);
 
   if (!active) {
     return (
@@ -98,7 +106,7 @@ export function ApexView({ visible }: { visible: boolean }) {
     save({ activeId: id });
     setSearch('');
     setSavedFile(null);
-    setAskProd(false);
+    setAskProd(null);
   };
   const addTab = (code = '', title?: string) => {
     const id = newId();
@@ -135,22 +143,21 @@ export function ApexView({ visible }: { visible: boolean }) {
       setRuns((r) => ({ ...r, [tab.id]: { result: null, error: { kind: 'invalid', message: 'Type some Apex first.', name: null }, ms: 0, org: active.name } }));
       return;
     }
-    if (active.kind === 'prod' && !confirmed.current.has(active.username)) {
-      setAskProd(true);
-      return;
-    }
-    setAskProd(false);
+    // Whether this is production is decided by the core, from the org itself, not
+    // by the category shown here. It asks for a confirmation the first time.
+    setAskProd(null);
     const id = ++runId.current;
     const tabId = tab.id;
     setRunningTab(tabId);
     setSavedFile(null);
     try {
-      const r = await act.runApex(active, tab.code);
+      const r = await act.runApex(active, tab.code, confirmed.current.get(active.username) ?? null);
       if (id !== runId.current) return;
       setRuns((x) => ({ ...x, [tabId]: { result: r.result as ApexResult, error: null, ms: r.ms, org: active.name } }));
     } catch (e) {
       if (id !== runId.current) return;
-      if (!(isSfError(e) && e.kind === 'cancelled')) setRuns((x) => ({ ...x, [tabId]: { result: null, error: e, ms: 0, org: active.name } }));
+      if (isSfError(e) && e.kind === 'production' && e.production) setAskProd(e.production);
+      else if (!(isSfError(e) && e.kind === 'cancelled')) setRuns((x) => ({ ...x, [tabId]: { result: null, error: e, ms: 0, org: active.name } }));
     } finally {
       if (id === runId.current) setRunningTab(null);
     }
@@ -319,7 +326,7 @@ export function ApexView({ visible }: { visible: boolean }) {
               toolbar={
                 <>
                   <RunButton running={runningTab === tab.id} onRun={execute} onStop={stop} disabled={busyElsewhere} title={busyElsewhere ? 'Another tab is running a script' : undefined} />
-                  <span style={{ fontSize: 12.5, color: t.text2 }}>{active.kind === 'prod' ? 'Runs as you, on production. It can change records.' : 'Runs as you. It can change records.'}</span>
+                  <span style={{ fontSize: 12.5, color: t.text2 }}>{active.kind === 'prod' || active.detectedKind === 'prod' ? 'Runs as you, on production. It can change records.' : 'Runs as you. It can change records.'}</span>
                   <span style={{ flex: 1 }} />
                   <button
                     type="button"
@@ -343,16 +350,24 @@ export function ApexView({ visible }: { visible: boolean }) {
               <div role="alert" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px 12px', padding: '9px 12px', borderRadius: t.bannerRadius, background: warnBg, color: warnFg, fontSize: 13, lineHeight: 1.45 }}>
                 <TriangleAlert size={15} strokeWidth={2} aria-hidden />
                 <span style={{ flex: '1 1 260px' }}>
-                  <strong>{active.name} is a production org.</strong> Apex runs for real there and can change or delete records. sfDesk asks once per session.
+                  {askProd.orgId ? (
+                    <>
+                      <strong>{active.name} is a production org.</strong> Salesforce reports it as {orgLabel(askProd)}, signed in as {active.username}. Apex runs for real there and can change or delete records. sfDesk asks once per session.
+                    </>
+                  ) : (
+                    <>
+                      <strong>sfDesk couldn’t check what kind of org {active.name} is,</strong> so it treats it as production. You’re signed in as {active.username}. Apex can change or delete records there.
+                    </>
+                  )}
                 </span>
                 <span style={{ display: 'flex', gap: 6 }}>
-                  <SecondaryButton onClick={() => setAskProd(false)} style={{ height: 28, fontSize: 12.5 }}>
+                  <SecondaryButton onClick={() => setAskProd(null)} style={{ height: 28, fontSize: 12.5 }}>
                     Cancel
                   </SecondaryButton>
                   <PrimaryButton
                     danger
                     onClick={() => {
-                      confirmed.current.add(active.username);
+                      confirmed.current.set(active.username, askProd.confirm);
                       execute();
                     }}
                     style={{ height: 28, fontSize: 12.5 }}

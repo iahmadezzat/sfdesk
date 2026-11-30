@@ -52,9 +52,21 @@ export interface Ran {
 
 /** How a failed command comes back from the backend. */
 export interface SfError {
-  kind: 'notFound' | 'invalid' | 'command' | 'timeout' | 'cancelled' | 'io';
+  kind: 'notFound' | 'invalid' | 'command' | 'timeout' | 'cancelled' | 'io' | 'production';
   message: string;
   name: string | null;
+  /** Set when kind is 'production': Apex was about to run on a production org, or one sfDesk couldn't check. */
+  production?: ProductionOrg;
+}
+
+/** The org a production confirmation is about, as the org itself reported it. */
+export interface ProductionOrg {
+  /** Passed back to run anyway. It names this exact org. */
+  confirm: string;
+  /** Null when sfDesk couldn't ask the org. */
+  orgId: string | null;
+  orgName: string | null;
+  edition: string | null;
 }
 
 export interface CliInfo {

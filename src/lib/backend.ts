@@ -41,7 +41,8 @@ export interface Backend {
   sobjectDescribe(target: string, name: string, tooling: boolean): Promise<Ran>;
   graphqlQuery(target: string, query: string): Promise<Ran>;
   graphqlCancel(): Promise<void>;
-  apexRun(target: string, code: string): Promise<Ran>;
+  /** On a production org it runs only when `confirmed` names that org; otherwise it fails with kind 'production'. */
+  apexRun(target: string, code: string, confirmed: string | null): Promise<Ran>;
   apexCancel(): Promise<void>;
   /** Saves a CSV, JSON or log file in the Downloads folder and returns its file name. */
   saveFile(name: string, ext: SaveKind, content: string): Promise<string>;
@@ -133,7 +134,7 @@ async function tauriBackend(): Promise<Backend> {
     sobjectDescribe: (target, name, tooling) => invoke('sobject_describe', { target, name, tooling }),
     graphqlQuery: (target, query) => invoke('graphql_query', { target, query }),
     graphqlCancel: () => invoke('graphql_cancel'),
-    apexRun: (target, code) => invoke('apex_run', { target, code }),
+    apexRun: (target, code, confirmed) => invoke('apex_run', { target, code, confirmed }),
     apexCancel: () => invoke('apex_cancel'),
     saveFile: (name, ext, content) => invoke('save_file', { name, ext, content }),
     saveXlsx: (name, sheet, columns, rows) => invoke('save_xlsx', { name, sheet, columns, rows }),

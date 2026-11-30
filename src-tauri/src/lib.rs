@@ -1,5 +1,6 @@
 mod chrome;
 mod commands;
+mod guard;
 mod icon;
 mod install;
 mod settings;
@@ -34,6 +35,7 @@ pub fn run() {
                 apex_cancel: std::sync::Mutex::new(None),
                 last_saved: std::sync::Mutex::new(None),
                 import: std::sync::Mutex::new(Vec::new()),
+                org_classes: std::sync::Mutex::new(Default::default()),
             });
             Ok(())
         })
