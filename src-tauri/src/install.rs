@@ -121,3 +121,32 @@ pub fn run(path: &Path) -> Result<(), SfError> {
         Err(unsupported())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Runs on the macOS and Windows CI machines: a file that isn't a signed
+    /// Salesforce installer must never be opened.
+    #[cfg(any(target_os = "macos", windows))]
+    #[test]
+    fn refuses_unsigned_installers() {
+        let dir = std::env::temp_dir().join(format!("sfdesk-verify-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join(installer_file().unwrap());
+        std::fs::write(&file, b"not a real installer").unwrap();
+        let checked = verify(&file);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(checked.is_err());
+    }
+
+    #[test]
+    fn picks_an_installer_for_each_supported_system() {
+        let file = installer_file();
+        match std::env::consts::OS {
+            "macos" => assert!(file.is_some_and(|f| f.ends_with(".pkg"))),
+            "windows" => assert!(file.is_some_and(|f| f.ends_with(".exe"))),
+            _ => assert!(file.is_none()),
+        }
+    }
+}

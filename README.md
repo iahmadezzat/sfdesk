@@ -119,7 +119,10 @@ Releases are automatic:
 
 1. Every pull request is squash-merged with a [Conventional Commits](https://www.conventionalcommits.org) title, such as `feat: add query tab` or `fix: keep the alias when signing in again`.
 2. A release pull request keeps itself up to date with the next version number and the changelog.
-3. Merging it tags the version, builds signed installers for macOS and Windows, publishes them with the update file the app checks, and refreshes the Download and What's new sections above.
+3. Merging it tags the version and builds signed installers for macOS and Windows into a draft release.
+4. Only when every installer built and the update file covers every platform is the release published, and the Download and What's new sections above refreshed. A failed build leaves a draft nobody sees, so the app keeps offering the last good version.
+
+Before a release that changes installing, updating or signing, work through [docs/release-testing.md](docs/release-testing.md) on real computers.
 
 <details>
 <summary>One-time setup for maintainers</summary>

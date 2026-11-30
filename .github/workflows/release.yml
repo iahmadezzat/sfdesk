@@ -1,9 +1,13 @@
 name: Release
 
 # On every push to main, release-please keeps a release pull request up to date.
-# Merging that pull request tags the version and creates the GitHub release; the
-# jobs below then build signed installers, upload them with the updater's
-# latest.json, and refresh the README.
+# Merging that pull request tags the version and creates the GitHub release as a
+# draft. The jobs below build signed installers and upload them with the
+# updater's latest.json. Only when every build succeeded and latest.json covers
+# every platform is the draft published, and only then does the README change.
+# A failed build leaves a draft that nobody sees, so the updater
+# (releases/latest/download/latest.json) and the README keep pointing at the
+# last good release.
 on:
   push:
     branches: [main]
@@ -83,10 +87,32 @@ jobs:
           uploadUpdaterJson: true
           updaterJsonPreferNsis: true
 
+  publish:
+    name: Publish the release
+    needs: [release-please, build]
+    if: needs.release-please.outputs.created == 'true' && needs.build.result == 'success'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      REPO: ${{ github.repository }}
+      ID: ${{ needs.release-please.outputs.id }}
+    steps:
+      - name: Check that latest.json covers every platform
+        run: |
+          asset=$(gh api "repos/$REPO/releases/$ID/assets?per_page=100" --jq '.[] | select(.name == "latest.json") | .id')
+          if [ -z "$asset" ]; then echo "latest.json is missing from the release"; exit 1; fi
+          gh api "repos/$REPO/releases/assets/$asset" -H "Accept: application/octet-stream" > latest.json
+          for p in darwin-aarch64 darwin-x86_64 windows-x86_64 windows-aarch64; do
+            jq -e --arg p "$p" '.platforms[$p] | (.url | length > 0) and (.signature | length > 0)' latest.json > /dev/null \
+              || { echo "latest.json has no signed update for $p"; exit 1; }
+          done
+      - name: Publish
+        run: gh api -X PATCH "repos/$REPO/releases/$ID" -F draft=false -f make_latest=true > /dev/null
+
   readme:
     name: Refresh README
-    needs: [release-please, build]
-    if: always() && needs.release-please.outputs.created == 'true'
+    needs: [release-please, publish]
+    if: needs.publish.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

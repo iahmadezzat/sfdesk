@@ -1,0 +1,107 @@
+# Release testing
+
+CI builds sfDesk and runs its tests on macOS, Windows and Linux, but it can't
+show that a packaged app installs, signs in, installs the Salesforce CLI or
+updates itself on a real computer. This is the checklist for that. Run it before
+the first public release, then for any release that changes installing, updating
+or signing.
+
+## Where releases come from
+
+- `main` is the release branch. `.github/workflows/release.yml` runs on pushes to
+  `main`: release-please opens a release pull request, and merging it tags the
+  version and creates the GitHub release as a **draft**.
+- The installers are built and uploaded to that draft. It is published only when
+  all four builds succeed and `latest.json` has a signed update for every
+  platform. Until then nobody sees it: the updater
+  (`releases/latest/download/latest.json`) and the README keep pointing at the
+  last published release.
+- `review/v0.1` is the review branch for the first version. After it is approved
+  it becomes one commit on `main`, `main` becomes the default branch, and
+  `review/v0.1` is deleted.
+
+Before the first release, add the `TAURI_SIGNING_*` and `APPLE_*` secrets (see
+the README). Without them the macOS builds fail, and the release stays a draft.
+
+## What CI already checks
+
+- Types, interface tests and the interface build.
+- Rust format, lint and tests on macOS, Windows and Linux, including that the
+  installer check refuses a file that isn't a signed Salesforce installer
+  (`install.rs`, `refuses_unsigned_installers`).
+
+## Checklist
+
+Write down the computer, its system version and chip, how sfDesk and the CLI were
+installed, both versions, and the result. Use a clean user account, or a virtual
+machine, for the first-run steps.
+
+### 1. Install and open
+
+| Build | Test on |
+| --- | --- |
+| `sfDesk_<v>_aarch64.dmg` | Mac with Apple silicon, macOS 12 or later |
+| `sfDesk_<v>_x64.dmg` | Intel Mac (Rosetta on Apple silicon is not the same test) |
+| `sfDesk_<v>_x64-setup.exe` and `.msi` | Windows 10 and 11, x64 |
+| `sfDesk_<v>_arm64-setup.exe` | Windows 11 on ARM |
+
+- [ ] macOS opens it without a "can't be checked for malicious software" warning
+      (signed and notarized).
+- [ ] Windows shows the SmartScreen notice the README describes (the installers
+      aren't code-signed yet), then installs and opens.
+- [ ] The window, sidebar, light, dark and colorful themes look right.
+- [ ] Uninstall works and leaves the Salesforce CLI and its sign-ins alone.
+
+### 2. First run without the Salesforce CLI
+
+- [ ] On an account without `sf`, sfDesk offers to install it.
+- [ ] Install downloads Salesforce's installer, accepts its signature, runs it, and
+      sfDesk then finds `sf` without a restart.
+- [ ] "Locate" accepts a pasted path to an existing `sf`.
+- [ ] With no network, the download fails with a clear message and nothing runs.
+
+### 3. Updating the Salesforce CLI
+
+- [ ] Installed with Salesforce's installer: Check for updates finds a newer CLI
+      and Update runs `sf update stable`.
+- [ ] Installed with npm (`npm install -g @salesforce/cli` at an older version):
+      Update runs `npm install --global @salesforce/cli@latest`.
+- [ ] Both: the version shown afterwards is the new one.
+
+### 4. Updating sfDesk
+
+Needs two published releases, N and N+1.
+
+- [ ] With N installed, Check for updates offers N+1.
+- [ ] Update downloads it, checks its signature, installs it and reopens as N+1,
+      on each platform in step 1.
+- [ ] Settings and connections are unchanged after the update.
+- [ ] A release whose `latest.json` signature doesn't match is refused (for
+      example, edit one signature in a test release's `latest.json`).
+
+### 5. A failed release stays hidden
+
+- [ ] Make one build fail on purpose (for example, run the release without the
+      Apple secrets). The release stays a draft, the README is not changed, and
+      installed copies are not offered an update.
+
+### 6. Real orgs
+
+- [ ] Connections: sign in, rename, set default, sign out, check status, against a
+      production org, a sandbox, a Developer Edition org and a scratch org.
+- [ ] Export and import connections, with and without sign-ins, between two
+      computers.
+- [ ] Query, GraphQL and Apex on each kind of org. A production org asks before
+      Apex runs even when its category in sfDesk is changed to Developer.
+
+## Results
+
+| Date | Step | Computer and system | Chip | sfDesk | sf | Installed with | Result | Notes |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| | | | | | | | | |
+
+## Not supported
+
+- Linux: no installers or updates. It is used only to build and test in CI.
+- macOS 11 and earlier (the minimum is macOS 12).
+- Windows on ARM has no `.msi`; it uses the setup `.exe` only.
