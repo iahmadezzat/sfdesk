@@ -210,6 +210,7 @@ export function normalizeOne(r: RawOrg, isScratch: boolean, settings: Pick<Setti
     else if (kind === 'dev') sub = instanceHost.includes('.trailblaze.') ? 'Trailhead Playground' : 'Developer Edition';
   }
 
+  const signedIn = status === 'connected';
   if ((status === 'connected' || status === 'unknown') && lastUsedMs !== null) {
     const idle = Math.floor((nowMs - lastUsedMs) / DAY);
     if (idle >= STALE_DAYS) {
@@ -231,6 +232,7 @@ export function normalizeOne(r: RawOrg, isScratch: boolean, settings: Pick<Setti
     sub,
     status,
     statusLabel: label ?? STATUS[status].label,
+    signedIn,
     lastUsedMs,
     isDefault: r.isDefaultUsername === true,
     isDevHubDefault: r.isDefaultDevHubUsername === true,
@@ -265,13 +267,52 @@ export function normalizeOrgs(result: unknown, settings: Pick<Settings, 'categor
   return out;
 }
 
+export type SortKey = 'name' | 'type' | 'status' | 'used';
+export type SortDir = 'asc' | 'desc';
+export interface Sort {
+  key: SortKey;
+  dir: SortDir;
+}
+export const DEFAULT_SORT: Sort = { key: 'name', dir: 'asc' };
+/** The direction a column sorts in when first clicked: newest first for dates, A to Z otherwise. */
+export const FIRST_DIR: Record<SortKey, SortDir> = { name: 'asc', type: 'asc', status: 'asc', used: 'desc' };
+
+const KIND_RANK: Record<Kind, number> = { prod: 0, dev: 1, sandbox: 2, scratch: 3 };
+/** Ascending status order puts the orgs that need attention first. */
+const STATUS_RANK: Record<StatusKey, number> = { relogin: 0, expired: 1, down: 2, expiring: 3, stale: 4, unknown: 5, checking: 5, signing: 5, connected: 6 };
+const byName = (a: Org, b: Org) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true });
+
+/** A sorted copy. Ties fall back to the name, A to Z, so the order never jumps around. */
+export function sortOrgs(orgs: Org[], sort: Sort): Org[] {
+  const flip = sort.dir === 'asc' ? 1 : -1;
+  const cmp: Record<SortKey, (a: Org, b: Org) => number> = {
+    name: byName,
+    type: (a, b) => KIND_RANK[a.kind] - KIND_RANK[b.kind] || a.sub.localeCompare(b.sub),
+    status: (a, b) => STATUS_RANK[a.status] - STATUS_RANK[b.status],
+    used: (a, b) => (a.lastUsedMs ?? 0) - (b.lastUsedMs ?? 0),
+  };
+  return [...orgs].sort((a, b) => flip * cmp[sort.key](a, b) || byName(a, b));
+}
+
+/** "a", "a and b", "a, b and c", or "a, b, c and 2 more" for messages. */
+export function nameList(names: string[], max = 3): string {
+  if (names.length <= 1) return names[0] ?? '';
+  if (names.length <= max) return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+  return `${names.slice(0, max).join(', ')} and ${names.length - max} more`;
+}
+
+/** True when signing in again could help: not for scratch orgs, and not for orgs that are signed in. */
+export function canSignInAgain(o: Pick<Org, 'kind' | 'status' | 'signedIn'>): boolean {
+  return o.kind !== 'scratch' && o.status !== 'expired' && !o.signedIn;
+}
+
 /** Keeps the status sfDesk already knew when a quick list (without checks) comes back. */
 export function mergeKnownStatus(fresh: Org[], known: Org[]): Org[] {
   const byUser = new Map(known.map((o) => [o.username, o]));
   return fresh.map((o) => {
     const k = byUser.get(o.username);
     if (o.status === 'unknown' && k && k.status !== 'unknown' && k.status !== 'checking' && k.status !== 'signing') {
-      return { ...o, status: k.status, statusLabel: k.statusLabel };
+      return { ...o, status: k.status, statusLabel: k.statusLabel, signedIn: k.signedIn };
     }
     return o;
   });

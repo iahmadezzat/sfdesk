@@ -3,7 +3,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { getBackend, type Backend } from '../lib/backend';
-import { mergeKnownStatus, normalizeOrgs, plural, slug, STATUS, statusFromDisplay, type FilterKey } from '../lib/orgs';
+import { mergeKnownStatus, nameList, normalizeOrgs, plural, slug, STATUS, statusFromDisplay, type FilterKey } from '../lib/orgs';
 import { DEFAULT_SETTINGS, errorText, isSfError, type AppUpdate, type CliInfo, type Org, type Ran, type Settings } from '../lib/types';
 
 export type FirstRun = 'checking' | 'missing' | 'locate' | 'installing' | 'done' | 'found';
@@ -56,6 +56,7 @@ export interface State {
   dialog: 'add' | 'remove' | null;
   removeTargets: string[];
   removing: boolean;
+  cleaning: boolean;
   addEnv: AddEnv;
   addAlias: string;
   addDomain: string;
@@ -94,6 +95,7 @@ const initial: State = {
   dialog: null,
   removeTargets: [],
   removing: false,
+  cleaning: false,
   addEnv: 'prod',
   addAlias: '',
   addDomain: '',
@@ -138,7 +140,6 @@ export const cmd = {
   display: (o: Org) => `sf org display --target-org ${o.target} --json`,
   setDefault: (o: Org | null) => (o ? `sf config set target-org=${o.target} --global` : 'sf config unset target-org --global'),
   setHub: (o: Org | null) => (o ? `sf config set target-dev-hub=${o.target} --global` : 'sf config unset target-dev-hub --global'),
-  clean: 'sf org list --clean --no-prompt',
   list: 'sf org list --all --json',
 };
 
@@ -284,8 +285,35 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       set((p) => ({ orgs: p.orgs.map((o) => (o.username === username ? { ...o, lastUsedMs: now() } : o)) }));
     };
 
+    /** Signs out of each org on this computer only, one at a time, and drops the ones that worked from the list. */
+    const logoutAll = async (list: Org[]) => {
+      const gone: Org[] = [];
+      const errors: string[] = [];
+      for (const o of list) {
+        const line = cmd.logout(o);
+        started(line);
+        try {
+          record(await b().orgLogout(o.target));
+          gone.push(o);
+        } catch (e) {
+          failed(line, e);
+          errors.push(`${o.name}: ${errorText(e)}`);
+        }
+      }
+      const names = new Set(gone.map((o) => o.username));
+      const st = ref.current;
+      const lostActive = !!st.settings.activeUsername && names.has(st.settings.activeUsername);
+      if (lostActive) patchSettings({ activeUsername: null });
+      set((p) => ({
+        orgs: p.orgs.filter((o) => !names.has(o.username)),
+        selected: Object.fromEntries(Object.entries(p.selected).filter(([u]) => !names.has(u))),
+        inspect: p.inspect && names.has(p.inspect) ? null : p.inspect,
+      }));
+      return { gone, errors, lostActive };
+    };
+
     const markStatus = (username: string, status: Org['status'], label?: string) =>
-      set((p) => ({ orgs: p.orgs.map((o) => (o.username === username ? { ...o, status, statusLabel: label ?? STATUS[status].label } : o)) }));
+      set((p) => ({ orgs: p.orgs.map((o) => (o.username === username ? { ...o, status, statusLabel: label ?? STATUS[status].label, signedIn: status === 'connected' } : o)) }));
 
     const autoUpdateCheck = async () => {
       let last = 0;
@@ -403,45 +431,23 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       async doRemove() {
         const list = ref.current.removeTargets.map(find).filter((o): o is Org => !!o);
         set({ removing: true });
-        const gone: Org[] = [];
-        for (const o of list) {
-          const line = cmd.logout(o);
-          started(line);
-          try {
-            record(await b().orgLogout(o.target));
-            gone.push(o);
-          } catch (e) {
-            failed(line, e);
-            toast(`Couldn't remove ${o.name}: ${errorText(e)}`, 'error');
-          }
-        }
-        const names = new Set(gone.map((o) => o.username));
-        const st = ref.current;
-        const lostActive = !!st.settings.activeUsername && names.has(st.settings.activeUsername);
-        if (lostActive) patchSettings({ activeUsername: null });
-        set((p) => ({
-          removing: false,
-          dialog: null,
-          orgs: p.orgs.filter((o) => !names.has(o.username)),
-          selected: Object.fromEntries(Object.entries(p.selected).filter(([u]) => !names.has(u))),
-          inspect: p.inspect && names.has(p.inspect) ? null : p.inspect,
-        }));
-        if (gone.length) toast((gone.length === 1 ? `Removed ${gone[0].name}` : `Removed ${gone.length} connections`) + (lostActive ? '. Pick a new active connection.' : ''));
+        const { gone, errors, lostActive } = await logoutAll(list);
+        set({ removing: false, dialog: null });
+        if (errors.length) toast(errors.length === 1 ? `Couldn't remove ${errors[0]}` : `Couldn't remove ${errors.length} connections. ${errors[0]}`, 'error');
+        else if (gone.length) toast(`Removed ${nameList(gone.map((o) => o.name))}` + (lostActive ? '. Pick a new active connection.' : ''));
       },
 
       async cleanUp() {
-        const before = ref.current.orgs.filter((o) => o.status === 'expired');
-        started(cmd.clean);
-        try {
-          record(await b().orgClean());
-          const names = new Set(before.map((o) => o.username));
-          if (ref.current.settings.activeUsername && names.has(ref.current.settings.activeUsername)) patchSettings({ activeUsername: null });
-          set({ bannerHidden: true });
-          await loadOrgs(false);
-          toast(`Removed ${plural(before.length, 'expired scratch org', 'expired scratch orgs')}`);
-        } catch (e) {
-          failed(cmd.clean, e);
-          toast(`Couldn't clean up: ${errorText(e)}`, 'error');
+        const list = ref.current.orgs.filter((o) => o.status === 'expired');
+        if (!list.length || ref.current.cleaning) return;
+        set({ cleaning: true });
+        const { gone, errors, lostActive } = await logoutAll(list);
+        set({ cleaning: false });
+        if (errors.length) {
+          toast(`Couldn't remove ${errors.length === 1 ? errors[0] : `${errors.length} expired scratch orgs. ${errors[0]}`}`, 'error');
+        } else if (gone.length) {
+          const what = gone.length === 1 ? 'expired scratch org' : `${gone.length} expired scratch orgs:`;
+          toast(`Removed ${what} ${nameList(gone.map((o) => o.name))}` + (lostActive ? '. Pick a new active connection.' : ''));
         }
       },
 

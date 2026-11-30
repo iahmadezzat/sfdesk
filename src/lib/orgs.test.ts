@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { connectionStatus, mergeKnownStatus, normalizeOrgs, relTime, slug, DAY } from './orgs';
+import { canSignInAgain, connectionStatus, mergeKnownStatus, nameList, normalizeOrgs, relTime, slug, sortOrgs, DAY } from './orgs';
 
 const NOW = new Date(2026, 10, 30, 12, 0, 0).getTime(); // Nov 30, 2026, local time
 const settings = { categories: {}, lastUsed: {} };
@@ -89,6 +89,27 @@ describe('normalizeOrgs', () => {
     expect(normalizeOrgs(null, settings, NOW)).toEqual([]);
     expect(normalizeOrgs({ nonScratchOrgs: [{ alias: 'no-username' }] }, settings, NOW)).toEqual([]);
   });
+
+  it('offers signing in again only where it can help', () => {
+    const orgs = normalizeOrgs(result, settings, NOW);
+    const can = (u: string) => canSignInAgain(orgs.find((o) => o.username === u)!);
+    expect(can('admin@acme.example')).toBe(false); // connected
+    expect(can('me@dev.example')).toBe(false); // connected, only unused for a while
+    expect(can('admin@acme.example.uat')).toBe(true); // needs sign-in
+    expect(can('learner@pg.example')).toBe(true); // unreachable
+    expect(can('test-b@example.com')).toBe(false); // scratch org
+  });
+
+  it('sorts by each column, with ties in name order', () => {
+    const orgs = normalizeOrgs(result, settings, NOW);
+    const names = (key: Parameters<typeof sortOrgs>[1]['key'], dir: 'asc' | 'desc') => sortOrgs(orgs, { key, dir }).map((o) => o.name);
+    expect(names('name', 'asc').slice(0, 3)).toEqual(['acme-prod', 'acme-uat', 'cart']);
+    expect(names('name', 'desc')[0]).toBe('pg');
+    expect(names('status', 'asc').slice(0, 2)).toEqual(['acme-uat', 'login']);
+    expect(names('used', 'desc')[0]).toBe('acme-prod');
+    expect(names('type', 'asc')[0]).toBe('acme-prod');
+    expect(names('type', 'desc').slice(-1)[0]).toBe('acme-prod');
+  });
 });
 
 describe('mergeKnownStatus', () => {
@@ -100,6 +121,14 @@ describe('mergeKnownStatus', () => {
 });
 
 describe('helpers', () => {
+  it('lists names for messages', () => {
+    expect(nameList([])).toBe('');
+    expect(nameList(['a'])).toBe('a');
+    expect(nameList(['a', 'b'])).toBe('a and b');
+    expect(nameList(['a', 'b', 'c'])).toBe('a, b and c');
+    expect(nameList(['a', 'b', 'c', 'd', 'e'])).toBe('a, b, c and 2 more');
+  });
+
   it('slugs aliases', () => {
     expect(slug('  Acme UAT!  ')).toBe('Acme-UAT');
     expect(slug('--x')).toBe('x');

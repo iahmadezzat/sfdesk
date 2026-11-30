@@ -1,9 +1,10 @@
-import { CloudUpload, Ellipsis, ExternalLink, Plus, RefreshCw, Search, TriangleAlert, X } from 'lucide-react';
-import { CATS, FILTERS, KINDS, matches, plural, relTime } from '../lib/orgs';
+import { ChevronDown, ChevronUp, CloudUpload, Ellipsis, ExternalLink, Plus, RefreshCw, Search, TriangleAlert, X } from 'lucide-react';
+import { useState } from 'react';
+import { CATS, DEFAULT_SORT, FILTERS, FIRST_DIR, KINDS, matches, nameList, plural, relTime, sortOrgs, type Sort, type SortKey } from '../lib/orgs';
 import type { Org } from '../lib/types';
 import { liveStatus, useStore } from '../state/store';
 import { useUi } from '../theme/theme';
-import { Chip, IconButton, KindAvatar, PrimaryButton, SecondaryButton, StatusPill, SwitchTrack, srOnly } from './ui';
+import { Chip, IconButton, KindAvatar, PrimaryButton, SecondaryButton, Spinner, StatusPill, SwitchTrack, srOnly } from './ui';
 
 const GRID = '28px minmax(210px, 2.3fr) minmax(120px, 1.1fr) minmax(150px, 1.2fr) minmax(90px, 0.8fr) 72px';
 
@@ -122,7 +123,8 @@ export function Filters() {
 export function ExpiredBanner() {
   const { s, act } = useStore();
   const { t } = useUi();
-  const n = s.orgs.filter((o) => o.status === 'expired').length;
+  const expired = s.orgs.filter((o) => o.status === 'expired');
+  const n = expired.length;
   if (!n || s.bannerHidden) return null;
   return (
     <div role="status" style={{ margin: '0 18px 10px', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px 10px', padding: '8px 8px 8px 12px', borderRadius: t.bannerRadius, background: t.bannerBg, border: t.bannerBorder, fontSize: 13 }}>
@@ -130,10 +132,12 @@ export function ExpiredBanner() {
         <TriangleAlert size={16} strokeWidth={2} />
       </span>
       <span style={{ flex: '1 1 260px' }}>
-        {n === 1 ? '1 scratch org has expired.' : `${n} scratch orgs have expired.`} Clean up removes their leftover sign-ins from this computer.
+        {n === 1 ? `Scratch org ${expired[0].name} has expired.` : `${n} scratch orgs have expired: ${nameList(expired.map((o) => o.name))}.`} Clean up removes their leftover
+        sign-ins from this computer.
       </span>
-      <SecondaryButton onClick={() => act.cleanUp()} style={{ height: 28, padding: '0 12px', fontSize: 12.5, fontWeight: 600 }}>
-        Clean up
+      <SecondaryButton onClick={() => act.cleanUp()} disabled={s.cleaning} style={{ height: 28, padding: '0 12px', fontSize: 12.5, fontWeight: 600 }}>
+        {s.cleaning && <Spinner size={12} />}
+        {s.cleaning ? 'Cleaning up…' : 'Clean up'}
       </SecondaryButton>
       <IconButton label="Dismiss" onClick={() => act.set({ bannerHidden: true })} style={{ width: 28, height: 28 }}>
         <X size={13} strokeWidth={2.2} aria-hidden />
@@ -199,10 +203,76 @@ function Row({ o }: { o: Org }) {
   );
 }
 
+const SORT_KEY = 'sfdesk.sort';
+const SORT_WORDS: Record<SortKey, { label: string; asc: string; desc: string }> = {
+  name: { label: 'Name', asc: 'A to Z', desc: 'Z to A' },
+  type: { label: 'Type', asc: 'Production first', desc: 'scratch orgs first' },
+  status: { label: 'Status', asc: 'needs attention first', desc: 'connected first' },
+  used: { label: 'Last used', asc: 'oldest first', desc: 'newest first' },
+};
+
+/** The chosen sort, remembered on this computer. */
+function useSort(): [Sort, (key: SortKey) => void] {
+  const [sort, setSort] = useState<Sort>(() => {
+    try {
+      const v = JSON.parse(localStorage.getItem(SORT_KEY) ?? 'null') as Sort | null;
+      if (v && v.key in SORT_WORDS && (v.dir === 'asc' || v.dir === 'desc')) return v;
+    } catch {
+      /* storage can be unavailable */
+    }
+    return DEFAULT_SORT;
+  });
+  const choose = (key: SortKey) => {
+    const next: Sort = sort.key === key ? { key, dir: sort.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: FIRST_DIR[key] };
+    setSort(next);
+    try {
+      localStorage.setItem(SORT_KEY, JSON.stringify(next));
+    } catch {
+      /* storage can be unavailable */
+    }
+  };
+  return [sort, choose];
+}
+
+function SortHead({ k, sort, onSort }: { k: SortKey; sort: Sort; onSort: (k: SortKey) => void }) {
+  const { t } = useUi();
+  const on = sort.key === k;
+  const w = SORT_WORDS[k];
+  const Arrow = on && sort.dir === 'desc' ? ChevronDown : ChevronUp;
+  return (
+    <button
+      type="button"
+      className="od-act od-sort"
+      data-on={on || undefined}
+      onClick={() => onSort(k)}
+      aria-label={on ? `${w.label}, sorted ${w[sort.dir]}. Change order` : `Sort by ${w.label.toLowerCase()}`}
+      style={{
+        justifySelf: 'start',
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: 3,
+        height: 24,
+        padding: '0 6px',
+        margin: '0 -6px',
+        border: 0,
+        borderRadius: 6,
+        background: 'transparent',
+        color: on ? t.text : t.text2,
+        fontSize: 12,
+        fontWeight: on ? 600 : 500,
+      }}
+    >
+      {w.label}
+      <Arrow className="od-sort-i" size={13} strokeWidth={2.4} aria-hidden />
+    </button>
+  );
+}
+
 export function OrgTable() {
   const { s, act } = useStore();
   const { t } = useUi();
-  const visible = useVisibleOrgs();
+  const [sort, onSort] = useSort();
+  const visible = sortOrgs(useVisibleOrgs(), sort);
   const allSelected = visible.length > 0 && visible.every((o) => s.selected[o.username]);
 
   if (!s.loaded) {
@@ -251,10 +321,10 @@ export function OrgTable() {
             style={{ width: 15, height: 15, margin: 0, accentColor: t.accent }}
           />
         </span>
-        <span>Name</span>
-        <span>Type</span>
-        <span>Status</span>
-        <span>Last used</span>
+        <SortHead k="name" sort={sort} onSort={onSort} />
+        <SortHead k="type" sort={sort} onSort={onSort} />
+        <SortHead k="status" sort={sort} onSort={onSort} />
+        <SortHead k="used" sort={sort} onSort={onSort} />
         <span />
       </div>
       {groups.map((g) => (

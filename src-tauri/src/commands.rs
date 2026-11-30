@@ -287,13 +287,6 @@ pub async fn org_logout(state: State<'_, AppState>, target: String) -> R<Ran> {
     s.run(&args(&["org", "logout", "--target-org", &t, "--no-prompt", "--json"]), QUICK).await
 }
 
-/// Removes leftover sign-ins of expired and deleted scratch orgs.
-#[tauri::command]
-pub async fn org_clean(state: State<'_, AppState>) -> R<Ran> {
-    let s = get_sf(&state).await?;
-    s.run(&args(&["org", "list", "--clean", "--no-prompt", "--json"]), LONG).await
-}
-
 /// Renames a connection: sets the new alias, then removes the old one.
 #[tauri::command]
 pub async fn alias_set(

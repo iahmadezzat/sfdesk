@@ -36,7 +36,6 @@ pub fn run() {
             commands::org_login_web,
             commands::org_login_cancel,
             commands::org_logout,
-            commands::org_clean,
             commands::alias_set,
             commands::config_default,
             commands::settings_get,

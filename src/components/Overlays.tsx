@@ -1,6 +1,6 @@
 import { Check, CircleAlert, KeyRound, SquareTerminal, Trash2, X } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
-import { KINDS, relTime } from '../lib/orgs';
+import { canSignInAgain, KINDS, relTime } from '../lib/orgs';
 import { useStore } from '../state/store';
 import { ACCENTS, type AccentKey } from '../theme/tokens';
 import { useUi } from '../theme/theme';
@@ -42,6 +42,8 @@ export function BulkBar() {
   const { t } = useUi();
   const ids = Object.keys(s.selected).filter((u) => s.selected[u]);
   if (!ids.length) return null;
+  // Only orgs that are not signed in can usefully sign in again.
+  const fixable = s.orgs.filter((o) => s.selected[o.username] && canSignInAgain(o)).map((o) => o.username);
   const btn = { height: 32, padding: '0 12px', display: 'inline-flex', alignItems: 'center', gap: 6, border: 0, borderRadius: t.btnRadius, background: 'transparent', fontSize: 13 } as const;
   return (
     <div
@@ -71,10 +73,12 @@ export function BulkBar() {
       }}
     >
       <span style={{ padding: '0 10px', fontSize: 13, fontWeight: 600 }}>{ids.length} selected</span>
-      <button type="button" onClick={() => act.relogin(ids)} style={{ ...btn, color: t.text, fontWeight: 500 }}>
-        <KeyRound size={15} strokeWidth={1.9} aria-hidden />
-        Sign in again
-      </button>
+      {fixable.length > 0 && (
+        <button type="button" onClick={() => act.relogin(fixable)} style={{ ...btn, color: t.text, fontWeight: 500 }}>
+          <KeyRound size={15} strokeWidth={1.9} aria-hidden />
+          {fixable.length === ids.length ? 'Sign in again' : `Sign in again (${fixable.length})`}
+        </button>
+      )}
       <button type="button" onClick={() => act.askRemove(ids)} style={{ ...btn, color: t.danger, fontWeight: 600 }}>
         <Trash2 size={15} strokeWidth={1.9} aria-hidden />
         Remove…

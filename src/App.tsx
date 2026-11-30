@@ -82,6 +82,7 @@ function Shell() {
   const preview = !native;
   const fakeTitleBar = preview && !mac;
   const inspected = s.inspect ? s.orgs.find((o) => o.username === s.inspect) ?? null : null;
+  const hasSelection = Object.values(s.selected).some(Boolean);
 
   // In the app the window is the viewport. In a browser preview sfDesk draws a
   // window on a wallpaper, so the design can be checked without building.
@@ -165,7 +166,8 @@ function Shell() {
             <Header />
             <Filters />
             <ExpiredBanner />
-            <div style={{ flex: '1 1 auto', minHeight: 0, overflow: 'auto', padding: '0 10px 104px' }}>
+            {/* Room at the bottom only while the floating selection bar is showing. */}
+            <div style={{ flex: '1 1 auto', minHeight: 0, overflow: 'auto', padding: `0 10px ${hasSelection ? 72 : 12}px` }}>
               <OrgTable />
             </div>
             <LastCommand />

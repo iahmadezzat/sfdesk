@@ -31,6 +31,8 @@ export interface Org {
   sub: string;
   status: StatusKey;
   statusLabel: string;
+  /** The last connection check said this org is signed in, even if it is shown as unused. */
+  signedIn: boolean;
   lastUsedMs: number | null;
   isDefault: boolean;
   isDevHubDefault: boolean;

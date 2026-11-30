@@ -212,12 +212,6 @@ export function mockBackend(): Backend {
       orgs = orgs.filter((x) => x !== o);
       return ran(`sf org logout --target-org ${target} --no-prompt --json`, 700);
     },
-    async orgClean() {
-      needCli();
-      const today = day(0);
-      orgs = orgs.filter((o) => !(o.scratch && (o.expirationDate ?? '9999') < today));
-      return ran('sf org list --clean --no-prompt --json', 1500);
-    },
     async aliasSet(alias, username, oldAlias) {
       needCli();
       const o = find(username);

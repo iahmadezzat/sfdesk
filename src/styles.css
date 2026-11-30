@@ -69,6 +69,45 @@ input[type='search']::-webkit-search-cancel-button {
     transform: none;
   }
 }
+.od-sort .od-sort-i {
+  opacity: 0;
+}
+.od-sort:hover .od-sort-i {
+  opacity: 0.45;
+}
+.od-sort[data-on] .od-sort-i {
+  opacity: 1;
+}
+/* Thin scroll bars that stay out of the way: a slim rounded thumb, no track,
+   a little darker on hover. WebKit on macOS and Chromium (WebView2) on Windows. */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+  background: transparent;
+}
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background: rgba(128, 128, 128, 0.35) padding-box;
+  min-height: 32px;
+}
+::-webkit-scrollbar-thumb:hover {
+  border-width: 2px;
+  background-color: rgba(128, 128, 128, 0.6);
+}
+::-webkit-scrollbar-button {
+  display: none;
+}
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(128, 128, 128, 0.45) transparent;
+  }
+}
 .od-act:hover:not(:disabled) {
   background: rgba(127, 127, 127, 0.13) !important;
 }

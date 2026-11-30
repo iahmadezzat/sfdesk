@@ -1,6 +1,6 @@
 import { Check, CircleDot, EyeOff, ExternalLink, RefreshCw, Settings as Gear } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { formatDay, KINDS, relTime, slug } from '../lib/orgs';
+import { canSignInAgain, formatDay, KINDS, relTime, slug } from '../lib/orgs';
 import type { Org } from '../lib/types';
 import { cmd, liveStatus, useStore } from '../state/store';
 import { useUi } from '../theme/theme';
@@ -110,7 +110,7 @@ export function Inspector({ o, overlay }: { o: Org; overlay: boolean }) {
             {primary.open && <ExternalLink size={14} strokeWidth={2.2} aria-hidden />}
             <span>{primary.label}</span>
           </PrimaryButton>
-          {o.kind !== 'scratch' && o.status !== 'relogin' && !busy && (
+          {canSignInAgain(o) && o.status !== 'relogin' && !busy && (
             <SecondaryButton onClick={() => act.relogin([o.username])}>Sign in again</SecondaryButton>
           )}
         </div>
