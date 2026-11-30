@@ -6,12 +6,12 @@ import { AppIcon, KindAvatar, StatusDot } from './ui';
 
 /** Width of the sidebar, including its outer padding. Collapsed, macOS keeps room for the window buttons. */
 export function sidebarWidth(mac: boolean, collapsed: boolean): number {
-  return collapsed ? (mac ? 96 : 56) : 232;
+  return collapsed ? (mac ? 92 : 60) : 232;
 }
 
 /** Where popovers opened from the sidebar start: over the full sidebar, or beside the slim one. */
 export function sidebarPopLeft(mac: boolean, collapsed: boolean): number {
-  return collapsed ? sidebarWidth(mac, true) + 4 : 16;
+  return collapsed ? sidebarWidth(mac, true) + (mac ? 0 : 4) : 16;
 }
 
 export function sidebarShortcut(mac: boolean): string {
@@ -34,6 +34,8 @@ export function Sidebar({ fakeLights }: { fakeLights: boolean }) {
   const appLine = appUpdate ? 'Update available' : `Version ${s.appVersion || '…'}`;
   const cliLine = s.cliUpd.state === 'available' ? 'Update available' : s.cli?.version ? `Version ${s.cli.version}` : 'Not found';
   const anyUpdate = appUpdate || s.cliUpd.state === 'available';
+  /** Icon size in the slim sidebar. */
+  const ri = mac ? 21 : 19;
 
   const toggleLabel = `${collapsed ? 'Expand' : 'Collapse'} sidebar (${sidebarShortcut(mac)})`;
   const toggle = (
@@ -46,8 +48,8 @@ export function Sidebar({ fakeLights }: { fakeLights: boolean }) {
       title={toggleLabel}
       style={{
         flex: '0 0 auto',
-        width: mac ? 30 : 40,
-        height: mac ? 26 : 36,
+        width: mac ? (collapsed ? 52 : 30) : collapsed ? 44 : 40,
+        height: mac ? (collapsed ? 32 : 26) : 36,
         padding: 0,
         display: 'inline-flex',
         alignItems: 'center',
@@ -58,7 +60,7 @@ export function Sidebar({ fakeLights }: { fakeLights: boolean }) {
         color: t.sideText2,
       }}
     >
-      {!mac ? <Menu size={16} strokeWidth={1.6} aria-hidden /> : collapsed ? <PanelLeftOpen size={17} strokeWidth={1.7} aria-hidden /> : <PanelLeftClose size={17} strokeWidth={1.7} aria-hidden />}
+      {!mac ? <Menu size={collapsed ? 18 : 16} strokeWidth={1.6} aria-hidden /> : collapsed ? <PanelLeftOpen size={20} strokeWidth={1.7} aria-hidden /> : <PanelLeftClose size={17} strokeWidth={1.7} aria-hidden />}
     </button>
   );
 
@@ -114,23 +116,23 @@ export function Sidebar({ fakeLights }: { fakeLights: boolean }) {
             <button
               {...pickerProps}
               title={active ? `Active connection: ${active.name}` : undefined}
-              style={{ position: 'relative', flex: '0 0 auto', width: 40, height: 40, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', borderRadius: t.cardRadius, border: t.cliCardBorder, background: t.cliCardBg, color: t.sideText }}
+              style={{ position: 'relative', flex: '0 0 auto', width: mac ? 52 : 44, height: mac ? 52 : 44, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', borderRadius: t.cardRadius, border: t.cliCardBorder, background: t.cliCardBg, color: t.sideText }}
             >
               {active ? (
                 <>
-                  <KindAvatar kind={active.kind} size={28} letter />
-                  <span style={{ position: 'absolute', right: 3, bottom: 3, display: 'inline-flex', padding: 2, borderRadius: '50%', background: t.cliCardBg }}>
-                    <StatusDot status={active.status} size={8} />
+                  <KindAvatar kind={active.kind} size={mac ? 36 : 30} letter />
+                  <span style={{ position: 'absolute', right: mac ? 4 : 3, bottom: mac ? 4 : 3, display: 'inline-flex', padding: 2, borderRadius: '50%', background: t.cliCardBg }}>
+                    <StatusDot status={active.status} size={9} />
                   </span>
                 </>
               ) : (
-                <ChevronsUpDown size={15} strokeWidth={2} aria-hidden />
+                <ChevronsUpDown size={ri - 2} strokeWidth={2} aria-hidden />
               )}
             </button>
             <span style={{ height: 10 }} />
             <RailButton label={`Connections, ${s.orgs.length}`} tip="Connections" current>
               {!mac && <span aria-hidden style={{ position: 'absolute', left: 0, top: '50%', width: 3, height: 16, marginTop: -8, borderRadius: 2, background: t.navPill }} />}
-              <Cloud size={17} strokeWidth={1.8} aria-hidden />
+              <Cloud size={ri} strokeWidth={1.8} aria-hidden />
             </RailButton>
             <div style={{ flex: '1 1 24px', alignSelf: 'stretch' }} data-tauri-drag-region />
             <RailButton
@@ -139,11 +141,11 @@ export function Sidebar({ fakeLights }: { fakeLights: boolean }) {
               onClick={() => act.checkUpdates()}
               expanded={s.pop === 'upd'}
             >
-              <Download size={17} strokeWidth={1.8} aria-hidden />
-              {anyUpdate && <span aria-hidden style={{ position: 'absolute', top: 6, right: 9, width: 7, height: 7, borderRadius: '50%', background: t.accent, boxShadow: `0 0 0 2px ${t.cliCardBg}` }} />}
+              <Download size={ri} strokeWidth={1.8} aria-hidden />
+              {anyUpdate && <span aria-hidden style={{ position: 'absolute', top: 7, right: mac ? 12 : 9, width: 8, height: 8, borderRadius: '50%', background: t.accent, boxShadow: `0 0 0 2px ${t.cliCardBg}` }} />}
             </RailButton>
             <RailButton label="Settings" tip="Settings" onClick={() => act.set({ pop: s.pop === 'settings' ? null : 'settings' })} expanded={s.pop === 'settings'}>
-              <Gear size={17} strokeWidth={1.8} aria-hidden />
+              <Gear size={ri} strokeWidth={1.8} aria-hidden />
             </RailButton>
           </>
         ) : (
@@ -249,8 +251,8 @@ function RailButton({ label, tip, onClick, current, expanded, children }: { labe
   const style: CSSProperties = {
     position: 'relative',
     flex: '0 0 auto',
-    width: 40,
-    height: mac ? 34 : 36,
+    width: mac ? 52 : 44,
+    height: mac ? 42 : 40,
     padding: 0,
     display: 'inline-flex',
     alignItems: 'center',

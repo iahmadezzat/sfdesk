@@ -189,7 +189,7 @@ function Shell() {
         </div>
       )}
 
-      <ActivePicker top={(collapsed ? (mac ? 80 : 56) : mac ? 124 : 120) + (fakeTitleBar ? 44 : 0)} />
+      <ActivePicker top={(collapsed ? (mac ? 91 : 58) : mac ? 124 : 120) + (fakeTitleBar ? 44 : 0)} />
       <UpdatesPopover />
       <SettingsPopover />
       {s.dialog === 'add' && <AddDialog />}
