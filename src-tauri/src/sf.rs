@@ -4,7 +4,10 @@
 //! - `sf` is started with an argument list, never through a shell.
 //! - Every argument that comes from the UI is validated before it is used.
 //! - Secrets never go on the command line; they are written to stdin.
-//! - Token-like fields are removed from every result before it reaches the UI.
+//! - Credentials are removed from the results of sf's own org and sign-in
+//!   commands before they reach the UI. Data the person asked for (query rows,
+//!   object and field lists, GraphQL responses, Apex results) is passed through
+//!   as it is, so a field that happens to be called `url` or `password` stays.
 
 use serde::Serialize;
 use serde_json::Value;
@@ -15,7 +18,9 @@ use std::time::{Duration, Instant};
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 
-/// Keys that may hold credentials. They are stripped from every result.
+/// Keys that hold credentials in sf's org and sign-in results (`org list`,
+/// `org display`, `org login`, `org open`, `org create scratch`). `url` is the
+/// sign-in link `org open` returns, which carries a session.
 const SECRET_KEYS: &[&str] = &[
     "accessToken",
     "refreshToken",
@@ -43,12 +48,28 @@ pub enum SfError {
     Cancelled,
     #[error("Could not run the Salesforce CLI: {0}")]
     Io(#[from] std::io::Error),
+    /// Apex was about to run on a production org (or one that couldn't be
+    /// checked) that the person hasn't confirmed. The page asks, then runs
+    /// again with `confirm`.
+    #[error("{}", production_message(.org))]
+    Production {
+        org: crate::guard::OrgClass,
+        confirm: String,
+    },
+}
+
+fn production_message(org: &crate::guard::OrgClass) -> &'static str {
+    if org.org_id.is_some() {
+        "This is a production org. Apex runs for real there."
+    } else {
+        "sfDesk couldn't check what kind of org this is, so it treats it as production."
+    }
 }
 
 impl Serialize for SfError {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeStruct;
-        let mut st = s.serialize_struct("SfError", 3)?;
+        let mut st = s.serialize_struct("SfError", 4)?;
         let kind = match self {
             SfError::NotFound => "notFound",
             SfError::Invalid(_) => "invalid",
@@ -56,6 +77,7 @@ impl Serialize for SfError {
             SfError::Timeout => "timeout",
             SfError::Cancelled => "cancelled",
             SfError::Io(_) => "io",
+            SfError::Production { .. } => "production",
         };
         st.serialize_field("kind", kind)?;
         st.serialize_field("message", &self.to_string())?;
@@ -64,6 +86,17 @@ impl Serialize for SfError {
             _ => None,
         };
         st.serialize_field("name", &name)?;
+        if let SfError::Production { org, confirm } = self {
+            st.serialize_field(
+                "production",
+                &serde_json::json!({
+                    "confirm": confirm,
+                    "orgId": org.org_id,
+                    "orgName": org.name,
+                    "edition": org.edition,
+                }),
+            )?;
+        }
         st.end()
     }
 }
@@ -94,13 +127,23 @@ impl Sf {
         s.contains("/node_modules/") || s.contains("/npm/")
     }
 
+    /// Runs one of sf's org or sign-in commands. Credentials are removed from
+    /// the result (see `scrub`).
     pub async fn run(&self, args: &[String], timeout: Duration) -> Result<Ran, SfError> {
-        self.run_with_stdin(args, None, timeout).await
+        self.run_json(args, None, timeout, Output::Org).await
+    }
+
+    /// Runs a command that returns the org's data or metadata (`data query`,
+    /// `sobject list`, `sobject describe`). The result is passed through as it
+    /// is: it is what the person asked to see, and sf puts no credentials in it.
+    pub async fn run_data(&self, args: &[String], timeout: Duration) -> Result<Ran, SfError> {
+        self.run_json(args, None, timeout, Output::Data).await
     }
 
     /// Runs sf and returns its parsed JSON whether or not the command succeeded,
     /// for commands that put useful results in a failure (a GraphQL error
-    /// response, an Apex compile error). The JSON is not cleaned; use `scrub`.
+    /// response, an Apex compile error). The JSON is not cleaned, so this is
+    /// for data commands, or for results that stay in the core.
     pub async fn run_raw(&self, args: &[String], timeout: Duration) -> Result<RawRun, SfError> {
         let out = exec(&self.path, args, None, self.env_path.as_ref(), timeout).await?;
         let json = parse_json(&out.stdout);
@@ -117,11 +160,12 @@ impl Sf {
         })
     }
 
-    pub async fn run_with_stdin(
+    async fn run_json(
         &self,
         args: &[String],
         stdin: Option<&str>,
         timeout: Duration,
+        output: Output,
     ) -> Result<Ran, SfError> {
         let out = exec(&self.path, args, stdin, self.env_path.as_ref(), timeout).await?;
         let mut command = display_command("sf", args);
@@ -137,17 +181,32 @@ impl Sf {
         if !success {
             return Err(command_error(parsed.as_ref(), &out.stderr));
         }
-        let mut result = match parsed {
-            Some(v) => v.get("result").cloned().unwrap_or(v),
-            None => Value::Null,
-        };
-        scrub(&mut result);
         Ok(Ran {
             command,
             ms: out.ms,
-            result,
+            result: result_of(parsed, output),
         })
     }
+}
+
+/// What a command returns: sf's own org and sign-in details, which may hold
+/// credentials, or the org's data, which is passed through as it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Output {
+    Org,
+    Data,
+}
+
+/// The `result` of sf's JSON output, with credentials removed from org results.
+pub fn result_of(parsed: Option<Value>, output: Output) -> Value {
+    let mut result = match parsed {
+        Some(v) => v.get("result").cloned().unwrap_or(v),
+        None => Value::Null,
+    };
+    if output == Output::Org {
+        scrub(&mut result);
+    }
+    result
 }
 
 /// What `Sf::run_raw` saw.
@@ -249,7 +308,10 @@ fn command_error(parsed: Option<&Value>, stderr: &str) -> SfError {
     }
 }
 
-/// Removes credential-like fields anywhere in a JSON value.
+/// Removes credentials anywhere in an org or sign-in result: the fields that
+/// hold them, and any text that is one (an access token, a `force://` sign-in
+/// URL, a front-door link with a session), whatever field it is in. Not for
+/// query or other data results, where these names can be ordinary fields.
 pub fn scrub(v: &mut Value) {
     match v {
         Value::Object(map) => {
@@ -257,14 +319,39 @@ pub fn scrub(v: &mut Value) {
             if map.contains_key("privateKey") {
                 map.insert("usesJwt".into(), Value::Bool(true));
             }
-            map.retain(|k, _| !SECRET_KEYS.contains(&k.as_str()));
+            map.retain(|k, v| !SECRET_KEYS.contains(&k.as_str()) && !is_secret(v));
             for child in map.values_mut() {
                 scrub(child);
             }
         }
-        Value::Array(items) => items.iter_mut().for_each(scrub),
+        Value::Array(items) => {
+            items.retain(|v| !is_secret(v));
+            items.iter_mut().for_each(scrub);
+        }
         _ => {}
     }
+}
+
+/// Text that is a credential on its own.
+fn is_secret(v: &Value) -> bool {
+    let Some(s) = v.as_str() else {
+        return false;
+    };
+    let s = s.trim();
+    let lower = s.to_ascii_lowercase();
+    // An access token: the org ID, "!", then the session part.
+    let token = s.len() > 40
+        && s.starts_with("00D")
+        && s.split_once('!').is_some_and(|(org, rest)| {
+            (15..=18).contains(&org.len())
+                && org.chars().all(|c| c.is_ascii_alphanumeric())
+                && rest
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || ".!_-".contains(c))
+        });
+    token
+        || lower.starts_with("force://")
+        || (lower.contains("frontdoor.jsp") && (lower.contains("sid=") || lower.contains("otp=")))
 }
 
 /// The command line as a person would type it, for the "Show sf commands" setting.
@@ -966,6 +1053,47 @@ mod tests {
         let mut jwt = json!({"username": "u", "privateKey": "/keys/server.key"});
         scrub(&mut jwt);
         assert_eq!(jwt, json!({"username": "u", "usesJwt": true}));
+    }
+
+    #[test]
+    fn scrubs_credentials_under_any_name() {
+        let token = "00D5g000004AbCdEAG!AQ0AQHb7kKqZr.Yy1x_2wB3c4D5e6F7g8H9i0J";
+        let mut v = json!({
+            "username": "u",
+            "instanceUrl": "https://acme.my.salesforce.com",
+            "loginUrl": "https://login.salesforce.com",
+            "authUrl": "force://PlatformCLI::5Aep861@acme.my.salesforce.com",
+            "openLink": "https://acme.my.salesforce.com/secur/frontdoor.jsp?sid=00D!abc",
+            "session": token,
+            "list": [token, "kept"]
+        });
+        scrub(&mut v);
+        assert_eq!(
+            v,
+            json!({
+                "username": "u",
+                "instanceUrl": "https://acme.my.salesforce.com",
+                "loginUrl": "https://login.salesforce.com",
+                "list": ["kept"]
+            })
+        );
+    }
+
+    #[test]
+    fn org_results_lose_credentials_and_data_results_keep_every_field() {
+        let org = json!({"status": 0, "result": {"username": "u", "accessToken": "x", "url": "https://acme.my.salesforce.com/secur/frontdoor.jsp?sid=x"}});
+        assert_eq!(result_of(Some(org), Output::Org), json!({"username": "u"}));
+
+        // Query rows are the person's data, so fields named like credentials stay.
+        let rows = json!({"status": 0, "result": {"records": [{
+            "attributes": {"type": "Website__c", "url": "/services/data/v65.0/sobjects/Website__c/a01"},
+            "url": "https://example.com",
+            "password": "shown on purpose",
+            "privateKey": "a field",
+            "Notes__c": "force://not-a-sign-in-here"
+        }], "totalSize": 1, "done": true}});
+        let kept = rows["result"].clone();
+        assert_eq!(result_of(Some(rows), Output::Data), kept);
     }
 
     #[test]

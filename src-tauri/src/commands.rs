@@ -1,6 +1,7 @@
 //! The only actions the UI can ask for. Each one builds a fixed sf command from
 //! validated values; there is no way to run an arbitrary command.
 
+use crate::guard;
 use crate::icon;
 use crate::install;
 use crate::settings::Settings;
@@ -35,6 +36,9 @@ pub struct AppState {
     /// The connections file being imported, with its sign-ins, until the Import
     /// dialog closes. The sign-ins never go to the UI.
     pub import: std::sync::Mutex<Vec<crate::transfer::Entry>>,
+    /// What each connection's org is, as the org itself reported it, for the
+    /// production check before Apex runs. Kept for the session.
+    pub org_classes: std::sync::Mutex<std::collections::HashMap<String, guard::OrgClass>>,
 }
 
 pub type Cancel = std::sync::Mutex<Option<tokio::sync::oneshot::Sender<()>>>;
@@ -573,7 +577,11 @@ pub async fn data_query(
     shown.extend(flags);
 
     let s = get_sf(&state).await?;
-    let out = cancellable(&state.query_cancel, s.run(&a, Duration::from_secs(10 * 60))).await;
+    let out = cancellable(
+        &state.query_cancel,
+        s.run_data(&a, Duration::from_secs(10 * 60)),
+    )
+    .await;
     drop(file);
     out.map(|r| Ran {
         command: sf::display_command("sf", &shown),
@@ -593,7 +601,7 @@ pub fn data_query_cancel(state: State<'_, AppState>) -> R<()> {
 pub async fn sobject_list(state: State<'_, AppState>, target: String) -> R<Ran> {
     let t = sf::check_target(&target)?;
     let s = get_sf(&state).await?;
-    s.run(
+    s.run_data(
         &args(&[
             "sobject",
             "list",
@@ -624,7 +632,7 @@ pub async fn sobject_describe(
     }
     a.push("--json".into());
     let s = get_sf(&state).await?;
-    let r = s.run(&a, QUICK).await?;
+    let r = s.run_data(&a, QUICK).await?;
     Ok(Ran {
         result: sf::slim_describe(&r.result),
         ..r
@@ -1006,7 +1014,8 @@ pub fn reveal_saved(state: State<'_, AppState>) -> R<()> {
 /// Runs a GraphQL query with `sf api request graphql`. The result is the HTTP status
 /// and the response body. GraphQL reports problems inside the body (`errors`), and
 /// sf exits with an error for HTTP errors, so both come back as results to show.
-/// Response headers are left out.
+/// Response headers are left out. The body is the person's data and is passed
+/// through as it is.
 #[tauri::command]
 pub async fn graphql_query(state: State<'_, AppState>, target: String, query: String) -> R<Ran> {
     let t = sf::check_target(&target)?;
@@ -1034,11 +1043,10 @@ pub async fn graphql_query(state: State<'_, AppState>, target: String, query: St
     let Some(response) = response else {
         return Err(raw.error());
     };
-    let mut result = serde_json::json!({
+    let result = serde_json::json!({
         "statusCode": response.get("statusCode").cloned().unwrap_or(Value::Null),
         "body": response.get("body").cloned().unwrap_or(Value::Null),
     });
-    sf::scrub(&mut result);
     Ok(Ran {
         command: sf::display_command("sf", &shown),
         ms: raw.ms,
@@ -1054,10 +1062,26 @@ pub fn graphql_cancel(state: State<'_, AppState>) -> R<()> {
 /// Runs anonymous Apex with `sf apex run`, asking for a detailed debug log. A compile
 /// error or an exception is a result too (success false), with the line, the
 /// message and the log, so the page can show what went wrong.
+///
+/// On a production org, or one that can't be checked, it runs only when
+/// `confirmed` names that org (see `guard`); otherwise it returns
+/// `SfError::Production` for the page to ask. The page passes the username as
+/// `target`, which always means the same org, unlike an alias.
 #[tauri::command]
-pub async fn apex_run(state: State<'_, AppState>, target: String, code: String) -> R<Ran> {
+pub async fn apex_run(
+    state: State<'_, AppState>,
+    target: String,
+    code: String,
+    confirmed: Option<String>,
+) -> R<Ran> {
     let t = sf::check_target(&target)?;
     let code = sf::check_apex(&code)?;
+    let s = get_sf(&state).await?;
+    let org = cancellable(&state.apex_cancel, org_class(&state, &s, &t)).await?;
+    if !org.allows(&t, confirmed.as_deref()) {
+        let confirm = org.key(&t);
+        return Err(SfError::Production { org, confirm });
+    }
     let file = TempFile::write("apex", "apex", &code)?;
     let flags = args(&["--target-org", &t, "--debug-level", "DETAIL", "--json"]);
     let mut a = args(&["apex", "run", "--file", &file.arg()]);
@@ -1065,7 +1089,6 @@ pub async fn apex_run(state: State<'_, AppState>, target: String, code: String) 
     let mut shown = args(&["apex", "run", "--file", "script.apex"]);
     shown.extend(flags);
 
-    let s = get_sf(&state).await?;
     let raw = cancellable(
         &state.apex_cancel,
         s.run_raw(&a, Duration::from_secs(10 * 60)),
@@ -1084,13 +1107,44 @@ pub async fn apex_run(state: State<'_, AppState>, target: String, code: String) 
     let Some(found) = found else {
         return Err(raw.error());
     };
-    let mut result = found.clone();
-    sf::scrub(&mut result);
+    let result = found.clone();
     Ok(Ran {
         command: sf::display_command("sf", &shown),
         ms: raw.ms,
         result,
     })
+}
+
+/// Asks the org what it is, once per session. An org that can't be asked (no
+/// access to its Organization record, say) counts as production and isn't
+/// remembered, so the next run asks again.
+async fn org_class(state: &AppState, s: &Sf, target: &str) -> R<guard::OrgClass> {
+    if let Some(known) = state.org_classes.lock().map_err(join_err)?.get(target) {
+        return Ok(known.clone());
+    }
+    let a = args(&[
+        "data",
+        "query",
+        "--query",
+        guard::QUERY,
+        "--target-org",
+        target,
+        "--json",
+    ]);
+    let org = match s.run_data(&a, QUICK).await {
+        Ok(r) => guard::classify(&r.result),
+        // sf ran but the org didn't answer; Apex will show the real problem.
+        Err(SfError::Command { .. }) => guard::OrgClass::unverified(),
+        Err(e) => return Err(e),
+    };
+    if org.org_id.is_some() {
+        state
+            .org_classes
+            .lock()
+            .map_err(join_err)?
+            .insert(target.to_owned(), org.clone());
+    }
+    Ok(org)
 }
 
 #[tauri::command]

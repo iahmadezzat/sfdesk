@@ -50,7 +50,7 @@ sfDesk shows every Salesforce org your computer is signed in to, and lets you wo
 
 sfDesk is a thin, friendly layer over the official [Salesforce CLI](https://developer.salesforce.com/tools/salesforcecli). Every action runs a real `sf` command on your computer.
 
-- **No passwords or tokens are stored by sfDesk.** The Salesforce CLI keeps your sign-ins, encrypted, exactly as it does when you use it in Terminal. sfDesk removes tokens from anything it reads before the window ever sees it.
+- **No passwords or tokens are stored by sfDesk.** The Salesforce CLI keeps your sign-ins, encrypted, exactly as it does when you use it in Terminal. sfDesk removes tokens from sf's sign-in details before the window ever sees them.
 - **Only a fixed list of commands can run.** The window can't ask for arbitrary commands; every button maps to one named action, and every value (aliases, usernames, sign-in addresses, object names, queries, scripts) is checked first. Commands run directly, never through a shell.
 - **Sign-in happens in your browser**, on Salesforce's own page.
 - **Sign-ins leave the Salesforce CLI only when you ask.** An export with sign-ins is locked with your password (Argon2id and XChaCha20-Poly1305), and nothing in it, not even the usernames, can be read without it. sfDesk never keeps the password.
@@ -107,7 +107,7 @@ cd src-tauri && cargo test
 | `src/` | The interface: React and TypeScript |
 | `src/lib/orgs.ts` | Turns `sf org list` output into what the app shows |
 | `src/lib/backend.ts` | The only place the interface talks to the Rust core |
-| `src-tauri/src/sf.rs` | Finds `sf`, runs it safely, removes secrets from its output |
+| `src-tauri/src/sf.rs` | Finds `sf`, runs it safely, removes secrets from its sign-in output |
 | `src-tauri/src/commands.rs` | The fixed list of actions the window may ask for |
 | `src-tauri/src/transfer.rs` | The connections file for export and import, and its password lock |
 | `src-tauri/src/install.rs` | First-run download and signature check of the CLI installer |
