@@ -1,0 +1,417 @@
+// A plain-text code editor (a textarea) with optional line numbers, Tab and
+// Enter indentation, ⌘↵ to run, and an autocomplete list at the caret.
+
+import { Box, Calendar, Code, Fingerprint, Hash, Key, Layers, Link2, List, Quote, Sigma, ToggleLeft, Type, Braces, type LucideIcon } from 'lucide-react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
+import type { Completion, Suggestion } from '../lib/soql-complete';
+import { useUi } from '../theme/theme';
+import { Spinner, srOnly } from './ui';
+
+interface Props {
+  id: string;
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  onRun: () => void;
+  placeholder?: string;
+  /** Height of the text area. Leave out to fill the space. */
+  height?: number;
+  /** Spaces that Tab inserts. Leave out to let Tab move the focus. */
+  indent?: number;
+  lineNumbers?: boolean;
+  /** A line to mark, like the line of a compile error. */
+  markLine?: number | null;
+  /** No wrapping: long lines scroll sideways. */
+  noWrap?: boolean;
+  complete?: (text: string, caret: number) => Completion | null;
+  onNeed?: (names: string[]) => void;
+  opensOn?: (typed: string, textBefore: string) => boolean;
+  editorRef?: RefObject<HTMLTextAreaElement | null>;
+  /** The bar under the text: Run and the page's switches. */
+  toolbar: ReactNode;
+  style?: CSSProperties;
+}
+
+const ICONS: Record<string, LucideIcon> = { object: Box, child: Layers, relationship: Link2, keyword: Code, function: Sigma, value: Quote };
+
+function fieldIcon(type: string | undefined): LucideIcon {
+  switch (type) {
+    case 'id':
+      return Fingerprint;
+    case 'reference':
+      return Key;
+    case 'int':
+    case 'double':
+    case 'currency':
+    case 'percent':
+    case 'long':
+      return Hash;
+    case 'date':
+    case 'datetime':
+    case 'time':
+      return Calendar;
+    case 'boolean':
+      return ToggleLeft;
+    case 'picklist':
+    case 'multipicklist':
+      return List;
+    case 'address':
+    case 'location':
+    case 'complexvalue':
+    case 'anyType':
+      return Braces;
+    default:
+      return Type;
+  }
+}
+
+const COPY = ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'letterSpacing', 'lineHeight', 'tabSize', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'textTransform', 'wordSpacing'] as const;
+
+/** Where a character of the text sits inside the textarea, in pixels, measured with a hidden copy. */
+function caretPoint(ta: HTMLTextAreaElement, pos: number): { top: number; left: number; height: number } {
+  const cs = getComputedStyle(ta);
+  const div = document.createElement('div');
+  for (const p of COPY) div.style[p] = cs[p];
+  Object.assign(div.style, {
+    position: 'absolute',
+    visibility: 'hidden',
+    top: '0',
+    left: '-9999px',
+    boxSizing: 'border-box',
+    width: `${ta.clientWidth}px`,
+    whiteSpace: ta.wrap === 'off' ? 'pre' : 'pre-wrap',
+    overflowWrap: ta.wrap === 'off' ? 'normal' : 'break-word',
+  });
+  div.textContent = ta.value.slice(0, pos);
+  const mark = document.createElement('span');
+  const next = ta.value[pos];
+  mark.textContent = next && next !== '\n' ? next : '.';
+  div.appendChild(mark);
+  document.body.appendChild(div);
+  const lh = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.5;
+  const point = { top: mark.offsetTop - ta.scrollTop, left: mark.offsetLeft - ta.scrollLeft, height: lh };
+  div.remove();
+  return point;
+}
+
+/** Inserts text the way typing does, so Undo works. */
+function insertText(ta: HTMLTextAreaElement, from: number, to: number, text: string, fallback: (v: string) => void) {
+  ta.focus();
+  ta.setSelectionRange(from, to);
+  let ok = false;
+  try {
+    ok = document.execCommand('insertText', false, text);
+  } catch {
+    ok = false;
+  }
+  if (!ok) {
+    fallback(ta.value.slice(0, from) + text + ta.value.slice(to));
+    requestAnimationFrame(() => ta.setSelectionRange(from + text.length, from + text.length));
+  }
+}
+
+export function CodeEditor({ id, label, value, onChange, onRun, placeholder, height, indent, lineNumbers, markLine, noWrap, complete, onNeed, opensOn, editorRef, toolbar, style }: Props) {
+  const { t, a, dark, selBg } = useUi();
+  const ownRef = useRef<HTMLTextAreaElement | null>(null);
+  const ta = editorRef ?? ownRef;
+  const gutter = useRef<HTMLDivElement | null>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const [open, setOpen] = useState(false);
+  const [caret, setCaret] = useState(0);
+  const [active, setActive] = useState(0);
+  const [at, setAt] = useState<{ top: number; left: number; above: boolean } | null>(null);
+  const accepting = useRef(false);
+  const [scrolled, setScrolled] = useState(0);
+
+  const comp = open && complete ? complete(value, caret) : null;
+  const items = comp?.items ?? [];
+  const showList = !!comp && (items.length > 0 || !!comp.loading || !!comp.hint);
+
+  // Fetch what the list needs, like the fields of a related object.
+  const needKey = comp?.need.join('|') ?? '';
+  useEffect(() => {
+    if (needKey && onNeed) onNeed(needKey.split('|'));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [needKey]);
+
+  // A new word starts at the top of the list.
+  const listKey = `${comp?.from}|${comp?.prefix}`;
+  useEffect(() => setActive(0), [listKey]);
+  const current = Math.min(active, Math.max(0, items.length - 1));
+
+  // Keep the list under the start of the word, or above it near the bottom of the window.
+  useLayoutEffect(() => {
+    const el = ta.current;
+    if (!showList || !el || !comp) {
+      setAt(null);
+      return;
+    }
+    const p = caretPoint(el, comp.from);
+    const box = el.parentElement?.getBoundingClientRect();
+    const top = el.offsetTop + p.top + p.height + 2;
+    const below = box ? window.innerHeight - (box.top + top) : 400;
+    const width = Math.min(400, (el.parentElement?.clientWidth ?? 400) - 16);
+    const left = Math.max(4, Math.min(el.offsetLeft + p.left - 30, (el.parentElement?.clientWidth ?? 400) - width - 8));
+    setAt(below < 250 ? { top: el.offsetTop + p.top - 4, left, above: true } : { top, left, above: false });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showList, comp?.from, value, scrolled]);
+
+  // Keep the highlighted item in view.
+  useEffect(() => {
+    const row = listRef.current?.querySelector<HTMLElement>(`[data-i="${current}"]`);
+    row?.scrollIntoView({ block: 'nearest' });
+  }, [current, showList]);
+
+  const syncCaret = () => {
+    const el = ta.current;
+    if (el) setCaret(el.selectionStart);
+  };
+
+  const accept = (s: Suggestion) => {
+    const el = ta.current;
+    if (!el || !comp) return;
+    accepting.current = true;
+    insertText(el, comp.from, comp.to, s.insert, onChange);
+    accepting.current = false;
+    const pos = comp.from + s.insert.length - (s.back ?? 0);
+    el.setSelectionRange(pos, pos);
+    setCaret(pos);
+    setOpen(!!s.again);
+  };
+
+  const lines = useMemo(() => (lineNumbers ? value.split('\n').length : 0), [lineNumbers, value]);
+  const fontSize = 13;
+  const lineHeight = 1.55;
+  const padLeft = lineNumbers ? 14 + String(Math.max(lines, 9)).length * 8 + 14 : 12;
+
+  return (
+    <div className="od-editor" style={{ position: 'relative', display: 'flex', flexDirection: 'column', borderRadius: t.cardRadius, border: `1px solid ${t.divider}`, background: t.fieldBg, ...style }}>
+      <label htmlFor={id} style={srOnly}>
+        {label}
+      </label>
+      <div style={{ position: 'relative', flex: height ? '0 0 auto' : '1 1 auto', minHeight: 0, display: 'flex' }}>
+        {lineNumbers && (
+          <div
+            ref={gutter}
+            aria-hidden
+            style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: padLeft - 10, overflow: 'hidden', padding: '10px 0', boxSizing: 'border-box', borderRight: `1px solid ${t.divider}`, color: t.text2, fontFamily: t.mono, fontSize: 12, lineHeight: `${fontSize * lineHeight}px`, textAlign: 'right', userSelect: 'none', pointerEvents: 'none' }}
+          >
+            {Array.from({ length: lines }, (_, i) => (
+              <div key={i} style={{ paddingRight: 8, color: markLine === i + 1 ? t.danger : undefined, fontWeight: markLine === i + 1 ? 700 : undefined, background: markLine === i + 1 ? (dark ? 'rgba(255,69,58,0.14)' : 'rgba(224,68,58,0.1)') : undefined }}>
+                {i + 1}
+              </div>
+            ))}
+          </div>
+        )}
+        <textarea
+          id={id}
+          ref={ta}
+          value={value}
+          wrap={noWrap ? 'off' : 'soft'}
+          role={complete ? 'combobox' : undefined}
+          aria-autocomplete={complete ? 'list' : undefined}
+          aria-expanded={complete ? showList : undefined}
+          aria-controls={complete && showList ? `${id}-list` : undefined}
+          aria-activedescendant={showList && items.length ? `${id}-opt-${current}` : undefined}
+          onChange={(e) => {
+            onChange(e.target.value);
+            setCaret(e.target.selectionStart);
+            if (!complete || accepting.current) return;
+            const ev = e.nativeEvent as InputEvent;
+            const typed = ev.inputType === 'insertText' || ev.inputType === 'insertLineBreak' ? (ev.data ?? '\n') : null;
+            const before = e.target.value.slice(0, e.target.selectionStart);
+            if (typed && typed.length === 1 && opensOn?.(typed, before)) setOpen(true);
+            else if (typed && /^[A-Za-z0-9_]$/.test(typed)) setOpen((o) => o);
+            else if (ev.inputType?.startsWith('delete')) setOpen((o) => o && /[A-Za-z0-9_.']$/.test(before));
+            else setOpen(false);
+          }}
+          onSelect={syncCaret}
+          onClick={() => {
+            syncCaret();
+            setOpen(false);
+          }}
+          onBlur={() => setOpen(false)}
+          onScroll={(e) => {
+            if (gutter.current) gutter.current.scrollTop = e.currentTarget.scrollTop;
+            if (open) setScrolled((n) => n + 1);
+          }}
+          onKeyDown={(e) => {
+            const el = e.currentTarget;
+            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+              e.preventDefault();
+              setOpen(false);
+              onRun();
+              return;
+            }
+            if (complete && e.key === ' ' && e.ctrlKey) {
+              e.preventDefault();
+              setCaret(el.selectionStart);
+              setOpen(true);
+              return;
+            }
+            if (showList && items.length) {
+              const move = (n: number) => {
+                e.preventDefault();
+                setActive(Math.max(0, Math.min(items.length - 1, current + n)));
+              };
+              if (e.key === 'ArrowDown') return move(1);
+              if (e.key === 'ArrowUp') return move(-1);
+              if (e.key === 'PageDown') return move(8);
+              if (e.key === 'PageUp') return move(-8);
+              if ((e.key === 'Enter' || e.key === 'Tab') && !e.shiftKey && !e.altKey) {
+                e.preventDefault();
+                accept(items[current]);
+                return;
+              }
+            }
+            if (open && e.key === 'Escape') {
+              e.preventDefault();
+              e.stopPropagation();
+              setOpen(false);
+              return;
+            }
+            if (open && ['ArrowLeft', 'ArrowRight', 'Home', 'End', 'ArrowUp', 'ArrowDown'].includes(e.key)) setOpen(false);
+            if (!indent) return;
+            if (e.key === 'Tab' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+              const { selectionStart: s0, selectionEnd: s1 } = el;
+              const lineStart = el.value.lastIndexOf('\n', s0 - 1) + 1;
+              if (e.shiftKey) {
+                // Shift+Tab takes one level of indent off the line.
+                const lead = /^ */.exec(el.value.slice(lineStart))?.[0].length ?? 0;
+                const n = Math.min(indent, lead);
+                e.preventDefault();
+                if (n) {
+                  insertText(el, lineStart, lineStart + n, '', onChange);
+                  el.setSelectionRange(Math.max(lineStart, s0 - n), Math.max(lineStart, s1 - n));
+                }
+                return;
+              }
+              if (s0 === s1) {
+                e.preventDefault();
+                insertText(el, s0, s1, ' '.repeat(indent - ((s0 - lineStart) % indent)), onChange);
+              }
+              return;
+            }
+            if (e.key === '}' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+              // A closing brace on an empty line moves back one level.
+              const s0 = el.selectionStart;
+              const lineStart = el.value.lastIndexOf('\n', s0 - 1) + 1;
+              const before = el.value.slice(lineStart, s0);
+              if (s0 === el.selectionEnd && before.length >= indent && /^ +$/.test(before)) {
+                e.preventDefault();
+                insertText(el, s0 - indent, s0, '}', onChange);
+              }
+              return;
+            }
+            if (e.key === 'Enter' && !e.shiftKey && !e.altKey && !showList) {
+              // Keep the line's indent, and add a level after an opening brace.
+              const s0 = el.selectionStart;
+              const lineStart = el.value.lastIndexOf('\n', s0 - 1) + 1;
+              const lead = /^[ \t]*/.exec(el.value.slice(lineStart, s0))?.[0] ?? '';
+              const opens = /[{([]\s*$/.test(el.value.slice(lineStart, s0));
+              e.preventDefault();
+              insertText(el, s0, el.selectionEnd, `\n${lead}${opens ? ' '.repeat(indent) : ''}`, onChange);
+            }
+          }}
+          spellCheck={false}
+          autoCapitalize="off"
+          autoCorrect="off"
+          autoComplete="off"
+          placeholder={placeholder}
+          style={{
+            display: 'block',
+            flex: '1 1 auto',
+            width: '100%',
+            boxSizing: 'border-box',
+            height: height ?? '100%',
+            minHeight: 64,
+            maxHeight: height ? '45vh' : undefined,
+            resize: height ? 'vertical' : 'none',
+            padding: `10px 12px 10px ${padLeft}px`,
+            border: 0,
+            outline: 'none',
+            background: 'transparent',
+            color: t.text,
+            fontFamily: t.mono,
+            fontSize,
+            lineHeight,
+            tabSize: 4,
+            whiteSpace: noWrap ? 'pre' : undefined,
+            overflow: 'auto',
+          }}
+        />
+      </div>
+
+      {showList && at && comp && (
+        <div
+          onMouseDown={(e) => e.preventDefault()}
+          style={{
+            position: 'absolute',
+            zIndex: 8,
+            left: at.left,
+            top: at.above ? undefined : at.top,
+            bottom: at.above ? `calc(100% - ${at.top}px)` : undefined,
+            width: 400,
+            maxWidth: 'calc(100% - 16px)',
+            display: 'flex',
+            flexDirection: 'column',
+            borderRadius: t.fieldRadius,
+            background: t.glassBgStrong,
+            border: t.glassBorder,
+            boxShadow: t.glassShadow,
+            backdropFilter: t.glassBlur,
+            WebkitBackdropFilter: t.glassBlur,
+            color: t.text,
+            overflow: 'hidden',
+          }}
+        >
+          {comp.loading && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 10px', fontSize: 12, color: t.text2 }}>
+              <Spinner size={11} />
+              Loading fields of {comp.loading}…
+            </div>
+          )}
+          {comp.hint && !comp.loading && <div style={{ padding: '6px 10px', fontSize: 12, color: t.text2, borderBottom: items.length ? `1px solid ${t.divider}` : 0 }}>{comp.hint}</div>}
+          {items.length > 0 && (
+            <div ref={listRef} id={`${id}-list`} role="listbox" aria-label="Suggestions" style={{ maxHeight: 8.5 * 26, overflowY: 'auto', padding: 3 }}>
+              {items.map((s, i) => {
+                const Icon = s.kind === 'field' ? fieldIcon(s.type) : ICONS[s.kind];
+                const on = i === current;
+                const match = comp.prefix && s.label.toLowerCase().startsWith(comp.prefix.toLowerCase()) ? comp.prefix.length : 0;
+                return (
+                  <div
+                    key={`${s.kind}-${s.label}-${i}`}
+                    id={`${id}-opt-${i}`}
+                    data-i={i}
+                    role="option"
+                    aria-selected={on}
+                    onClick={() => accept(s)}
+                    style={{ display: 'flex', alignItems: 'center', gap: 8, height: 26, padding: '0 8px', borderRadius: 6, background: on ? selBg : 'transparent', cursor: 'pointer', fontSize: 12.5 }}
+                  >
+                    <Icon size={13} strokeWidth={2} aria-hidden style={{ flex: '0 0 auto', color: s.kind === 'keyword' || s.kind === 'value' ? t.text2 : s.kind === 'object' || s.kind === 'child' ? '#d97706' : s.kind === 'function' ? (dark ? '#80e3a2' : '#17663a') : s.kind === 'relationship' ? (dark ? '#c4a7ff' : '#7a3fd6') : `rgb(${a.rgb})` }} />
+                    <span style={{ flex: '1 1 auto', minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontFamily: t.mono, fontSize: 12.5 }}>
+                      {match ? (
+                        <>
+                          <strong style={{ color: t.accentText }}>{s.label.slice(0, match)}</strong>
+                          {s.label.slice(match)}
+                        </>
+                      ) : (
+                        s.label
+                      )}
+                    </span>
+                    {s.detail && <span style={{ flex: '0 1 auto', minWidth: 0, maxWidth: '45%', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontSize: 11.5, color: t.text2 }}>{s.detail}</span>}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          {items[current]?.doc && items[current].doc !== items[current].label && (
+            <div style={{ padding: '6px 11px 7px', borderTop: `1px solid ${t.divider}`, fontSize: 12, color: t.text2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{items[current].doc}</div>
+          )}
+        </div>
+      )}
+
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px 12px', padding: '8px 10px', borderTop: `1px solid ${t.divider}` }}>{toolbar}</div>
+    </div>
+  );
+}

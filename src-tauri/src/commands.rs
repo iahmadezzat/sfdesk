@@ -24,10 +24,34 @@ pub struct AppState {
     pub login_cancel: std::sync::Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
     /// Stops waiting for a scratch org that is still being created.
     pub scratch_cancel: std::sync::Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
-    /// Stops a query that is still running.
-    pub query_cancel: std::sync::Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
-    /// The last file Save CSV wrote, so "Show in folder" can point at it.
+    /// Stops waiting for a SOQL query, a GraphQL query or anonymous Apex.
+    pub query_cancel: Cancel,
+    pub graphql_cancel: Cancel,
+    pub apex_cancel: Cancel,
+    /// The last file Save wrote to Downloads, so "Show in folder" can point at it.
     pub last_saved: std::sync::Mutex<Option<PathBuf>>,
+}
+
+pub type Cancel = std::sync::Mutex<Option<tokio::sync::oneshot::Sender<()>>>;
+
+/// Runs `fut` until it finishes or `slot` is told to cancel. Starting another run on
+/// the same slot cancels the earlier one. Dropping the future kills sf (kill_on_drop).
+async fn cancellable<T>(slot: &Cancel, fut: impl std::future::Future<Output = R<T>>) -> R<T> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    if let Some(old) = slot.lock().map_err(join_err)?.replace(tx) {
+        let _ = old.send(());
+    }
+    tokio::select! {
+        r = fut => r,
+        _ = rx => Err(SfError::Cancelled),
+    }
+}
+
+fn cancel(slot: &Cancel) -> R<()> {
+    if let Some(tx) = slot.lock().map_err(join_err)?.take() {
+        let _ = tx.send(());
+    }
+    Ok(())
 }
 
 fn join_err(e: impl std::fmt::Display) -> SfError {
@@ -541,14 +565,7 @@ pub async fn data_query(
     shown.extend(flags);
 
     let s = get_sf(&state).await?;
-    let (tx, rx) = tokio::sync::oneshot::channel();
-    if let Some(old) = state.query_cancel.lock().map_err(join_err)?.replace(tx) {
-        let _ = old.send(());
-    }
-    let out = tokio::select! {
-        r = s.run(&a, Duration::from_secs(10 * 60)) => r,
-        _ = rx => Err(SfError::Cancelled),
-    };
+    let out = cancellable(&state.query_cancel, s.run(&a, Duration::from_secs(10 * 60))).await;
     drop(file);
     out.map(|r| Ran {
         command: sf::display_command("sf", &shown),
@@ -559,10 +576,7 @@ pub async fn data_query(
 /// Stops a running query.
 #[tauri::command]
 pub fn data_query_cancel(state: State<'_, AppState>) -> R<()> {
-    if let Some(tx) = state.query_cancel.lock().map_err(join_err)?.take() {
-        let _ = tx.send(());
-    }
-    Ok(())
+    cancel(&state.query_cancel)
 }
 
 /// The names of every object in the org (`sf sobject list`). sf has no Tooling API
@@ -609,15 +623,18 @@ pub async fn sobject_describe(
     })
 }
 
-/// Largest CSV sfDesk will write.
-const MAX_CSV: usize = 256 * 1024 * 1024;
+/// Largest file sfDesk will write to Downloads.
+const MAX_SAVE: usize = 256 * 1024 * 1024;
 
-/// A safe file name for a CSV in the Downloads folder: letters, numbers, spaces,
-/// dots, dashes and underscores, ending in .csv.
-pub fn csv_file_name(name: &str, n: u32) -> String {
+/// Kinds of file the app saves: query results, GraphQL responses, Apex logs.
+const SAVE_KINDS: &[&str] = &["csv", "json", "log"];
+
+/// A safe file name in the Downloads folder: letters, numbers, spaces, dots, dashes
+/// and underscores, then the extension. `n` above 1 adds " (n)" to avoid a clash.
+pub fn download_file_name(name: &str, ext: &str, n: u32) -> String {
     let mut base: String = name
         .trim()
-        .trim_end_matches(".csv")
+        .trim_end_matches(&format!(".{ext}"))
         .chars()
         .map(|c| {
             if c.is_ascii_alphanumeric() || matches!(c, ' ' | '.' | '-' | '_') {
@@ -630,26 +647,32 @@ pub fn csv_file_name(name: &str, n: u32) -> String {
         .collect();
     base = base.trim_matches(|c: char| c == '.' || c == ' ').to_owned();
     if base.is_empty() {
-        base = "query".into();
+        base = "sfdesk".into();
     }
     if n > 1 {
-        format!("{base} ({n}).csv")
+        format!("{base} ({n}).{ext}")
     } else {
-        format!("{base}.csv")
+        format!("{base}.{ext}")
     }
 }
 
-/// Saves query results as a CSV in the Downloads folder, without replacing an
-/// existing file. Returns the file name.
+/// Saves text (query results, a GraphQL response, an Apex log) in the Downloads
+/// folder, without replacing an existing file. Returns the file name.
 #[tauri::command]
-pub async fn save_csv(
+pub async fn save_file(
     app: AppHandle,
     state: State<'_, AppState>,
     name: String,
+    ext: String,
     content: String,
 ) -> R<String> {
     use tauri::Manager;
-    if content.len() > MAX_CSV {
+    if !SAVE_KINDS.contains(&ext.as_str()) {
+        return Err(SfError::Invalid(
+            "sfDesk doesn't save that kind of file.".into(),
+        ));
+    }
+    if content.len() > MAX_SAVE {
         return Err(SfError::Invalid(
             "That's too much to save as one file.".into(),
         ));
@@ -662,7 +685,7 @@ pub async fn save_csv(
         tauri::async_runtime::spawn_blocking(move || -> R<(PathBuf, String)> {
             use std::io::Write;
             for n in 1..=999 {
-                let file_name = csv_file_name(&name, n);
+                let file_name = download_file_name(&name, &ext, n);
                 let path = dir.join(&file_name);
                 match std::fs::OpenOptions::new()
                     .write(true)
@@ -687,7 +710,7 @@ pub async fn save_csv(
     Ok(file_name)
 }
 
-/// Shows the last saved CSV in Finder or File Explorer.
+/// Shows the last saved file in Finder or File Explorer.
 #[tauri::command]
 pub fn reveal_saved(state: State<'_, AppState>) -> R<()> {
     let path = state
@@ -698,6 +721,105 @@ pub fn reveal_saved(state: State<'_, AppState>) -> R<()> {
         .ok_or_else(|| SfError::Invalid("Nothing has been saved yet.".into()))?;
     tauri_plugin_opener::reveal_item_in_dir(&path)
         .map_err(|e| SfError::Invalid(format!("Couldn't show the file: {e}")))
+}
+
+// ---------------------------------------------------------------------------
+// GraphQL and anonymous Apex
+// ---------------------------------------------------------------------------
+
+/// Runs a GraphQL query with `sf api request graphql`. The result is the HTTP status
+/// and the response body. GraphQL reports problems inside the body (`errors`), and
+/// sf exits with an error for HTTP errors, so both come back as results to show.
+/// Response headers are left out.
+#[tauri::command]
+pub async fn graphql_query(state: State<'_, AppState>, target: String, query: String) -> R<Ran> {
+    let t = sf::check_target(&target)?;
+    let q = sf::check_graphql(&query)?;
+    let file = TempFile::write("graphql", "graphql", &sf::graphql_body(&q))?;
+    let flags = args(&["--target-org", &t, "--json"]);
+    let mut a = args(&["api", "request", "graphql", "--body", &file.arg()]);
+    a.extend(flags.iter().cloned());
+    let mut shown = args(&["api", "request", "graphql", "--body", "query.graphql"]);
+    shown.extend(flags);
+
+    let s = get_sf(&state).await?;
+    let raw = cancellable(
+        &state.graphql_cancel,
+        s.run_raw(&a, Duration::from_secs(5 * 60)),
+    )
+    .await;
+    drop(file);
+    let raw = raw?;
+    let response = raw
+        .json
+        .as_ref()
+        .and_then(|v| v.get("result"))
+        .filter(|r| r.get("statusCode").is_some());
+    let Some(response) = response else {
+        return Err(raw.error());
+    };
+    let mut result = serde_json::json!({
+        "statusCode": response.get("statusCode").cloned().unwrap_or(Value::Null),
+        "body": response.get("body").cloned().unwrap_or(Value::Null),
+    });
+    sf::scrub(&mut result);
+    Ok(Ran {
+        command: sf::display_command("sf", &shown),
+        ms: raw.ms,
+        result,
+    })
+}
+
+#[tauri::command]
+pub fn graphql_cancel(state: State<'_, AppState>) -> R<()> {
+    cancel(&state.graphql_cancel)
+}
+
+/// Runs anonymous Apex with `sf apex run`, asking for a detailed debug log. A compile
+/// error or an exception is a result too (success false), with the line, the
+/// message and the log, so the page can show what went wrong.
+#[tauri::command]
+pub async fn apex_run(state: State<'_, AppState>, target: String, code: String) -> R<Ran> {
+    let t = sf::check_target(&target)?;
+    let code = sf::check_apex(&code)?;
+    let file = TempFile::write("apex", "apex", &code)?;
+    let flags = args(&["--target-org", &t, "--debug-level", "DETAIL", "--json"]);
+    let mut a = args(&["apex", "run", "--file", &file.arg()]);
+    a.extend(flags.iter().cloned());
+    let mut shown = args(&["apex", "run", "--file", "script.apex"]);
+    shown.extend(flags);
+
+    let s = get_sf(&state).await?;
+    let raw = cancellable(
+        &state.apex_cancel,
+        s.run_raw(&a, Duration::from_secs(10 * 60)),
+    )
+    .await;
+    drop(file);
+    let raw = raw?;
+    let json = raw.json.as_ref();
+    let found = if raw.ok {
+        json.and_then(|v| v.get("result"))
+    } else {
+        // sf puts the compile problem or exception, and the log, in the error's data.
+        json.and_then(|v| v.get("data"))
+            .filter(|d| d.get("compiled").is_some())
+    };
+    let Some(found) = found else {
+        return Err(raw.error());
+    };
+    let mut result = found.clone();
+    sf::scrub(&mut result);
+    Ok(Ran {
+        command: sf::display_command("sf", &shown),
+        ms: raw.ms,
+        result,
+    })
+}
+
+#[tauri::command]
+pub fn apex_cancel(state: State<'_, AppState>) -> R<()> {
+    cancel(&state.apex_cancel)
 }
 
 // ---------------------------------------------------------------------------
@@ -733,18 +855,19 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn names_csv_files() {
+    fn names_downloaded_files() {
+        let name = |n: &str, ext: &str, i: u32| download_file_name(n, ext, i);
         assert_eq!(
-            csv_file_name("Account 2026-11-30 14.05", 1),
+            name("Account 2026-11-30 14.05", "csv", 1),
             "Account 2026-11-30 14.05.csv"
         );
-        assert_eq!(csv_file_name("Account", 2), "Account (2).csv");
-        assert_eq!(csv_file_name("../../etc/passwd", 1), "-..-etc-passwd.csv");
-        assert_eq!(csv_file_name("..", 1), "query.csv");
-        assert_eq!(csv_file_name("a/b\\c:d", 1), "a-b-c-d.csv");
-        assert_eq!(csv_file_name("x.csv", 1), "x.csv");
-        assert_eq!(csv_file_name("", 1), "query.csv");
-        assert_eq!(csv_file_name(&"y".repeat(200), 1).len(), 84);
+        assert_eq!(name("Account", "csv", 2), "Account (2).csv");
+        assert_eq!(name("../../etc/passwd", "log", 1), "-..-etc-passwd.log");
+        assert_eq!(name("..", "csv", 1), "sfdesk.csv");
+        assert_eq!(name("a/b\\c:d", "json", 1), "a-b-c-d.json");
+        assert_eq!(name("x.csv", "csv", 1), "x.csv");
+        assert_eq!(name("", "log", 1), "sfdesk.log");
+        assert_eq!(name(&"y".repeat(200), "csv", 1).len(), 84);
     }
 
     #[test]

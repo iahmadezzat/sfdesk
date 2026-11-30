@@ -9,6 +9,14 @@ export interface FieldInfo {
   relationshipName?: string | null;
   referenceTo?: string[];
   custom?: boolean;
+  /** Active picklist values. */
+  picklistValues?: string[];
+}
+
+export interface ChildRelationship {
+  relationshipName: string;
+  childSObject: string;
+  field?: string;
 }
 
 export interface ObjectInfo {
@@ -18,6 +26,7 @@ export interface ObjectInfo {
   queryable?: boolean;
   custom?: boolean;
   fields: FieldInfo[];
+  childRelationships?: ChildRelationship[];
 }
 
 /** What `sf data query --json` returns. */

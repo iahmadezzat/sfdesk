@@ -86,9 +86,9 @@ const PREFIX: Record<string, string> = {
 };
 
 /** How many rows each object has when a query sets no LIMIT. */
-const SIZE: Record<string, number> = { Account: 1240, Contact: 3480, Opportunity: 860, Case: 412, Lead: 2210, User: 48, Task: 5120, ApexClass: 214, ApexTrigger: 31, ApexLog: 57 };
+export const SIZE: Record<string, number> = { Account: 1240, Contact: 3480, Opportunity: 860, Case: 412, Lead: 2210, User: 48, Task: 5120, ApexClass: 214, ApexTrigger: 31, ApexLog: 57 };
 
-const COMPANIES = ['Acme Corp', 'Globex', 'Initech', 'Umbrella Health', 'Stark Industries', 'Wayne Enterprises', 'Hooli', 'Vandelay Imports', 'Soylent Foods', 'Tyrell Systems', 'Cyberdyne', 'Wonka Candy', 'Gringotts Bank', 'Oceanic Air', 'Massive Dynamic', 'Pied Piper'];
+export const COMPANIES = ['Acme Corp', 'Globex', 'Initech', 'Umbrella Health', 'Stark Industries', 'Wayne Enterprises', 'Hooli', 'Vandelay Imports', 'Soylent Foods', 'Tyrell Systems', 'Cyberdyne', 'Wonka Candy', 'Gringotts Bank', 'Oceanic Air', 'Massive Dynamic', 'Pied Piper'];
 const FIRST = ['Ana', 'Ben', 'Chloé', 'Dmitri', 'Esra', 'Farah', 'Gus', 'Hiro', 'Ines', 'Jamal', 'Kai', 'Lena', 'Mateo', 'Nora', 'Omar', 'Priya'];
 const LAST = ['Okafor', 'Lindqvist', 'Nakamura', 'García', 'Haddad', 'Novak', 'Silva', 'Chen', 'Müller', 'Rossi', 'Kowalski', 'Dubois', 'Shah', 'Ivanova', "O'Brien", 'Park'];
 const CLASSES = ['AccountService', 'AccountServiceTest', 'CaseRouter', 'CaseRouterTest', 'InvoiceBatch', 'InvoiceBatchTest', 'LeadScoring', 'OpportunityTriggerHandler', 'PaymentGateway', 'ShipmentCallout', 'TestDataFactory', 'UserProvisioning'];
@@ -131,7 +131,7 @@ const plain = (s: string) =>
     .toLowerCase()
     .replace(/[^a-z0-9.@]/g, '');
 
-function sfId(object: string, n: number): string {
+export function sfId(object: string, n: number): string {
   const prefix = PREFIX[object] ?? (object.endsWith('__c') ? 'a0X' : '0Xx');
   const chars = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
   let s = '';
@@ -143,7 +143,7 @@ function sfId(object: string, n: number): string {
   return `${prefix}5j00000${s}AAQ`.slice(0, 18);
 }
 
-function fieldsFor(object: string, tooling: boolean): FieldInfo[] {
+export function fieldsFor(object: string, tooling: boolean): FieldInfo[] {
   const table = tooling ? TOOLING_FIELDS : DATA_FIELDS;
   const custom = object.endsWith('__c');
   const list: F[] = table[object] ?? (tooling ? [['DeveloperName', 'string'], ['MasterLabel', 'string'], ...AUDIT] : [['Name', 'string'], ...(custom ? [['Amount__c', 'currency'], ['Status__c', 'picklist'], ['Account__c', 'reference', 'Account', 'Account__r']] as F[] : []), ...OWNED]);
@@ -154,8 +154,17 @@ function fieldsFor(object: string, tooling: boolean): FieldInfo[] {
     relationshipName: rel ?? null,
     referenceTo: ref ? [ref] : [],
     custom: name.endsWith('__c'),
+    ...(type === 'picklist' && PICK[name] ? { picklistValues: PICK[name] } : {}),
   }));
 }
+
+const CHILDREN: Record<string, [string, string, string][]> = {
+  Account: [['Contacts', 'Contact', 'AccountId'], ['Opportunities', 'Opportunity', 'AccountId'], ['Cases', 'Case', 'AccountId'], ['Tasks', 'Task', 'WhatId'], ['ChildAccounts', 'Account', 'ParentId']],
+  Contact: [['Cases', 'Case', 'ContactId'], ['Tasks', 'Task', 'WhoId']],
+  Opportunity: [['Tasks', 'Task', 'WhatId']],
+  Case: [['Tasks', 'Task', 'WhatId']],
+  User: [['ManagedUsers', 'User', 'ManagerId']],
+};
 
 export function mockObjects(): string[] {
   return DATA_OBJECTS;
@@ -167,10 +176,11 @@ export function mockDescribe(object: string, tooling: boolean): ObjectInfo {
     throw { kind: 'command', message: `The requested resource does not exist`, name: 'NOT_FOUND' };
   }
   const name = (tooling ? TOOLING_OBJECTS : DATA_OBJECTS).find((o) => o.toLowerCase() === object.toLowerCase()) ?? object;
-  return { name, label: name.replace(/__c$/, '').replace(/_/g, ' '), queryable: true, custom: name.endsWith('__c'), fields: fieldsFor(name, tooling) };
+  const childRelationships = tooling ? [] : (CHILDREN[name] ?? []).map(([relationshipName, childSObject, field]) => ({ relationshipName, childSObject, field }));
+  return { name, label: name.replace(/__c$/, '').replace(/_/g, ' '), queryable: true, custom: name.endsWith('__c'), fields: fieldsFor(name, tooling), childRelationships };
 }
 
-function value(object: string, f: FieldInfo, i: number): unknown {
+export function mockValue(object: string, f: FieldInfo, i: number): unknown {
   const h = hash(object, f.name, i);
   const company = pick(COMPANIES, hash(object, i) % 997);
   const first = pick(FIRST, hash('f', object, i));
@@ -259,7 +269,7 @@ function record(fields: string[], info: ObjectInfo, tooling: boolean, i: number)
     const parts = path.split('.');
     if (parts.length === 1) {
       const f = info.fields.find((x) => x.name.toLowerCase() === path.toLowerCase());
-      if (f) rec[f.name] = value(info.name, f, i);
+      if (f) rec[f.name] = mockValue(info.name, f, i);
       continue;
     }
     const relField = info.fields.find((x) => x.relationshipName?.toLowerCase() === parts[0].toLowerCase());
@@ -324,7 +334,7 @@ export function mockQuery(query: string, tooling: boolean): { records: Record<st
     const f = info.fields.find((x) => x.name.toLowerCase() === groupBy.toLowerCase());
     const counts = new Map<unknown, number>();
     for (let i = 0; i < size; i++) {
-      const v = f ? value(info.name, f, i) : null;
+      const v = f ? mockValue(info.name, f, i) : null;
       counts.set(v, (counts.get(v) ?? 0) + 1);
     }
     const records = [...counts].map(([v, n]) => ({ attributes: { type: 'AggregateResult' }, [f?.name ?? groupBy]: v, ...agg(n) }));

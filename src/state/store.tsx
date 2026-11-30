@@ -2,7 +2,7 @@
 // Components read `s` and call `act.*`; only this file talks to the backend.
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { getBackend, type Backend } from '../lib/backend';
+import { getBackend, type Backend, type SaveKind } from '../lib/backend';
 import { mergeKnownStatus, nameList, normalizeOrgs, plural, slug, STATUS, statusFromDisplay, type FilterKey } from '../lib/orgs';
 import { oneLine, type ObjectInfo } from '../lib/soql';
 import { buildDefinition, canonicalFeature, chosen, featureProblem, findFeature, parseScratchDef, withFeature, withoutFeature, type EditionKey, type ScratchFile } from '../lib/scratch';
@@ -11,7 +11,8 @@ import { DEFAULT_SETTINGS, errorText, isSfError, type AppUpdate, type CliInfo, t
 export type FirstRun = 'checking' | 'missing' | 'locate' | 'installing' | 'done' | 'found';
 export type AddEnv = 'prod' | 'sandbox' | 'custom';
 export type Pop = 'picker' | 'upd' | 'settings' | 'recent' | null;
-export type View = 'connections' | 'query';
+export type View = 'connections' | 'query' | 'graphql' | 'apex';
+const VIEWS: readonly View[] = ['connections', 'query', 'graphql', 'apex'];
 
 export interface AppUpdState {
   state: 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'restarting' | 'current' | 'error';
@@ -146,7 +147,7 @@ const VIEW_KEY = 'sfdesk.view';
 function savedView(): View {
   try {
     const v = new URLSearchParams(window.location.search).get('view') ?? localStorage.getItem(VIEW_KEY);
-    return v === 'query' ? 'query' : 'connections';
+    return VIEWS.find((x) => x === v) ?? 'connections';
   } catch {
     return 'connections';
   }
@@ -187,6 +188,8 @@ export const cmd = {
     `sf data query --query "${oneLine(q).replace(/"/g, '\\"')}" --target-org ${target}${tooling ? ' --use-tooling-api' : ''}${allRows ? ' --all-rows' : ''} --json`,
   objects: (target: string) => `sf sobject list --sobject all --target-org ${target} --json`,
   describe: (target: string, name: string, tooling: boolean) => `sf sobject describe --sobject ${name} --target-org ${target}${tooling ? ' --use-tooling-api' : ''} --json`,
+  graphql: (target: string) => `sf api request graphql --body query.graphql --target-org ${target} --json`,
+  apex: (target: string) => `sf apex run --file script.apex --target-org ${target} --debug-level DETAIL --json`,
 };
 
 export interface Actions {
@@ -232,8 +235,14 @@ export interface Actions {
   cancelQuery(): void;
   listObjects(o: Org): Promise<string[]>;
   describeObject(o: Org, name: string, tooling: boolean): Promise<ObjectInfo>;
-  /** Saves a CSV in Downloads. Returns the file name, or null if it failed (a toast says why). */
-  saveCsv(name: string, content: string): Promise<string | null>;
+  /** Runs a GraphQL query. The result is the HTTP status and the response body. */
+  runGraphql(o: Org, query: string): Promise<Ran>;
+  cancelGraphql(): void;
+  /** Runs anonymous Apex. A compile error or exception is a result too, with success false. */
+  runApex(o: Org, code: string): Promise<Ran>;
+  cancelApex(): void;
+  /** Saves a file in Downloads. Returns the file name, or null if it failed (a toast says why). */
+  saveFile(name: string, ext: SaveKind, content: string): Promise<string | null>;
   revealSaved(): void;
 }
 
@@ -883,16 +892,64 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           const r = await b().sobjectDescribe(o.target, name, tooling);
           record(r);
           const info = r.result as Partial<ObjectInfo> | null;
-          return { name: info?.name ?? name, label: info?.label, labelPlural: info?.labelPlural, queryable: info?.queryable, custom: info?.custom, fields: Array.isArray(info?.fields) ? info.fields : [] };
+          return {
+            name: info?.name ?? name,
+            label: info?.label,
+            labelPlural: info?.labelPlural,
+            queryable: info?.queryable,
+            custom: info?.custom,
+            fields: Array.isArray(info?.fields) ? info.fields : [],
+            childRelationships: Array.isArray(info?.childRelationships) ? info.childRelationships : [],
+          };
         } catch (e) {
           failed(line, e);
           throw e;
         }
       },
 
-      async saveCsv(name, content) {
+      async runGraphql(o, query) {
+        const line = cmd.graphql(o.target);
+        started(line);
         try {
-          const file = await b().saveCsv(name, content);
+          const r = await b().graphqlQuery(o.target, query);
+          record(r);
+          touch(o.username);
+          return r;
+        } catch (e) {
+          failed(line, e);
+          throw e;
+        }
+      },
+
+      cancelGraphql() {
+        b()
+          .graphqlCancel()
+          .catch(() => {});
+      },
+
+      async runApex(o, code) {
+        const line = cmd.apex(o.target);
+        started(line);
+        try {
+          const r = await b().apexRun(o.target, code);
+          record(r);
+          touch(o.username);
+          return r;
+        } catch (e) {
+          failed(line, e);
+          throw e;
+        }
+      },
+
+      cancelApex() {
+        b()
+          .apexCancel()
+          .catch(() => {});
+      },
+
+      async saveFile(name, ext, content) {
+        try {
+          const file = await b().saveFile(name, ext, content);
           toast(`Saved ${file} in Downloads`);
           return file;
         } catch (e) {

@@ -3,6 +3,8 @@ import { Header, Filters, ExpiredBanner, OrgTable } from './components/Connectio
 import { AddDialog, RemoveDialog, ScratchDialog } from './components/Dialogs';
 import { FirstRun } from './components/FirstRun';
 import { Inspector } from './components/Inspector';
+import { ApexView } from './components/Apex';
+import { GraphqlView } from './components/GraphQL';
 import { QueryView } from './components/Query';
 import { ActivePicker, BulkBar, LastCommand, SettingsPopover, Toast, UpdatesPopover } from './components/Overlays';
 import { Sidebar, isSidebarShortcut } from './components/Sidebar';
@@ -60,8 +62,9 @@ function Shell() {
     document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
   }, [dark]);
 
-  const queryOpened = useRef(false);
-  if (s.view === 'query') queryOpened.current = true;
+  // Each page is kept once opened, so a query, its results and the Apex log survive a visit elsewhere.
+  const opened = useRef(new Set<string>());
+  opened.current.add(s.view);
 
   // Control-Command-S on macOS, Ctrl+B on Windows: collapse or expand the sidebar.
   const collapsed = s.settings.sidebarCollapsed;
@@ -190,8 +193,9 @@ function Shell() {
                 </div>
               </>
             )}
-            {/* Kept once opened, so the query and its results are still there after a visit to Connections. */}
-            {queryOpened.current && <QueryView visible={!onConnections} />}
+            {opened.current.has('query') && <QueryView visible={s.view === 'query'} />}
+            {opened.current.has('graphql') && <GraphqlView visible={s.view === 'graphql'} />}
+            {opened.current.has('apex') && <ApexView visible={s.view === 'apex'} />}
             <LastCommand />
             {onConnections && <BulkBar />}
             <Toast />

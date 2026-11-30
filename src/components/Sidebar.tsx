@@ -1,8 +1,15 @@
 import type { CSSProperties, ReactNode } from 'react';
-import { ChevronsUpDown, Cloud, Download, Menu, PanelLeftClose, PanelLeftOpen, Settings as Gear, SquareTerminal, Table2 } from 'lucide-react';
-import { useStore } from '../state/store';
+import { ChevronsUpDown, Cloud, Download, Menu, PanelLeftClose, PanelLeftOpen, Settings as Gear, SquareCode, SquareTerminal, Table2, Waypoints } from 'lucide-react';
+import { useStore, type View } from '../state/store';
 import { useUi } from '../theme/theme';
 import { AppIcon, KindAvatar, StatusDot } from './ui';
+
+/** The pages after Connections, in sidebar order. */
+const PAGES: { view: View; label: string; Icon: typeof Table2 }[] = [
+  { view: 'query', label: 'Query', Icon: Table2 },
+  { view: 'graphql', label: 'GraphQL', Icon: Waypoints },
+  { view: 'apex', label: 'Anonymous Apex', Icon: SquareCode },
+];
 
 /** Width of the sidebar, including its outer padding. Collapsed, macOS keeps room for the window buttons. */
 export function sidebarWidth(mac: boolean, collapsed: boolean): number {
@@ -136,10 +143,12 @@ export function Sidebar({ fakeLights }: { fakeLights: boolean }) {
               {!mac && s.view === 'connections' && pill}
               <Cloud size={ri} strokeWidth={1.8} aria-hidden />
             </RailButton>
-            <RailButton label="Query" tip="Query" current={s.view === 'query'} onClick={() => act.showView('query')}>
-              {!mac && s.view === 'query' && pill}
-              <Table2 size={ri} strokeWidth={1.8} aria-hidden />
-            </RailButton>
+            {PAGES.map(({ view, label, Icon }) => (
+              <RailButton key={view} label={label} tip={label} current={s.view === view} onClick={() => act.showView(view)}>
+                {!mac && s.view === view && pill}
+                <Icon size={ri} strokeWidth={1.8} aria-hidden />
+              </RailButton>
+            ))}
             <div style={{ flex: '1 1 24px', alignSelf: 'stretch' }} data-tauri-drag-region />
             <RailButton
               label={anyUpdate ? 'Check for updates. An update is available' : 'Check for updates'}
@@ -198,10 +207,12 @@ export function Sidebar({ fakeLights }: { fakeLights: boolean }) {
               <span style={{ flex: 1 }}>Connections</span>
               <span style={{ fontSize: 12, fontWeight: 500, opacity: 0.85 }}>{s.orgs.length}</span>
             </NavItem>
-            <NavItem current={s.view === 'query'} onClick={() => act.showView('query')} pill={pill}>
-              <Table2 size={16} strokeWidth={1.8} aria-hidden />
-              <span style={{ flex: 1 }}>Query</span>
-            </NavItem>
+            {PAGES.map(({ view, label, Icon }) => (
+              <NavItem key={view} current={s.view === view} onClick={() => act.showView(view)} pill={pill}>
+                <Icon size={16} strokeWidth={1.8} aria-hidden />
+                <span style={{ flex: 1 }}>{label}</span>
+              </NavItem>
+            ))}
 
             <div style={{ flex: '1 1 24px' }} data-tauri-drag-region />
 

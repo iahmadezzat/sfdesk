@@ -9,6 +9,7 @@
 
 import type { Backend } from './backend';
 import { mockDescribe, mockObjects, mockQuery } from './mock-query';
+import { mockApex, mockGraphql } from './mock-scripts';
 import { DAY, type RawOrg } from './orgs';
 import { oneLine } from './soql';
 import { DEFAULT_SETTINGS, type CliInfo, type Ran, type SfError, type Settings } from './types';
@@ -305,10 +306,42 @@ export function mockBackend(): Backend {
       await wait(450);
       return { command: cmd, ms: 450, result: mockDescribe(name, tooling) };
     },
-    async saveCsv(name, content) {
+    async graphqlQuery(target, query) {
+      needCli();
+      signedIn(target);
+      queryCancelled = false;
+      const ms = 400 + Math.round(Math.random() * 500);
+      await wait(ms);
+      if (queryCancelled) {
+        const e: SfError = { kind: 'cancelled', message: 'Cancelled.', name: null };
+        throw e;
+      }
+      return { command: `sf api request graphql --body query.graphql --target-org ${target} --json`, ms, result: mockGraphql(query) };
+    },
+    graphqlCancel: async () => {
+      queryCancelled = true;
+    },
+    async apexRun(target, code) {
+      needCli();
+      const o = signedIn(target);
+      queryCancelled = false;
+      const ms = 700 + Math.round(Math.random() * 900);
+      await wait(ms);
+      if (queryCancelled) {
+        const e: SfError = { kind: 'cancelled', message: 'Cancelled.', name: null };
+        throw e;
+      }
+      touch(o);
+      return { command: `sf apex run --file script.apex --target-org ${target} --debug-level DETAIL --json`, ms, result: mockApex(code, o.username) };
+    },
+    apexCancel: async () => {
+      queryCancelled = true;
+    },
+    async saveFile(name, ext, content) {
       // The preview downloads the file the way a browser does.
-      const file = `${name.replace(/[^A-Za-z0-9 ._-]/g, '-').slice(0, 80) || 'query'}.csv`;
-      const url = URL.createObjectURL(new Blob([content], { type: 'text/csv' }));
+      const file = `${name.replace(/[^A-Za-z0-9 ._-]/g, '-').slice(0, 80) || 'sfdesk'}.${ext}`;
+      const type = ext === 'csv' ? 'text/csv' : ext === 'json' ? 'application/json' : 'text/plain';
+      const url = URL.createObjectURL(new Blob([content], { type }));
       const a = document.createElement('a');
       a.href = url;
       a.download = file;

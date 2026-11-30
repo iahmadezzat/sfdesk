@@ -1,0 +1,260 @@
+// Pieces shared by the pages that run something on the active connection:
+// Query, GraphQL and Anonymous Apex.
+
+import { ArrowDown, ArrowUp, FolderOpen, Play, Square, TriangleAlert, type LucideIcon } from 'lucide-react';
+import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
+import { KINDS } from '../lib/orgs';
+import { cellText, sortRows, type Cell } from '../lib/soql';
+import { errorText, isSfError, type Org } from '../lib/types';
+import { useStore } from '../state/store';
+import { useUi } from '../theme/theme';
+import { KindAvatar, PrimaryButton, SecondaryButton, Spinner, srOnly } from './ui';
+
+/** Errors that a fresh browser sign-in fixes. */
+export function needsSignIn(e: unknown): boolean {
+  const text = `${isSfError(e) ? (e.name ?? '') : ''} ${errorText(e)}`;
+  return /RefreshTokenAuthError|INVALID_SESSION_ID|invalid_grant|expired access\/refresh token|Session expired/i.test(text);
+}
+
+export const rowsText = (n: number, one = 'row', many = 'rows') => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+export const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
+
+/** Reads and writes a page's settings in this computer's storage. */
+export function useRemembered<T>(key: string, load: (raw: unknown) => T): [T, (patch: Partial<T> | ((prev: T) => Partial<T>)) => void] {
+  const [value, setValue] = useState<T>(() => {
+    let raw: unknown = null;
+    try {
+      raw = JSON.parse(localStorage.getItem(key) ?? 'null');
+    } catch {
+      raw = null;
+    }
+    return load(raw);
+  });
+  const update = (patch: Partial<T> | ((prev: T) => Partial<T>)) =>
+    setValue((prev) => {
+      const next = { ...prev, ...(typeof patch === 'function' ? patch(prev) : patch) };
+      try {
+        localStorage.setItem(key, JSON.stringify(next));
+      } catch {
+        /* storage can be unavailable */
+      }
+      return next;
+    });
+  return [value, update];
+}
+
+/** The page header: title, the connection it runs on, and controls on the right. */
+export function PageShell({ visible, title, org, right, children }: { visible: boolean; title: string; org: Org | null; right?: ReactNode; children: ReactNode }) {
+  const { t } = useUi();
+  return (
+    <div style={{ flex: '1 1 auto', minHeight: 0, display: visible ? 'flex' : 'none', flexDirection: 'column' }}>
+      <div data-tauri-drag-region style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, padding: '16px 18px 14px' }}>
+        <div data-tauri-drag-region style={{ flex: '1 1 200px', minWidth: 0 }}>
+          <h1 style={{ margin: 0, fontSize: t.h1, lineHeight: 1.2, fontWeight: Number(t.h1w), letterSpacing: '-0.01em' }}>{title}</h1>
+          <p style={{ margin: '3px 0 0', display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: t.text2, minWidth: 0 }}>
+            {org ? (
+              <>
+                <span>Runs on</span>
+                <KindAvatar kind={org.kind} size={16} letter radius="4px" />
+                <strong style={{ fontWeight: 600, color: t.text, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{org.name}</strong>
+                <span style={{ whiteSpace: 'nowrap' }}>· {KINDS[org.kind].label}</span>
+              </>
+            ) : (
+              'No active connection'
+            )}
+          </p>
+        </div>
+        {org && right}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+/** Shown when there is no active connection to run on. */
+export function NoConnection({ Icon, what }: { Icon: LucideIcon; what: string }) {
+  const { s, act } = useStore();
+  const { t } = useUi();
+  return (
+    <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 12, padding: '48px 16px', textAlign: 'center', borderTop: `1px solid ${t.divider}` }}>
+      <span aria-hidden style={{ width: 56, height: 56, borderRadius: t.avatarRadiusLg, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: t.chipBg, color: t.accentText }}>
+        <Icon size={28} strokeWidth={1.7} />
+      </span>
+      <strong style={{ fontSize: 16 }}>{s.orgs.length ? `Choose a connection to ${what}` : `Add a connection to ${what}`}</strong>
+      <span style={{ maxWidth: 400, fontSize: 13, lineHeight: 1.45, color: t.text2 }}>Everything here runs on the active connection. You can change it at any time from the sidebar.</span>
+      {s.orgs.length ? (
+        <PrimaryButton onClick={() => act.set({ pop: 'picker' })} aria-haspopup="dialog">
+          Choose connection
+        </PrimaryButton>
+      ) : (
+        <PrimaryButton
+          onClick={() => {
+            act.showView('connections');
+            act.openAdd();
+          }}
+        >
+          Add connection
+        </PrimaryButton>
+      )}
+    </div>
+  );
+}
+
+/** Run, or Stop while running, with the keyboard shortcut beside it. */
+export function RunButton({ running, onRun, onStop, disabled, label = 'Run', title }: { running: boolean; onRun: () => void; onStop: () => void; disabled?: boolean; label?: string; title?: string }) {
+  const { t, mac } = useUi();
+  const keys = mac ? '⌘↵' : 'Ctrl+Enter';
+  return (
+    <>
+      {running ? (
+        <SecondaryButton onClick={onStop} style={{ height: 30, padding: '0 14px 0 12px' }}>
+          <Square size={12} strokeWidth={2.4} fill="currentColor" aria-hidden />
+          Stop
+        </SecondaryButton>
+      ) : (
+        <PrimaryButton onClick={onRun} disabled={disabled} title={title ?? `${label} (${keys})`} style={{ height: 30, padding: '0 16px 0 12px' }}>
+          <Play size={13} strokeWidth={2.4} fill="currentColor" aria-hidden />
+          {label}
+        </PrimaryButton>
+      )}
+      <span aria-hidden style={{ fontSize: 12, color: t.text2 }}>
+        {keys}
+      </span>
+    </>
+  );
+}
+
+/** A thin moving bar while something runs. */
+export function Working() {
+  const { t } = useUi();
+  return (
+    <div aria-hidden style={{ position: 'relative', flex: '0 0 auto', height: 2, marginTop: -6, overflow: 'hidden', borderRadius: 2, background: t.codeBg }}>
+      <span style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: '40%', borderRadius: 2, background: t.accent, animation: 'od-indet 1.1s ease-in-out infinite' }} />
+    </div>
+  );
+}
+
+export function ErrorAlert({ children, action }: { children: ReactNode; action?: ReactNode }) {
+  const { t, tone } = useUi();
+  const [bg, fg] = tone('red');
+  return (
+    <div role="alert" style={{ flex: '0 0 auto', display: 'flex', alignItems: 'flex-start', gap: 8, padding: '9px 12px', borderRadius: t.bannerRadius, background: bg, color: fg, fontSize: 13, lineHeight: 1.45, overflowWrap: 'anywhere' }}>
+      <span aria-hidden style={{ display: 'inline-flex', marginTop: 2 }}>
+        <TriangleAlert size={15} strokeWidth={2} />
+      </span>
+      <span style={{ flex: 1, minWidth: 0, userSelect: 'text', WebkitUserSelect: 'text' }}>{children}</span>
+      {action}
+    </div>
+  );
+}
+
+/** The "Sign in to X again" button for errors that a fresh sign-in fixes. */
+export function SignInAgain({ org }: { org: Org }) {
+  const { s, act } = useStore();
+  const signing = s.signing.includes(org.username);
+  return (
+    <SecondaryButton onClick={() => act.relogin([org.username])} disabled={signing} style={{ flex: '0 0 auto', height: 28, margin: '-4px -4px -4px 0', fontSize: 12.5, fontWeight: 600 }}>
+      {signing && <Spinner size={12} />}
+      {signing ? 'Waiting for the browser…' : `Sign in to ${org.name} again`}
+    </SecondaryButton>
+  );
+}
+
+/** An sf error, with a sign-in button when signing in again would fix it. */
+export function RunError({ error, org }: { error: unknown; org: Org }) {
+  return <ErrorAlert action={needsSignIn(error) && org.kind !== 'scratch' ? <SignInAgain org={org} /> : undefined}>{errorText(error)}</ErrorAlert>;
+}
+
+export function Placeholder({ children }: { children: ReactNode }) {
+  const { t } = useUi();
+  return <div style={{ padding: '40px 16px', textAlign: 'center', fontSize: 13, lineHeight: 1.5, color: t.text2 }}>{children}</div>;
+}
+
+/** A small button for result toolbars: Copy, Save and so on. */
+export function ToolButton({ Icon, children, onClick, disabled, title }: { Icon: LucideIcon; children: ReactNode; onClick: () => void; disabled?: boolean; title?: string }) {
+  return (
+    <SecondaryButton onClick={onClick} disabled={disabled} title={title} style={{ height: 28, padding: '0 12px 0 10px', fontSize: 12.5 }}>
+      <Icon size={13} strokeWidth={2} aria-hidden />
+      {children}
+    </SecondaryButton>
+  );
+}
+
+/** "Show in Finder" for the file saved last, in the app. */
+export function ShowSaved() {
+  const { act, native } = useStore();
+  const { t, mac } = useUi();
+  if (!native) return null;
+  return (
+    <button type="button" className="od-act" onClick={() => act.revealSaved()} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, height: 28, padding: '0 10px', border: 0, borderRadius: t.btnRadius, background: 'transparent', color: t.accentText, fontSize: 12.5, fontWeight: 500 }}>
+      <FolderOpen size={14} strokeWidth={2} aria-hidden />
+      {mac ? 'Show in Finder' : 'Show in folder'}
+    </button>
+  );
+}
+
+/** A results table with sortable columns. Draws the first `max` rows. */
+export function DataTable({ columns, rows, max }: { columns: string[]; rows: Cell[][]; max: number }) {
+  const { t } = useUi();
+  const [sort, setSort] = useState<{ col: number; dir: 'asc' | 'desc' } | null>(null);
+  useEffect(() => setSort(null), [rows]);
+  const sorted = useMemo(() => (sort ? sortRows(rows, sort.col, sort.dir) : rows), [rows, sort]);
+  const shown = sorted.slice(0, max);
+  const th: CSSProperties = { position: 'sticky', top: 0, zIndex: 1, padding: 0, background: t.dlgFootSticky, borderBottom: `1px solid ${t.divider}`, textAlign: 'left', fontWeight: 500, whiteSpace: 'nowrap' };
+  const td: CSSProperties = { maxWidth: 320, padding: '5px 12px', borderBottom: `1px solid ${t.divider}`, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', verticalAlign: 'top' };
+  return (
+    <table style={{ borderCollapse: 'separate', borderSpacing: 0, minWidth: '100%', fontSize: 12.5, userSelect: 'text', WebkitUserSelect: 'text' }}>
+      <thead>
+        <tr>
+          <th scope="col" style={{ ...th, width: 1, padding: '6px 10px', color: t.text2, fontSize: 11.5 }}>
+            <span style={srOnly}>Row</span>
+          </th>
+          {columns.map((c, i) => {
+            const on = sort?.col === i;
+            const Arrow = on && sort.dir === 'desc' ? ArrowDown : ArrowUp;
+            return (
+              <th key={c} scope="col" style={th} aria-sort={on ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}>
+                <button
+                  type="button"
+                  className="od-act od-sort"
+                  data-on={on || undefined}
+                  onClick={() => setSort(on ? (sort.dir === 'asc' ? { col: i, dir: 'desc' } : null) : { col: i, dir: 'asc' })}
+                  title={on ? (sort.dir === 'asc' ? 'Sorted A to Z. Click for Z to A' : 'Sorted Z to A. Click to undo') : `Sort by ${c}`}
+                  style={{ display: 'flex', alignItems: 'center', gap: 4, width: '100%', height: 30, padding: '0 12px', border: 0, borderRadius: 0, background: 'transparent', color: on ? t.text : t.text2, fontSize: 12, fontWeight: on ? 600 : 500, whiteSpace: 'nowrap' }}
+                >
+                  {c}
+                  <Arrow className="od-sort-i" size={12} strokeWidth={2.4} aria-hidden />
+                </button>
+              </th>
+            );
+          })}
+        </tr>
+      </thead>
+      <tbody>
+        {shown.map((r, ri) => (
+          <tr key={ri}>
+            <td style={{ ...td, padding: '5px 10px', color: t.text2, fontSize: 11.5, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{ri + 1}</td>
+            {r.map((v, ci) => {
+              const text = cellText(v);
+              return (
+                <td key={ci} title={text.length > 30 ? text : undefined} style={{ ...td, color: v === null ? t.text2 : t.text, fontVariantNumeric: typeof v === 'number' ? 'tabular-nums' : undefined, textAlign: typeof v === 'number' ? 'right' : 'left' }}>
+                  {v === null ? '' : text}
+                </td>
+              );
+            })}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+/** Copies text, with a toast either way. */
+export function useCopy() {
+  const { act } = useStore();
+  return (text: string, what: string) =>
+    navigator.clipboard
+      .writeText(text)
+      .then(() => act.toast(`Copied ${what}`))
+      .catch(() => act.toast("Couldn't copy to the clipboard", 'error'));
+}

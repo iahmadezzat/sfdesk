@@ -128,3 +128,12 @@ input[type='search']::-webkit-search-cancel-button {
     transition-duration: 0.01ms !important;
   }
 }
+/* Script tabs show their close button on hover, and always on the open tab. */
+.od-tab .od-tab-x {
+  opacity: 0;
+}
+.od-tab:hover .od-tab-x,
+.od-tab[aria-selected='true'] .od-tab-x,
+.od-tab .od-tab-x:focus-visible {
+  opacity: 1;
+}

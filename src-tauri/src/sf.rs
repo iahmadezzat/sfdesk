@@ -98,6 +98,25 @@ impl Sf {
         self.run_with_stdin(args, None, timeout).await
     }
 
+    /// Runs sf and returns its parsed JSON whether or not the command succeeded,
+    /// for commands that put useful results in a failure (a GraphQL error
+    /// response, an Apex compile error). The JSON is not cleaned; use `scrub`.
+    pub async fn run_raw(&self, args: &[String], timeout: Duration) -> Result<RawRun, SfError> {
+        let out = exec(&self.path, args, None, self.env_path.as_ref(), timeout).await?;
+        let json = parse_json(&out.stdout);
+        let ok = out.status_ok
+            && json
+                .as_ref()
+                .map(|v| v.get("status").and_then(Value::as_i64).unwrap_or(0) == 0)
+                .unwrap_or(true);
+        Ok(RawRun {
+            ms: out.ms,
+            json,
+            ok,
+            stderr: out.stderr,
+        })
+    }
+
     pub async fn run_with_stdin(
         &self,
         args: &[String],
@@ -128,6 +147,21 @@ impl Sf {
             ms: out.ms,
             result,
         })
+    }
+}
+
+/// What `Sf::run_raw` saw.
+pub struct RawRun {
+    pub ms: u64,
+    pub json: Option<Value>,
+    pub ok: bool,
+    pub stderr: String,
+}
+
+impl RawRun {
+    /// The error sf reported, for when the JSON holds nothing more useful.
+    pub fn error(&self) -> SfError {
+        command_error(self.json.as_ref(), &self.stderr)
     }
 }
 
@@ -427,30 +461,168 @@ pub fn slim_describe(v: &Value) -> Value {
         }
         m
     };
+    let list = |key: &str| {
+        v.get(key)
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default()
+    };
     let mut out = pick(v, &["name", "label", "labelPlural", "queryable", "custom"]);
-    let fields: Vec<Value> = v
-        .get("fields")
-        .and_then(Value::as_array)
-        .map(|list| {
-            list.iter()
-                .map(|f| {
-                    Value::Object(pick(
-                        f,
-                        &[
-                            "name",
-                            "label",
-                            "type",
-                            "relationshipName",
-                            "referenceTo",
-                            "custom",
-                        ],
-                    ))
+    let fields: Vec<Value> = list("fields")
+        .iter()
+        .map(|f| {
+            let mut m = pick(
+                f,
+                &[
+                    "name",
+                    "label",
+                    "type",
+                    "relationshipName",
+                    "referenceTo",
+                    "custom",
+                ],
+            );
+            // Active picklist values, for autocomplete in WHERE clauses.
+            let values: Vec<Value> = f
+                .get("picklistValues")
+                .and_then(Value::as_array)
+                .map(|vals| {
+                    vals.iter()
+                        .filter(|p| p.get("active").and_then(Value::as_bool).unwrap_or(true))
+                        .filter_map(|p| p.get("value").filter(|x| x.is_string()).cloned())
+                        .take(500)
+                        .collect()
                 })
-                .collect()
+                .unwrap_or_default();
+            if !values.is_empty() {
+                m.insert("picklistValues".into(), Value::Array(values));
+            }
+            Value::Object(m)
         })
-        .unwrap_or_default();
+        .collect();
     out.insert("fields".into(), Value::Array(fields));
+    // Child relationships, for subqueries like (SELECT Id FROM Contacts).
+    let children: Vec<Value> = list("childRelationships")
+        .iter()
+        .filter(|c| c.get("relationshipName").is_some_and(Value::is_string))
+        .map(|c| Value::Object(pick(c, &["relationshipName", "childSObject", "field"])))
+        .collect();
+    if !children.is_empty() {
+        out.insert("childRelationships".into(), Value::Array(children));
+    }
     Value::Object(out)
+}
+
+/// Longest GraphQL document or Apex script sfDesk passes to sf.
+const MAX_SCRIPT: usize = 1_000_000;
+
+/// A GraphQL document from the GraphQL page. It may hold queries and fragments
+/// but no mutation or subscription: the page only reads data.
+pub fn check_graphql(q: &str) -> Result<String, SfError> {
+    let bad = |m: &str| Err(SfError::Invalid(m.to_owned()));
+    let q = q.trim();
+    if q.is_empty() {
+        return bad("Type a query first.");
+    }
+    if q.len() > MAX_SCRIPT {
+        return bad("That query is too long.");
+    }
+    if q.contains('\0') {
+        return bad("The query has a character sf can't take.");
+    }
+    if let Some(op) = graphql_write_operation(q) {
+        return Err(SfError::Invalid(format!(
+            "The GraphQL page only reads data, so it doesn't run a {op}."
+        )));
+    }
+    Ok(q.to_owned())
+}
+
+/// "mutation" or "subscription" if the document defines one, looking only at
+/// top-level keywords (outside braces, parentheses, strings and comments).
+pub fn graphql_write_operation(q: &str) -> Option<&'static str> {
+    let c: Vec<char> = q.chars().collect();
+    let (mut i, mut braces, mut parens) = (0usize, 0usize, 0usize);
+    while i < c.len() {
+        match c[i] {
+            '#' => {
+                while i < c.len() && c[i] != '\n' {
+                    i += 1;
+                }
+            }
+            '"' if c.get(i + 1) == Some(&'"') && c.get(i + 2) == Some(&'"') => {
+                i += 3;
+                while i < c.len()
+                    && !(c[i] == '"' && c.get(i + 1) == Some(&'"') && c.get(i + 2) == Some(&'"'))
+                {
+                    i += if c[i] == '\\' { 2 } else { 1 };
+                }
+                i += 2;
+            }
+            '"' => {
+                i += 1;
+                while i < c.len() && c[i] != '"' && c[i] != '\n' {
+                    i += if c[i] == '\\' { 2 } else { 1 };
+                }
+            }
+            '{' => braces += 1,
+            '}' => braces = braces.saturating_sub(1),
+            '(' => parens += 1,
+            ')' => parens = parens.saturating_sub(1),
+            ch if ch.is_ascii_alphabetic() || ch == '_' => {
+                let start = i;
+                while i < c.len() && (c[i].is_ascii_alphanumeric() || c[i] == '_') {
+                    i += 1;
+                }
+                if braces == 0 && parens == 0 {
+                    let word: String = c[start..i].iter().collect();
+                    match word.as_str() {
+                        "mutation" => return Some("mutation"),
+                        "subscription" => return Some("subscription"),
+                        _ => {}
+                    }
+                }
+                continue;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    None
+}
+
+/// The text to write for `sf api request graphql --body <file>`. sf builds the JSON
+/// request by pasting the file between quotes, escaping only `"` and line breaks
+/// (as written on this OS). So backslashes and other control characters are escaped
+/// here, and every line break is written the way this OS writes it.
+pub fn graphql_body(q: &str) -> String {
+    let eol = if cfg!(windows) { "\r\n" } else { "\n" };
+    let q = q.replace("\r\n", "\n").replace('\r', "\n");
+    let mut out = String::with_capacity(q.len() + 16);
+    for ch in q.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str(eol),
+            c if c.is_control() => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// An anonymous Apex script.
+pub fn check_apex(code: &str) -> Result<String, SfError> {
+    let bad = |m: &str| Err(SfError::Invalid(m.to_owned()));
+    if code.trim().is_empty() {
+        return bad("Type some Apex first.");
+    }
+    if code.len() > MAX_SCRIPT {
+        return bad("That script is too long.");
+    }
+    if code.contains('\0') {
+        return bad("The script has a character sf can't take.");
+    }
+    Ok(code.to_owned())
 }
 
 /// Sign-in URLs must be https and point at a Salesforce domain.
@@ -722,12 +894,21 @@ mod tests {
     #[test]
     fn slims_describes() {
         let v = json!({"name": "Account", "label": "Account", "queryable": true, "urls": {"x": "/y"}, "fields": [
-            {"name": "OwnerId", "label": "Owner ID", "type": "reference", "relationshipName": "Owner", "referenceTo": ["User"], "custom": false, "picklistValues": []}
+            {"name": "OwnerId", "label": "Owner ID", "type": "reference", "relationshipName": "Owner", "referenceTo": ["User"], "custom": false, "picklistValues": []},
+            {"name": "Rating", "label": "Rating", "type": "picklist", "picklistValues": [
+                {"value": "Hot", "label": "Hot", "active": true}, {"value": "Old", "label": "Old", "active": false}
+            ]}
+        ], "childRelationships": [
+            {"relationshipName": "Contacts", "childSObject": "Contact", "field": "AccountId", "cascadeDelete": false},
+            {"relationshipName": null, "childSObject": "AccountShare", "field": "AccountId"}
         ]});
         assert_eq!(
             slim_describe(&v),
             json!({"name": "Account", "label": "Account", "queryable": true, "fields": [
-                {"name": "OwnerId", "label": "Owner ID", "type": "reference", "relationshipName": "Owner", "referenceTo": ["User"], "custom": false}
+                {"name": "OwnerId", "label": "Owner ID", "type": "reference", "relationshipName": "Owner", "referenceTo": ["User"], "custom": false},
+                {"name": "Rating", "label": "Rating", "type": "picklist", "picklistValues": ["Hot"]}
+            ], "childRelationships": [
+                {"relationshipName": "Contacts", "childSObject": "Contact", "field": "AccountId"}
             ]})
         );
     }
@@ -738,6 +919,43 @@ mod tests {
         scrub(&mut v);
         let keys: Vec<&String> = v.as_object().unwrap().keys().collect();
         assert_eq!(keys, ["Name", "Id", "Amount"]);
+    }
+
+    #[test]
+    fn checks_graphql() {
+        let q = "query accounts {\n  uiapi { query { Account(first: 5) { edges { node { Id Name { value } } } } } }\n}";
+        assert!(check_graphql(q).is_ok());
+        assert!(check_graphql("{ uiapi { query { Account { edges { node { Id } } } } } }").is_ok());
+        assert!(check_graphql("fragment F on Account { Id }\nquery { uiapi { query { Account { edges { node { ...F } } } } } }").is_ok());
+        // Words inside selections, strings, comments and arguments don't count.
+        assert!(check_graphql("query { mutation subscription }").is_ok());
+        assert!(check_graphql("# mutation\nquery Q($a: String = \"mutation\") { x }").is_ok());
+        assert!(
+            check_graphql("query { x(where: { Name: { eq: \"\"\"mutation { }\"\"\" } }) }").is_ok()
+        );
+        assert!(
+            check_graphql("mutation { uiapi { AccountCreate(input: {}) { Record { Id } } } }")
+                .is_err()
+        );
+        assert!(check_graphql("query A { x }\n  mutation B { y }").is_err());
+        assert!(check_graphql("subscription { x }").is_err());
+        assert!(check_graphql("   ").is_err());
+    }
+
+    #[test]
+    fn writes_graphql_bodies() {
+        let eol = if cfg!(windows) { "\r\n" } else { "\n" };
+        assert_eq!(
+            graphql_body("query {\r\n  a(s: \"x\\\"y\")\tb\n}"),
+            format!("query {{{eol}  a(s: \"x\\\\\"y\")\\u0009b{eol}}}")
+        );
+    }
+
+    #[test]
+    fn checks_apex() {
+        assert!(check_apex("System.debug('hi');").is_ok());
+        assert!(check_apex("  \n ").is_err());
+        assert!(check_apex("a\0b").is_err());
     }
 
     #[test]

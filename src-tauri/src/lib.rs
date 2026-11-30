@@ -27,6 +27,8 @@ pub fn run() {
                 login_cancel: std::sync::Mutex::new(None),
                 scratch_cancel: std::sync::Mutex::new(None),
                 query_cancel: std::sync::Mutex::new(None),
+                graphql_cancel: std::sync::Mutex::new(None),
+                apex_cancel: std::sync::Mutex::new(None),
                 last_saved: std::sync::Mutex::new(None),
             });
             Ok(())
@@ -52,7 +54,11 @@ pub fn run() {
             commands::data_query_cancel,
             commands::sobject_list,
             commands::sobject_describe,
-            commands::save_csv,
+            commands::graphql_query,
+            commands::graphql_cancel,
+            commands::apex_run,
+            commands::apex_cancel,
+            commands::save_file,
             commands::reveal_saved,
             commands::settings_get,
             commands::settings_set,

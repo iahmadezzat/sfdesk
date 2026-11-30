@@ -5,6 +5,8 @@
 
 import type { AppUpdate, CliInfo, Ran, Settings } from './types';
 
+export type SaveKind = 'csv' | 'json' | 'log';
+
 export interface Backend {
   native: boolean;
   appVersion(): Promise<string>;
@@ -35,9 +37,13 @@ export interface Backend {
   dataQueryCancel(): Promise<void>;
   sobjectList(target: string): Promise<Ran>;
   sobjectDescribe(target: string, name: string, tooling: boolean): Promise<Ran>;
-  /** Saves a CSV in the Downloads folder and returns its file name. */
-  saveCsv(name: string, content: string): Promise<string>;
-  /** Shows the last saved CSV in Finder or File Explorer. */
+  graphqlQuery(target: string, query: string): Promise<Ran>;
+  graphqlCancel(): Promise<void>;
+  apexRun(target: string, code: string): Promise<Ran>;
+  apexCancel(): Promise<void>;
+  /** Saves a CSV, JSON or log file in the Downloads folder and returns its file name. */
+  saveFile(name: string, ext: SaveKind, content: string): Promise<string>;
+  /** Shows the last saved file in Finder or File Explorer. */
   revealSaved(): Promise<void>;
 
   settingsGet(): Promise<Settings>;
@@ -110,7 +116,11 @@ async function tauriBackend(): Promise<Backend> {
     dataQueryCancel: () => invoke('data_query_cancel'),
     sobjectList: (target) => invoke('sobject_list', { target }),
     sobjectDescribe: (target, name, tooling) => invoke('sobject_describe', { target, name, tooling }),
-    saveCsv: (name, content) => invoke('save_csv', { name, content }),
+    graphqlQuery: (target, query) => invoke('graphql_query', { target, query }),
+    graphqlCancel: () => invoke('graphql_cancel'),
+    apexRun: (target, code) => invoke('apex_run', { target, code }),
+    apexCancel: () => invoke('apex_cancel'),
+    saveFile: (name, ext, content) => invoke('save_file', { name, ext, content }),
     revealSaved: () => invoke('reveal_saved'),
 
     settingsGet: () => invoke('settings_get'),
