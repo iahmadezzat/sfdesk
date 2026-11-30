@@ -1,0 +1,24 @@
+# Security
+
+## Reporting a problem
+
+Please report security problems privately, using **Report a vulnerability** on the repository's [Security tab](https://github.com/iahmadezzat/sfdesk/security/advisories/new). Don't open a public issue for them.
+
+You'll get a reply within a few days. Once a fix is released, the report is credited unless you'd rather it wasn't.
+
+## How sfDesk keeps your orgs safe
+
+sfDesk manages Salesforce sign-ins, so it is built to handle as little secret material as possible.
+
+- **The Salesforce CLI is the only credential store.** sfDesk never writes tokens, passwords or auth URLs to disk, and never keeps them in memory longer than one command.
+- **Secrets are removed before the window sees them.** Everything `sf` prints is parsed in the Rust core, and fields such as `accessToken`, `refreshToken`, `clientSecret`, `sfdxAuthUrl`, `password`, `privateKey` and the session-bearing `url` from `sf org open` are dropped first.
+- **A fixed list of actions.** The window can only call named actions (list orgs, open an org, sign in, sign out, rename, set a default, and so on). Each builds one `sf` command from checked values. There is no way to pass a raw command.
+- **No shell.** Commands run as a program with an argument list, never through `sh`, `cmd` or PowerShell, so names can't smuggle in extra commands. Aliases, usernames and sign-in addresses are checked against strict patterns, and sign-in addresses must be HTTPS Salesforce domains.
+- **Secrets travel through standard input**, never command-line arguments, when a future feature needs to hand one to `sf`.
+- **The CLI installer is verified** before it runs: on macOS its package signature must be valid and from Salesforce; on Windows its Authenticode signature must be valid and from Salesforce.
+- **Updates are signed.** sfDesk only installs an update whose signature matches the public key built into the app.
+- **A strict content security policy** keeps the window from loading or sending anything outside the app.
+
+## Supported versions
+
+Only the latest release gets security fixes. sfDesk updates itself, so staying current is one click.

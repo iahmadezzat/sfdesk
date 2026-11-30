@@ -1,0 +1,141 @@
+<p align="center">
+  <img src="src-tauri/icons/128x128@2x.png" width="96" height="96" alt="">
+</p>
+
+<h1 align="center">sfDesk</h1>
+
+<p align="center">
+  A friendly desktop app for the Salesforce CLI.<br>
+  Manage your org connections with buttons instead of commands, on macOS and Windows.
+</p>
+
+<p align="center">
+  <a href="https://github.com/iahmadezzat/sfdesk/releases/latest"><img src="https://img.shields.io/github/v/release/iahmadezzat/sfdesk?label=release" alt="Latest release"></a>
+  <a href="https://github.com/iahmadezzat/sfdesk/releases"><img src="https://img.shields.io/github/downloads/iahmadezzat/sfdesk/total" alt="Downloads"></a>
+  <a href="https://github.com/iahmadezzat/sfdesk/actions/workflows/ci.yml"><img src="https://github.com/iahmadezzat/sfdesk/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/iahmadezzat/sfdesk" alt="License: Apache 2.0"></a>
+</p>
+
+> sfDesk is a community project. It is not made by, endorsed by or affiliated with Salesforce.
+
+## Download
+
+<!-- download:start -->
+There is no release yet. The first one will appear here automatically.
+<!-- download:end -->
+
+The app updates itself: it checks once a day, or whenever you press **Check for updates**.
+
+## What it does
+
+sfDesk shows every Salesforce org your computer is signed in to, and lets you work with them without typing commands.
+
+- **See all your connections** grouped by type (Production, Developer orgs, Sandboxes, Scratch orgs), with a clear status for each: connected, needs sign-in, expires soon, expired, unreachable or unused for a long time.
+- **Add a connection** with the **+** button. You sign in on Salesforce's own page in your browser; your password never touches sfDesk.
+- **Open an org** in your browser, open its Setup, or open it in a private window, with one click.
+- **Rename, remove and clean up**: change an alias, sign out of one or many orgs at once, and clear out expired scratch orgs.
+- **Pick an active connection** for sfDesk. Upcoming tools, such as running queries, will work against it. It is separate from the sf CLI's own default org, which you can also set with a switch.
+- **Stay up to date**: one button checks for new versions of both sfDesk and the Salesforce CLI, and installs them.
+- **First run help**: if the Salesforce CLI isn't installed, sfDesk offers to download Salesforce's official installer, checks its signature, and runs it for you.
+- **Learn the commands if you want to**: turn on *Show sf commands* in Settings to see the exact `sf` command behind every button.
+- **Looks at home** on macOS 26 (Liquid Glass) and Windows 11 (Mica), in light, dark or colorful themes with six accent colors.
+
+## How it works, and what it never does
+
+sfDesk is a thin, friendly layer over the official [Salesforce CLI](https://developer.salesforce.com/tools/salesforcecli). Every action runs a real `sf` command on your computer.
+
+- **No passwords or tokens are stored by sfDesk.** The Salesforce CLI keeps your sign-ins, encrypted, exactly as it does when you use it in Terminal. sfDesk removes tokens from anything it reads before the window ever sees it.
+- **Only a fixed list of commands can run.** The window can't ask for arbitrary commands; every button maps to one named action, and every value (aliases, usernames, sign-in addresses) is checked first. Commands run directly, never through a shell.
+- **Sign-in happens in your browser**, on Salesforce's own page.
+- **Nothing is sent anywhere else.** The only network calls sfDesk makes itself are the update checks (GitHub for sfDesk, the npm registry for the CLI version, and Salesforce's download site when you choose to install the CLI).
+
+See [SECURITY.md](SECURITY.md) for details and how to report a problem.
+
+## What's new
+
+<!-- whats-new:start -->
+Release notes will appear here after the first release.
+<!-- whats-new:end -->
+
+The full history is in [CHANGELOG.md](CHANGELOG.md) and on the [releases page](https://github.com/iahmadezzat/sfdesk/releases).
+
+## Requirements
+
+- macOS 12 or later (Apple silicon or Intel), or Windows 10 or 11 (x64 or ARM)
+- The Salesforce CLI (`sf`). sfDesk can install it for you on first run.
+
+## Building from source
+
+You need [Node.js](https://nodejs.org) 20 or later and [Rust](https://rustup.rs) 1.80 or later. On Linux, also install the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/).
+
+```sh
+npm install
+npm run tauri dev      # run the app with live reload
+npm run tauri build    # build an installer for this computer
+```
+
+To work on the interface without building the app, run `npm run dev` and open http://localhost:1420. In a plain browser sfDesk uses a pretend Salesforce CLI with sample orgs, so every button can be tried safely. These address options help when checking designs:
+
+| Option | Effect |
+| --- | --- |
+| `?platform=mac` or `?platform=windows` | Show that platform's look |
+| `?theme=light`, `dark` or `colorful` | Start in that theme |
+| `?accent=grape` | Start with that accent color |
+| `?firstrun=1` | Start as if the Salesforce CLI isn't installed |
+| `?empty=1` | Start with no connections |
+| `?cmds=1` | Start with *Show sf commands* on |
+
+Checks:
+
+```sh
+npm run typecheck
+npm test
+cd src-tauri && cargo test
+```
+
+## Project layout
+
+| Path | What's there |
+| --- | --- |
+| `src/` | The interface: React and TypeScript |
+| `src/lib/orgs.ts` | Turns `sf org list` output into what the app shows |
+| `src/lib/backend.ts` | The only place the interface talks to the Rust core |
+| `src-tauri/src/sf.rs` | Finds `sf`, runs it safely, removes secrets from its output |
+| `src-tauri/src/commands.rs` | The fixed list of actions the window may ask for |
+| `src-tauri/src/install.rs` | First-run download and signature check of the CLI installer |
+| `.github/workflows/` | Checks, releases and this README's automatic sections |
+
+## Releases
+
+Releases are automatic:
+
+1. Every pull request is squash-merged with a [Conventional Commits](https://www.conventionalcommits.org) title, such as `feat: add query tab` or `fix: keep the alias when signing in again`.
+2. A release pull request keeps itself up to date with the next version number and the changelog.
+3. Merging it tags the version, builds signed installers for macOS and Windows, publishes them with the update file the app checks, and refreshes the Download and What's new sections above.
+
+<details>
+<summary>One-time setup for maintainers</summary>
+
+Add these in **Settings → Secrets and variables → Actions**:
+
+| Secret | What it is |
+| --- | --- |
+| `TAURI_SIGNING_PRIVATE_KEY` | The private key that signs updates. Create it from any folder with `mkdir -p ~/.tauri && npx @tauri-apps/cli signer generate -w ~/.tauri/sfdesk.key`, then put the matching public key (`~/.tauri/sfdesk.key.pub`) in `src-tauri/tauri.conf.json` under `plugins.updater.pubkey`. |
+| `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | The password you chose for that key |
+| `APPLE_CERTIFICATE` | Your *Developer ID Application* certificate exported as .p12, then base64-encoded |
+| `APPLE_CERTIFICATE_PASSWORD` | The .p12 export password |
+| `APPLE_SIGNING_IDENTITY` | For example `Developer ID Application: Your Name (TEAMID)` |
+| `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID` | For notarization. `APPLE_PASSWORD` is an app-specific password from appleid.apple.com. |
+
+Windows installers are not code-signed yet, so Windows shows a SmartScreen notice the first time. Adding a code-signing certificate later needs only new secrets and a line in the release workflow.
+
+Keep the updater private key safe: if it is lost, installed copies can no longer verify updates.
+</details>
+
+## Contributing
+
+Ideas, bug reports and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+[Apache 2.0](LICENSE). Salesforce and Salesforce CLI are trademarks of Salesforce, Inc.

@@ -1,0 +1,734 @@
+// All app state and actions in one place, ported from the approved mockup's logic.
+// Components read `s` and call `act.*`; only this file talks to the backend.
+
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { getBackend, type Backend } from '../lib/backend';
+import { mergeKnownStatus, normalizeOrgs, plural, slug, STATUS, statusFromDisplay, type FilterKey } from '../lib/orgs';
+import { DEFAULT_SETTINGS, errorText, isSfError, type AppUpdate, type CliInfo, type Org, type Ran, type Settings } from '../lib/types';
+
+export type FirstRun = 'checking' | 'missing' | 'locate' | 'installing' | 'done' | 'found';
+export type AddEnv = 'prod' | 'sandbox' | 'custom';
+export type Pop = 'picker' | 'upd' | 'settings' | null;
+
+export interface AppUpdState {
+  state: 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'restarting' | 'current' | 'error';
+  version?: string;
+  pct?: number | null;
+  error?: string;
+}
+
+export interface CliUpdState {
+  state: 'idle' | 'checking' | 'available' | 'updating' | 'current' | 'error';
+  latest?: string;
+  error?: string;
+}
+
+export interface LastCommand {
+  command: string;
+  ms: number;
+  ok: boolean;
+  at: number;
+  running?: boolean;
+  cancelled?: boolean;
+}
+
+export interface State {
+  booted: boolean;
+  firstRun: FirstRun | null;
+  installStep: number;
+  installError: string | null;
+  locatePath: string;
+  locateError: string | null;
+  cli: CliInfo | null;
+  settings: Settings;
+  appVersion: string;
+  orgs: Org[];
+  loaded: boolean;
+  listError: string | null;
+  refreshing: boolean;
+  checking: string[];
+  signing: string[];
+  selected: Record<string, boolean>;
+  inspect: string | null;
+  aliasDraft: string | null;
+  filter: FilterKey;
+  query: string;
+  dialog: 'add' | 'remove' | null;
+  removeTargets: string[];
+  removing: boolean;
+  addEnv: AddEnv;
+  addAlias: string;
+  addDomain: string;
+  addDefault: boolean;
+  addPhase: 'form' | 'waiting';
+  addError: string | null;
+  pop: Pop;
+  appUpd: AppUpdState;
+  cliUpd: CliUpdState;
+  bannerHidden: boolean;
+  toast: { msg: string; tone: 'ok' | 'error'; id: number } | null;
+  last: LastCommand | null;
+}
+
+const initial: State = {
+  booted: false,
+  firstRun: null,
+  installStep: 0,
+  installError: null,
+  locatePath: '',
+  locateError: null,
+  cli: null,
+  settings: DEFAULT_SETTINGS,
+  appVersion: '',
+  orgs: [],
+  loaded: false,
+  listError: null,
+  refreshing: false,
+  checking: [],
+  signing: [],
+  selected: {},
+  inspect: null,
+  aliasDraft: null,
+  filter: 'all',
+  query: '',
+  dialog: null,
+  removeTargets: [],
+  removing: false,
+  addEnv: 'prod',
+  addAlias: '',
+  addDomain: '',
+  addDefault: false,
+  addPhase: 'form',
+  addError: null,
+  pop: null,
+  appUpd: { state: 'idle' },
+  cliUpd: { state: 'idle' },
+  bannerHidden: false,
+  toast: null,
+  last: null,
+};
+
+const UPDATE_CHECK_KEY = 'sfdesk.lastUpdateCheck';
+
+/** The sign-in address for each choice in the Add dialog. */
+export function addInstanceUrl(env: AddEnv, domain: string): string {
+  if (env === 'sandbox') return 'https://test.salesforce.com';
+  if (env === 'custom') {
+    const d = domain.trim().replace(/\/+$/, '');
+    if (!d) return '';
+    return /^https?:\/\//i.test(d) ? d.replace(/^http:/i, 'https:') : `https://${d}`;
+  }
+  return 'https://login.salesforce.com';
+}
+
+/** A quick check that matches the Rust validator, so mistakes show before sf runs. */
+export function validInstanceUrl(url: string): boolean {
+  const m = /^https:\/\/([a-z0-9.-]+)$/i.exec(url);
+  if (!m) return false;
+  return /\.(salesforce\.com|force\.com|salesforce\.mil|cloudforce\.com|sfcrmproducts\.cn)$/i.test(m[1]);
+}
+
+/** The commands shown when "Show sf commands" is on. They match what the Rust core runs. */
+export const cmd = {
+  open: (o: Org, page: 'home' | 'setup' = 'home', priv = false) =>
+    `sf org open --target-org ${o.target}${page === 'setup' ? ' --path lightning/setup/SetupOneHome/home' : ''}${priv ? ' --private' : ''}`,
+  login: (url: string, alias: string | null, setDefault = false) =>
+    `sf org login web --instance-url ${url}${alias ? ` --alias ${alias}` : ''}${setDefault ? ' --set-default' : ''}`,
+  logout: (o: Org) => `sf org logout --target-org ${o.target} --no-prompt`,
+  display: (o: Org) => `sf org display --target-org ${o.target} --json`,
+  setDefault: (o: Org | null) => (o ? `sf config set target-org=${o.target} --global` : 'sf config unset target-org --global'),
+  setHub: (o: Org | null) => (o ? `sf config set target-dev-hub=${o.target} --global` : 'sf config unset target-dev-hub --global'),
+  clean: 'sf org list --clean --no-prompt',
+  list: 'sf org list --all --json',
+};
+
+export interface Actions {
+  set(patch: Partial<State>): void;
+  toast(msg: string, tone?: 'ok' | 'error'): void;
+  refresh(): void;
+  openOrg(o: Org, page?: 'home' | 'setup', priv?: boolean): void;
+  setActive(username: string): void;
+  checkOne(o: Org): void;
+  relogin(usernames: string[]): void;
+  askRemove(usernames: string[]): void;
+  doRemove(): void;
+  cleanUp(): void;
+  openAdd(): void;
+  startLogin(): void;
+  closeDialog(): void;
+  saveAlias(): void;
+  setCategory(o: Org, kind: 'prod' | 'dev'): void;
+  toggleDefault(o: Org): void;
+  toggleHub(o: Org): void;
+  updateSettings(patch: Partial<Settings>): void;
+  checkUpdates(): void;
+  runAppUpdate(): void;
+  restartApp(): void;
+  runCliUpdate(): void;
+  installCli(): void;
+  locateCli(): void;
+  rescanCli(): void;
+  finishFirstRun(): void;
+  openUrl(url: string): void;
+  toggleSelect(username: string): void;
+  selectMany(usernames: string[], on: boolean): void;
+}
+
+interface Store {
+  s: State;
+  act: Actions;
+  native: boolean;
+}
+
+const StoreContext = createContext<Store | null>(null);
+
+export function useStore(): Store {
+  const v = useContext(StoreContext);
+  if (!v) throw new Error('useStore outside StoreProvider');
+  return v;
+}
+
+function newer(a: string, b: string): boolean {
+  const pa = a.split(/[.-]/).map((x) => parseInt(x, 10) || 0);
+  const pb = b.split(/[.-]/).map((x) => parseInt(x, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    if ((pa[i] ?? 0) !== (pb[i] ?? 0)) return (pa[i] ?? 0) > (pb[i] ?? 0);
+  }
+  return false;
+}
+
+export function StoreProvider({ children }: { children: ReactNode }) {
+  const [s, setS] = useState<State>(initial);
+  const [native, setNative] = useState(false);
+  const ref = useRef(s);
+  ref.current = s;
+  const be = useRef<Backend | null>(null);
+  const appUpdate = useRef<AppUpdate | null>(null);
+  const toastId = useRef(0);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const listSeq = useRef(0);
+
+  const set = useCallback((patch: Partial<State> | ((s: State) => Partial<State>)) => {
+    setS((prev) => ({ ...prev, ...(typeof patch === 'function' ? patch(prev) : patch) }));
+  }, []);
+
+  const act = useMemo<Actions>(() => {
+    const b = () => be.current!;
+    const now = () => Date.now();
+
+    const toast = (msg: string, tone: 'ok' | 'error' = 'ok') => {
+      const id = ++toastId.current;
+      set({ toast: { msg, tone, id } });
+      if (toastTimer.current) clearTimeout(toastTimer.current);
+      toastTimer.current = setTimeout(() => set((p) => (p.toast?.id === id ? { toast: null } : {})), tone === 'error' ? 7000 : 3400);
+    };
+
+    const started = (command: string) => set({ last: { command, ms: 0, ok: true, at: now(), running: true } });
+    const record = (r: Ran) => set({ last: { command: r.command, ms: r.ms, ok: true, at: now() } });
+    const failed = (command: string, e: unknown) => {
+      set({ last: { command, ms: 0, ok: false, at: now(), cancelled: isSfError(e) && e.kind === 'cancelled' } });
+      if (isSfError(e) && e.kind === 'notFound') {
+        set({ firstRun: 'missing', cli: null });
+      }
+    };
+
+    const find = (username: string) => ref.current.orgs.find((o) => o.username === username) ?? null;
+
+    const saveSettings = (next: Settings) => {
+      set({ settings: next });
+      b()
+        .settingsSet(next)
+        .catch((e) => toast(`Couldn't save settings: ${errorText(e)}`, 'error'));
+    };
+
+    const patchSettings = (patch: Partial<Settings>) => saveSettings({ ...ref.current.settings, ...patch });
+
+    /** Loads the org list. A quick pass first (no status checks), then a full one. */
+    const loadOrgs = async (checkStatus: boolean) => {
+      const seq = ++listSeq.current;
+      const apply = (r: Ran) => {
+        if (seq !== listSeq.current) return;
+        const st = ref.current;
+        let fresh = normalizeOrgs(r.result, st.settings, now());
+        if (!checkStatus || st.refreshing) fresh = mergeKnownStatus(fresh, st.orgs);
+        const names = new Set(fresh.map((o) => o.username));
+        const selected = Object.fromEntries(Object.entries(st.selected).filter(([u]) => names.has(u)));
+        set({ orgs: fresh, loaded: true, listError: null, selected, inspect: st.inspect && names.has(st.inspect) ? st.inspect : null });
+      };
+      try {
+        if (!checkStatus || !ref.current.loaded) {
+          started(`${cmd.list} --skip-connection-status`);
+          const quick = await b().orgList(false);
+          record(quick);
+          apply(quick);
+        }
+        if (!checkStatus) return;
+        set({ refreshing: true });
+        started(cmd.list);
+        const full = await b().orgList(true);
+        record(full);
+        set({ refreshing: false });
+        apply(full);
+      } catch (e) {
+        set({ refreshing: false, loaded: true });
+        failed(cmd.list, e);
+        if (!(isSfError(e) && e.kind === 'notFound')) {
+          set({ listError: errorText(e) });
+          toast(`Couldn't load connections: ${errorText(e)}`, 'error');
+        }
+      }
+    };
+
+    const touch = (username: string) => {
+      patchSettings({ lastUsed: { ...ref.current.settings.lastUsed, [username]: now() } });
+      set((p) => ({ orgs: p.orgs.map((o) => (o.username === username ? { ...o, lastUsedMs: now() } : o)) }));
+    };
+
+    const markStatus = (username: string, status: Org['status'], label?: string) =>
+      set((p) => ({ orgs: p.orgs.map((o) => (o.username === username ? { ...o, status, statusLabel: label ?? STATUS[status].label } : o)) }));
+
+    const autoUpdateCheck = async () => {
+      let last = 0;
+      try {
+        last = Number(localStorage.getItem(UPDATE_CHECK_KEY) ?? 0);
+      } catch {
+        /* storage can be unavailable */
+      }
+      if (now() - last < 24 * 3600 * 1000) return;
+      try {
+        localStorage.setItem(UPDATE_CHECK_KEY, String(now()));
+      } catch {
+        /* fine */
+      }
+      try {
+        const u = await b().appCheckUpdate();
+        appUpdate.current = u;
+        if (u) set({ appUpd: { state: 'available', version: u.version } });
+      } catch {
+        /* quiet: a daily check shouldn't nag */
+      }
+      const cli = ref.current.cli;
+      if (cli?.version) {
+        try {
+          const latest = await b().cliLatest();
+          if (newer(latest, cli.version)) set({ cliUpd: { state: 'available', latest } });
+        } catch {
+          /* quiet */
+        }
+      }
+    };
+
+    return {
+      set,
+      toast,
+
+      async refresh() {
+        await loadOrgs(true);
+      },
+
+      async openOrg(o, page = 'home', priv = false) {
+        const line = cmd.open(o, page, priv);
+        started(line);
+        toast(page === 'setup' ? `Opening Setup in ${o.name}` : priv ? `Opening ${o.name} in a private window` : `Opening ${o.name} in your browser`);
+        try {
+          record(await b().orgOpen(o.target, page, priv));
+          touch(o.username);
+        } catch (e) {
+          failed(line, e);
+          toast(`Couldn't open ${o.name}: ${errorText(e)}`, 'error');
+        }
+      },
+
+      setActive(username) {
+        const o = find(username);
+        if (!o) return;
+        patchSettings({ activeUsername: username });
+        set({ pop: null });
+        toast(`${o.name} is now the active connection`);
+      },
+
+      async checkOne(o) {
+        const line = cmd.display(o);
+        set((p) => ({ checking: [...p.checking, o.username] }));
+        started(line);
+        try {
+          const r = await b().orgDisplay(o.target);
+          record(r);
+          const st = statusFromDisplay(r.result);
+          const status = st.status === 'unknown' ? 'connected' : st.status;
+          markStatus(o.username, status, st.label);
+          toast(`${o.name}: ${st.label ?? STATUS[status].label}`);
+        } catch (e) {
+          failed(line, e);
+          const msg = errorText(e);
+          const st = statusFromDisplay({ connectedStatus: (isSfError(e) && e.name) || msg });
+          markStatus(o.username, st.status === 'unknown' ? 'relogin' : st.status, st.label);
+          toast(`${o.name}: ${msg}`, 'error');
+        } finally {
+          set((p) => ({ checking: p.checking.filter((u) => u !== o.username) }));
+        }
+      },
+
+      async relogin(usernames) {
+        const list = usernames.map(find).filter((o): o is Org => !!o && o.kind !== 'scratch');
+        if (!list.length) {
+          toast('Scratch orgs sign in through their Dev Hub, so there is nothing to do here.');
+          return;
+        }
+        set((p) => ({ signing: [...p.signing, ...list.map((o) => o.username)] }));
+        let ok = 0;
+        for (const o of list) {
+          const url = o.instanceUrl;
+          const line = cmd.login(url, o.alias);
+          started(line);
+          try {
+            record(await b().orgLoginWeb(url, o.alias, false));
+            ok++;
+            markStatus(o.username, 'connected');
+            touch(o.username);
+          } catch (e) {
+            failed(line, e);
+            if (!(isSfError(e) && e.kind === 'cancelled')) toast(`${o.name}: ${errorText(e)}`, 'error');
+          } finally {
+            set((p) => ({ signing: p.signing.filter((u) => u !== o.username) }));
+          }
+        }
+        if (ok) toast(ok === 1 && list.length === 1 ? `${list[0].name} is connected again` : `${plural(ok, 'connection is', 'connections are')} connected again`);
+      },
+
+      askRemove(usernames) {
+        if (usernames.length) set({ dialog: 'remove', removeTargets: usernames, pop: null });
+      },
+
+      async doRemove() {
+        const list = ref.current.removeTargets.map(find).filter((o): o is Org => !!o);
+        set({ removing: true });
+        const gone: Org[] = [];
+        for (const o of list) {
+          const line = cmd.logout(o);
+          started(line);
+          try {
+            record(await b().orgLogout(o.target));
+            gone.push(o);
+          } catch (e) {
+            failed(line, e);
+            toast(`Couldn't remove ${o.name}: ${errorText(e)}`, 'error');
+          }
+        }
+        const names = new Set(gone.map((o) => o.username));
+        const st = ref.current;
+        const lostActive = !!st.settings.activeUsername && names.has(st.settings.activeUsername);
+        if (lostActive) patchSettings({ activeUsername: null });
+        set((p) => ({
+          removing: false,
+          dialog: null,
+          orgs: p.orgs.filter((o) => !names.has(o.username)),
+          selected: Object.fromEntries(Object.entries(p.selected).filter(([u]) => !names.has(u))),
+          inspect: p.inspect && names.has(p.inspect) ? null : p.inspect,
+        }));
+        if (gone.length) toast((gone.length === 1 ? `Removed ${gone[0].name}` : `Removed ${gone.length} connections`) + (lostActive ? '. Pick a new active connection.' : ''));
+      },
+
+      async cleanUp() {
+        const before = ref.current.orgs.filter((o) => o.status === 'expired');
+        started(cmd.clean);
+        try {
+          record(await b().orgClean());
+          const names = new Set(before.map((o) => o.username));
+          if (ref.current.settings.activeUsername && names.has(ref.current.settings.activeUsername)) patchSettings({ activeUsername: null });
+          set({ bannerHidden: true });
+          await loadOrgs(false);
+          toast(`Removed ${plural(before.length, 'expired scratch org', 'expired scratch orgs')}`);
+        } catch (e) {
+          failed(cmd.clean, e);
+          toast(`Couldn't clean up: ${errorText(e)}`, 'error');
+        }
+      },
+
+      openAdd() {
+        set({ dialog: 'add', pop: null, addPhase: 'form', addEnv: 'prod', addAlias: '', addDomain: '', addDefault: false, addError: null });
+      },
+
+      async startLogin() {
+        const st = ref.current;
+        const url = addInstanceUrl(st.addEnv, st.addDomain);
+        if (!validInstanceUrl(url)) {
+          set({ addError: 'Enter your My Domain address, like https://yourcompany.my.salesforce.com' });
+          return;
+        }
+        const alias = slug(st.addAlias) || null;
+        const line = cmd.login(url, alias, st.addDefault);
+        set({ addPhase: 'waiting', addError: null });
+        started(line);
+        try {
+          const r = await b().orgLoginWeb(url, alias, st.addDefault);
+          record(r);
+          const username = String((r.result as { username?: string } | null)?.username ?? '');
+          const hadActive = !!ref.current.settings.activeUsername;
+          if (!hadActive && username) patchSettings({ activeUsername: username });
+          await loadOrgs(false);
+          // The sign-in just worked, so there is no need to wait for a status check.
+          if (username) markStatus(username, 'connected');
+          set({ dialog: null, filter: 'all', query: '', inspect: username || null, aliasDraft: null });
+          const o = username ? find(username) : null;
+          toast(`Connected to ${o?.name ?? alias ?? 'your org'}${!hadActive && username ? '. It is now your active connection.' : ''}`);
+          if (username) touch(username);
+        } catch (e) {
+          failed(line, e);
+          if (isSfError(e) && e.kind === 'cancelled') return;
+          set({ addPhase: 'form', addError: errorText(e) });
+        }
+      },
+
+      closeDialog() {
+        const st = ref.current;
+        if (st.dialog === 'add' && st.addPhase === 'waiting') b().orgLoginCancel().catch(() => {});
+        set({ dialog: null });
+      },
+
+      async saveAlias() {
+        const st = ref.current;
+        const o = st.inspect ? find(st.inspect) : null;
+        const v = slug(st.aliasDraft);
+        if (!o || !v || v === o.alias) return;
+        try {
+          const r = await b().aliasSet(v, o.username, o.alias);
+          record(r);
+          set((p) => ({ aliasDraft: null, orgs: p.orgs.map((x) => (x.username === o.username ? { ...x, alias: v, name: v, target: v } : x)) }));
+          toast(`Renamed ${o.name} to ${v}`);
+        } catch (e) {
+          failed(`sf alias set ${v}=${o.username}`, e);
+          toast(`Couldn't rename: ${errorText(e)}`, 'error');
+        }
+      },
+
+      setCategory(o, kind) {
+        const categories = { ...ref.current.settings.categories };
+        if (kind === o.detectedKind) delete categories[o.username];
+        else categories[o.username] = kind;
+        patchSettings({ categories });
+        set((p) => ({ orgs: p.orgs.map((x) => (x.username === o.username ? { ...x, kind } : x)) }));
+        toast(`${o.name} moved to ${kind === 'dev' ? 'Developer orgs' : 'Production'}`);
+      },
+
+      async toggleDefault(o) {
+        const on = !o.isDefault;
+        const line = cmd.setDefault(on ? o : null);
+        started(line);
+        try {
+          record(await b().configDefault('org', on ? o.target : null));
+          set((p) => ({ orgs: p.orgs.map((x) => ({ ...x, isDefault: x.username === o.username ? on : on ? false : x.isDefault })) }));
+          toast(on ? `sf in Terminal now uses ${o.name} by default` : 'sf in Terminal has no default org now');
+        } catch (e) {
+          failed(line, e);
+          toast(`Couldn't change the default: ${errorText(e)}`, 'error');
+        }
+      },
+
+      async toggleHub(o) {
+        const on = !o.isDevHubDefault;
+        const line = cmd.setHub(on ? o : null);
+        started(line);
+        try {
+          record(await b().configDefault('devhub', on ? o.target : null));
+          set((p) => ({ orgs: p.orgs.map((x) => ({ ...x, isDevHubDefault: x.username === o.username ? on : on ? false : x.isDevHubDefault })) }));
+          toast(on ? `${o.name} is now the default Dev Hub` : 'No default Dev Hub now');
+        } catch (e) {
+          failed(line, e);
+          toast(`Couldn't change the Dev Hub: ${errorText(e)}`, 'error');
+        }
+      },
+
+      updateSettings(patch) {
+        patchSettings(patch);
+      },
+
+      async checkUpdates() {
+        set({ pop: 'upd' });
+        const st = ref.current;
+        const appBusy = ['downloading', 'ready', 'restarting'].includes(st.appUpd.state);
+        const cliBusy = st.cliUpd.state === 'updating';
+        if (!appBusy) {
+          set({ appUpd: { state: 'checking' } });
+          b()
+            .appCheckUpdate()
+            .then((u) => {
+              appUpdate.current = u;
+              set({ appUpd: u ? { state: 'available', version: u.version } : { state: 'current' } });
+            })
+            .catch((e) => set({ appUpd: { state: 'error', error: errorText(e) } }));
+        }
+        if (!cliBusy) {
+          set({ cliUpd: { state: 'checking' } });
+          try {
+            const [info, latest] = await Promise.all([b().cliRescan(), b().cliLatest()]);
+            set({ cli: info });
+            if (!info.found) {
+              set({ cliUpd: { state: 'idle' }, firstRun: 'missing' });
+              return;
+            }
+            set({ cliUpd: info.version && newer(latest, info.version) ? { state: 'available', latest } : { state: 'current', latest } });
+          } catch (e) {
+            set({ cliUpd: { state: 'error', error: errorText(e) } });
+          }
+        }
+        try {
+          localStorage.setItem(UPDATE_CHECK_KEY, String(now()));
+        } catch {
+          /* fine */
+        }
+      },
+
+      async runAppUpdate() {
+        const u = appUpdate.current;
+        if (!u) return;
+        set({ appUpd: { state: 'downloading', version: u.version, pct: 0 } });
+        try {
+          await u.install((pct) => set({ appUpd: { state: 'downloading', version: u.version, pct } }));
+          set({ appUpd: { state: 'ready', version: u.version } });
+        } catch (e) {
+          set({ appUpd: { state: 'error', error: errorText(e) } });
+        }
+      },
+
+      async restartApp() {
+        const v = ref.current.appUpd.version;
+        set({ appUpd: { state: 'restarting', version: v } });
+        try {
+          await b().appRestart();
+          // Only the browser preview gets here; the real app restarts.
+          const ver = await b().appVersion();
+          set({ appVersion: ver, appUpd: { state: 'current' } });
+          toast(`sfDesk restarted on version ${ver}`);
+        } catch (e) {
+          set({ appUpd: { state: 'error', error: errorText(e) } });
+        }
+      },
+
+      async runCliUpdate() {
+        const latest = ref.current.cliUpd.latest;
+        set({ cliUpd: { state: 'updating', latest } });
+        const line = ref.current.cli?.npmInstall ? 'npm install --global @salesforce/cli@latest' : 'sf update stable';
+        started(line);
+        try {
+          record(await b().cliUpdate());
+          const info = await b().cliRescan();
+          set({ cli: info, cliUpd: { state: 'current', latest } });
+          toast(`Salesforce CLI is now version ${info.version ?? latest}`);
+        } catch (e) {
+          failed(line, e);
+          set({ cliUpd: { state: 'error', latest, error: errorText(e) } });
+        }
+      },
+
+      async installCli() {
+        set({ firstRun: 'installing', installStep: 0, installError: null });
+        try {
+          const info = await b().cliInstall((step) => set({ installStep: step }));
+          set({ cli: info, firstRun: 'done', installStep: 4, cliUpd: { state: 'idle' } });
+        } catch (e) {
+          set({ firstRun: 'missing', installError: errorText(e) });
+        }
+      },
+
+      async locateCli() {
+        const path = ref.current.locatePath.trim();
+        if (!path) {
+          set({ locateError: 'Paste the full path to sf, for example /usr/local/bin/sf' });
+          return;
+        }
+        try {
+          const info = await b().cliLocate(path);
+          if (!info.found) {
+            set({ locateError: "That didn't work. Check the path and try again." });
+            return;
+          }
+          set({ cli: info, firstRun: 'found', locateError: null });
+        } catch (e) {
+          set({ locateError: errorText(e) });
+        }
+      },
+
+      async rescanCli() {
+        set({ firstRun: 'checking', installError: null });
+        try {
+          const info = await b().cliRescan();
+          set({ cli: info, firstRun: info.found ? 'found' : 'missing' });
+        } catch (e) {
+          set({ firstRun: 'missing', installError: errorText(e) });
+        }
+      },
+
+      async finishFirstRun() {
+        set({ firstRun: null, loaded: false, orgs: [] });
+        await loadOrgs(true);
+        autoUpdateCheck();
+      },
+
+      openUrl(url) {
+        b()
+          .openUrl(url)
+          .catch((e) => toast(errorText(e), 'error'));
+      },
+
+      toggleSelect(username) {
+        set((p) => {
+          const next = { ...p.selected };
+          if (next[username]) delete next[username];
+          else next[username] = true;
+          return { selected: next };
+        });
+      },
+
+      selectMany(usernames, on) {
+        set((p) => {
+          const next = { ...p.selected };
+          for (const u of usernames) {
+            if (on) next[u] = true;
+            else delete next[u];
+          }
+          return { selected: next };
+        });
+      },
+
+      // Used once at start.
+      async boot() {
+        be.current = await getBackend();
+        setNative(be.current.native);
+        const [settings, appVersion] = await Promise.all([b().settingsGet().catch(() => DEFAULT_SETTINGS), b().appVersion().catch(() => '')]);
+        set({ settings, appVersion, booted: true, firstRun: 'checking' });
+        let info: CliInfo;
+        try {
+          info = await b().cliInfo();
+        } catch (e) {
+          set({ firstRun: 'missing', installError: errorText(e) });
+          return;
+        }
+        set({ cli: info });
+        if (!info.found) {
+          set({ firstRun: 'missing' });
+          return;
+        }
+        set({ firstRun: null });
+        await loadOrgs(true);
+        if (ref.current.settings.autoUpdateCheck) autoUpdateCheck();
+      },
+    } as Actions & { boot(): Promise<void> };
+  }, [set]);
+
+  useEffect(() => {
+    (act as Actions & { boot(): Promise<void> }).boot();
+  }, [act]);
+
+  const value = useMemo(() => ({ s, act, native }), [s, act, native]);
+  return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
+}
+
+/** The status to show right now, including in-flight checks and sign-ins. */
+export function liveStatus(s: State, o: Org): { status: Org['status']; label: string } {
+  if (s.signing.includes(o.username)) return { status: 'signing', label: STATUS.signing.label };
+  if (s.checking.includes(o.username) || (s.refreshing && o.kind !== 'scratch' && o.status !== 'expired')) {
+    return { status: 'checking', label: STATUS.checking.label };
+  }
+  return { status: o.status, label: o.statusLabel };
+}

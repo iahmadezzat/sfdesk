@@ -1,0 +1,47 @@
+mod commands;
+mod install;
+mod settings;
+mod sf;
+
+use commands::AppState;
+use settings::Settings;
+use tauri::Manager;
+
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .setup(|app| {
+            let dir = app.path().app_config_dir()?;
+            let settings = Settings::load(&dir);
+            app.manage(AppState {
+                sf: tokio::sync::Mutex::new(None),
+                settings: std::sync::Mutex::new(settings),
+                dir,
+                login_cancel: std::sync::Mutex::new(None),
+            });
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::cli_info,
+            commands::cli_rescan,
+            commands::cli_locate,
+            commands::cli_latest,
+            commands::cli_update,
+            commands::cli_install,
+            commands::org_list,
+            commands::org_display,
+            commands::org_open,
+            commands::org_login_web,
+            commands::org_login_cancel,
+            commands::org_logout,
+            commands::org_clean,
+            commands::alias_set,
+            commands::config_default,
+            commands::settings_get,
+            commands::settings_set,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running sfDesk");
+}
