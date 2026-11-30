@@ -1,5 +1,5 @@
 import { FileJson, Plus, TriangleAlert, X } from 'lucide-react';
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { KINDS, plural, slug } from '../lib/orgs';
 import { buildDefinition, EDITIONS, FEATURES, settingsCount, type EditionKey } from '../lib/scratch';
 import type { Org } from '../lib/types';
@@ -253,6 +253,37 @@ function Field({ id, label, children, hint }: { id: string; label: string; child
   );
 }
 
+/** A scratch org's life in days (1 to 30). It can be cleared and typed freely, and settles into range when you leave it. */
+function DaysInput({ id, value, onChange }: { id: string; value: number; onChange: (days: number) => void }) {
+  const { t } = useUi();
+  const [draft, setDraft] = useState(String(value));
+  useEffect(() => setDraft(String(value)), [value]);
+  const valid = (n: number) => Number.isInteger(n) && n >= 1 && n <= 30;
+  return (
+    <input
+      id={id}
+      type="number"
+      inputMode="numeric"
+      min={1}
+      max={30}
+      step={1}
+      value={draft}
+      onChange={(e) => {
+        const v = e.target.value;
+        setDraft(v);
+        if (v.trim() !== '' && valid(Number(v))) onChange(Number(v));
+      }}
+      onBlur={() => {
+        const n = Math.round(Number(draft));
+        const next = draft.trim() === '' || !Number.isFinite(n) ? value : Math.min(30, Math.max(1, n));
+        setDraft(String(next));
+        if (next !== value) onChange(next);
+      }}
+      style={{ ...fieldStyle(t), width: 70 }}
+    />
+  );
+}
+
 export function ScratchDialog() {
   const { s, act } = useStore();
   const { t } = useUi();
@@ -312,15 +343,7 @@ export function ScratchDialog() {
                 </Field>
                 <Field id="od-sc-days" label="Lasts">
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <input
-                      id="od-sc-days"
-                      type="number"
-                      min={1}
-                      max={30}
-                      value={f.days}
-                      onChange={(e) => act.setScratch({ days: Number(e.target.value) })}
-                      style={{ ...fieldStyle(t), width: 70 }}
-                    />
+                    <DaysInput id="od-sc-days" value={f.days} onChange={(days) => act.setScratch({ days })} />
                     <span style={{ fontSize: 13, color: t.text2 }}>days</span>
                   </div>
                 </Field>
