@@ -349,22 +349,33 @@ function debugValue(expr: string, n: number, user: string): string {
       if (/Date(Time)?\.(today|now)\(\)/.test(x)) return '2026-11-30 14:05:00';
       if (/^\d+(\.\d+)?$/.test(x)) return x;
       if (/^(true|false|null)$/.test(x)) return x;
-      if (/^(i|j|k|n|x|y|count|total|sum|size|num)$/i.test(x)) return String(n + 1);
+      if (/^(i|j|k|n|x|y|count|total|sum|size|num)$/i.test(x)) return String(n);
       if (/^[a-z]\w*$/i.test(x)) return `(Account:{Id=${sfId('Account', n)}, Name=${COMPANIES[n % COMPANIES.length]}})`;
       return x;
     })
     .join('');
 }
 
-/** The lines of the script that a for loop repeats, by the line its body starts on. */
-function loopLines(code: string): Set<number> {
-  const inLoop = new Set<number>();
-  const lines = code.split('\n');
-  const stack: boolean[] = [];
-  lines.forEach((text, i) => {
-    if (stack.some(Boolean)) inLoop.add(i + 1);
+/**
+ * Lines inside a for loop, with how many times the loop runs and where its
+ * counter starts: `for (Integer i = 0; i < 3; i++)` runs 3 times from 0.
+ * Loops over a list run 5 times, like the 5 accounts the preview returns.
+ */
+function loopLines(code: string): Map<number, { times: number; start: number }> {
+  const inLoop = new Map<number, { times: number; start: number }>();
+  const stack: ({ times: number; start: number } | null)[] = [];
+  code.split('\n').forEach((text, i) => {
+    const loop = stack.find(Boolean);
+    if (loop) inLoop.set(i + 1, loop);
     for (let k = 0; k < text.length; k++) {
-      if (text[k] === '{') stack.push(/\bfor\s*\(/.test(text.slice(0, k)));
+      if (text[k] === '{') {
+        const head = text.slice(0, k);
+        const counted = /\bfor\s*\(\s*\w+\s+(\w+)\s*=\s*(\d+)\s*;\s*\1\s*(<=?)\s*(\d+)/.exec(head);
+        if (counted) {
+          const start = Number(counted[2]);
+          stack.push({ start, times: Math.max(0, Math.min(20, Number(counted[4]) - start + (counted[3] === '<=' ? 1 : 0))) });
+        } else stack.push(/\bfor\s*\(/.test(head) ? { times: 5, start: 0 } : null);
+      }
       if (text[k] === '}') stack.pop();
     }
   });
@@ -405,7 +416,8 @@ export function mockApex(code: string, user: string): ApexResult {
     const text = lines[i];
     const trimmed = text.trim();
     if (!trimmed || trimmed.startsWith('//') || trimmed === '}' || trimmed === '{') continue;
-    const times = repeat.has(n) ? 5 : 1;
+    const loop = repeat.get(n);
+    const times = loop ? loop.times : 1;
     for (let r = 0; r < times && !thrown; r++) {
       stamp('STATEMENT_EXECUTE', `[${n}]`);
       const soql = /\[\s*(SELECT[^\]]+)\]/i.exec(text);
@@ -426,7 +438,7 @@ export function mockApex(code: string, user: string): ApexResult {
       const debug = /System\.debug\s*\(\s*(?:LoggingLevel\.(\w+)\s*,\s*)?([\s\S]*)\)\s*;\s*$/.exec(text);
       if (debug) {
         const level = (debug[1] ?? 'DEBUG').toUpperCase();
-        stamp('USER_DEBUG', `[${n}]|${level}|${debugValue(debug[2], r + i, user)}`);
+        stamp('USER_DEBUG', `[${n}]|${level}|${debugValue(debug[2], loop ? loop.start + r : i, user)}`);
       }
       const thr = /\bthrow\s+new\s+(\w+(?:\.\w+)?)\s*\(\s*'((?:[^'\\]|\\.)*)'/.exec(text);
       if (thr) thrown = { line: n, column: text.indexOf('throw') + 1, type: thr[1], message: thr[2] };

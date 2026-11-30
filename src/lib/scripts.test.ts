@@ -129,7 +129,11 @@ describe('Apex debug logs', () => {
     const ok = mockApex("for (Integer i = 0; i < 2; i++) {\n    System.debug('hi ' + i);\n}\nSystem.debug(LoggingLevel.WARN, 'done');", 'me@x.example');
     expect(ok.success).toBe(true);
     const debug = filterLog(parseLog(ok.logs ?? ''), true, '');
-    expect(debug.map((x) => x.level)).toEqual(['DEBUG', 'DEBUG', 'DEBUG', 'DEBUG', 'DEBUG', 'WARN']);
+    expect(debug.map((x) => [x.level, x.text])).toEqual([
+      ['DEBUG', 'hi 0'],
+      ['DEBUG', 'hi 1'],
+      ['WARN', 'done'],
+    ]);
     const bad = mockApex('if (true) {\n  System.debug(1);\n', 'me@x.example');
     expect(bad).toMatchObject({ success: false, compiled: false });
     const thrown = mockApex('Integer x = 1;\nInteger y = x / 0;', 'me@x.example');
