@@ -187,7 +187,8 @@ export function tokens(platform: Platform, theme: Theme, a: Accent): Tokens {
     t.insShadow = dark ? 'inset 0 1px 0 rgba(255,255,255,0.08), 0 8px 24px rgba(0,0,0,0.3)' : 'inset 0 1px 0 rgba(255,255,255,0.8), 0 8px 24px rgba(30,40,70,0.12)';
   } else {
     t.insPad = '0';
-    t.insOuterBg = t.contentBg;
+    // The panel sits inside the content area, which already has this background.
+    t.insOuterBg = 'transparent';
     t.insOuterBorder = `1px solid ${t.divider}`;
     t.insRadius = '0';
     t.insBg = 'transparent';

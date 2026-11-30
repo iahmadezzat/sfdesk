@@ -32,10 +32,13 @@ export function Header() {
       : `${plural(s.orgs.length, 'connection', 'connections')} · ${active ? `Active: ${active.name}` : 'No active connection'}`;
 
   return (
-    <div data-tauri-drag-region style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, padding: pad }}>
-      <div data-tauri-drag-region style={{ flex: '1 1 200px', minWidth: 0 }}>
-        <h1 style={{ margin: 0, fontSize: t.h1, lineHeight: 1.2, fontWeight: Number(t.h1w), letterSpacing: '-0.01em' }}>Connections</h1>
-        <p style={{ margin: '3px 0 0', fontSize: 12.5, color: t.text2 }}>{summary}</p>
+    // One line across the details panel too, so its buttons stay put when panels open and close.
+    <div data-tauri-drag-region className="od-toolbar" style={{ flex: '0 0 auto', display: 'flex', alignItems: 'center', gap: 10, padding: pad }}>
+      <div data-tauri-drag-region style={{ flex: '1 1 auto', minWidth: 0 }}>
+        <h1 style={{ margin: 0, fontSize: t.h1, lineHeight: 1.2, fontWeight: Number(t.h1w), letterSpacing: '-0.01em', whiteSpace: 'nowrap' }}>Connections</h1>
+        <p title={summary} style={{ margin: '3px 0 0', fontSize: 12.5, color: t.text2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+          {summary}
+        </p>
       </div>
       <label
         style={{
@@ -46,7 +49,7 @@ export function Header() {
           height: 32,
           padding: '0 12px',
           flex: '0 1 260px',
-          minWidth: 170,
+          minWidth: 140,
           boxSizing: 'border-box',
           borderRadius: t.searchRadius,
           background: t.fieldBg,
@@ -72,7 +75,7 @@ export function Header() {
         disabled={s.refreshing || !s.loaded}
         aria-label="Refresh status"
         title="Refresh status"
-        style={{ width: 32, height: 32, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', borderRadius: t.btnRadius, border: t.btnBorder, background: t.btnBg, boxShadow: t.btnShadow, color: t.text }}
+        style={{ flex: '0 0 auto', width: 32, height: 32, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', borderRadius: t.btnRadius, border: t.btnBorder, background: t.btnBg, boxShadow: t.btnShadow, color: t.text }}
       >
         <RefreshCw size={15} strokeWidth={2} aria-hidden style={s.refreshing ? { animation: 'od-spin 1s linear infinite' } : undefined} />
       </button>
@@ -87,14 +90,14 @@ export function Header() {
         ]}
       />
       {devHubs(s.orgs).length > 0 && (
-        <SecondaryButton onClick={() => act.openScratch()} style={{ padding: '0 12px 0 10px' }}>
+        <SecondaryButton className="od-tb-scratch" onClick={() => act.openScratch()} aria-label="New scratch org" title="New scratch org" style={{ flex: '0 0 auto', padding: '0 12px 0 10px' }}>
           <FlaskConical size={15} strokeWidth={2} aria-hidden />
-          <span>New scratch org</span>
+          <span className="od-tb-text">New scratch org</span>
         </SecondaryButton>
       )}
-      <PrimaryButton onClick={() => act.openAdd()} style={{ padding: '0 14px 0 10px' }}>
+      <PrimaryButton className="od-tb-add" onClick={() => act.openAdd()} aria-label="Add connection" title="Add connection" style={{ flex: '0 0 auto', padding: '0 14px 0 10px' }}>
         <Plus size={15} strokeWidth={2.4} aria-hidden />
-        <span>Add connection</span>
+        <span className="od-tb-text">Add connection</span>
       </PrimaryButton>
     </div>
   );

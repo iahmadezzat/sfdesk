@@ -202,11 +202,12 @@ export function KindAvatar({ kind, size = 30, letter, radius }: { kind: Kind; si
         display: 'inline-flex',
         alignItems: 'center',
         justifyContent: 'center',
-        fontSize: size >= 36 ? 15 : size >= 28 ? 12 : 11.5,
+        fontSize: size >= 36 ? 15 : size >= 28 ? 13 : size >= 20 ? 11.5 : 10,
         fontWeight: 700,
       }}
     >
-      {letter ? KINDS[kind].initial : <KindIcon kind={kind} size={Math.round(size * 0.53)} />}
+      {/* The letter's box is trimmed to its capital height, so it sits in the exact middle. */}
+      {letter ? <span className="od-letter">{KINDS[kind].initial}</span> : <KindIcon kind={kind} size={Math.round(size * 0.53)} />}
     </span>
   );
 }

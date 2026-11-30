@@ -224,7 +224,7 @@ export function MenuButton({ Icon, label, items, iconOnly }: { Icon: LucideIcon;
     return () => document.removeEventListener('mousedown', away);
   }, [open]);
   return (
-    <span ref={box} style={{ position: 'relative' }}>
+    <span ref={box} style={{ position: 'relative', flex: '0 0 auto' }}>
       <SecondaryButton
         aria-haspopup="menu"
         aria-expanded={open}

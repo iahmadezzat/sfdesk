@@ -17,12 +17,12 @@ export const PAGES: { view: View; label: string; Icon: typeof Table2 }[] = [
 /**
  * Width of the sidebar, including its outer padding. Collapsed, it becomes a rail
  * of icons. On macOS the rail is centered on the window buttons so they sit
- * inside it with even space on both sides; on Windows it is 48 px, like the
- * system's own navigation pane.
+ * inside it with even space on both sides; on Windows it is 72 px, wide enough
+ * for the active connection's name under its badge.
  */
 export function sidebarWidth(mac: boolean, collapsed: boolean, b: WindowButtons): number {
   if (mac) return collapsed ? Math.round(b.left + b.right) : 236;
-  return collapsed ? 48 : 248;
+  return collapsed ? 72 : 248;
 }
 
 /** Where popovers opened from the bottom of the sidebar start: beside the rail, or over the full sidebar. */
@@ -154,37 +154,41 @@ export function Sidebar() {
           <>
             <button
               {...pickerProps}
+              className="od-act"
               title={active ? `Active connection: ${active.name}` : 'Choose the active connection'}
-              style={{ position: 'relative', flex: '0 0 auto', width: 40, height: 40, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', border: 0, borderRadius: t.navRadius, background: 'transparent', color: t.sideText }}
+              style={{ flex: '0 0 auto', width: 'calc(100% - 8px)', minHeight: 46, padding: '6px 2px 5px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 4, border: 0, borderRadius: t.navRadius, background: 'transparent', color: t.sideText }}
             >
               {active ? (
                 <>
-                  <KindAvatar kind={active.kind} size={28} letter />
-                  <span style={{ position: 'absolute', right: 3, bottom: 3, display: 'inline-flex', padding: 1.5, borderRadius: '50%', background: t.winBg.startsWith('linear') ? '#ffffff' : t.contentBg }}>
-                    <StatusDot status={active.status} size={8} />
+                  <span style={{ position: 'relative', display: 'inline-flex' }}>
+                    <KindAvatar kind={active.kind} size={34} letter />
+                    <span style={{ position: 'absolute', right: -3, bottom: -3, display: 'inline-flex', padding: 2, borderRadius: '50%', background: t.winBg.startsWith('linear') ? '#ffffff' : t.contentBg }}>
+                      <StatusDot status={active.status} size={8} />
+                    </span>
                   </span>
+                  <span style={{ maxWidth: '100%', fontSize: 11, lineHeight: 1.25, fontWeight: 600, textAlign: 'center', overflowWrap: 'anywhere', display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden' }}>{active.name}</span>
                 </>
               ) : (
-                <ChevronsUpDown size={17} strokeWidth={2} aria-hidden />
+                <ChevronsUpDown size={20} strokeWidth={2} aria-hidden />
               )}
             </button>
-            <span aria-hidden style={{ width: 24, height: 1, margin: '6px 0', background: t.sideDivider, opacity: 0.6 }} />
+            <span aria-hidden style={{ width: 28, height: 1, margin: '6px 0', background: t.sideDivider, opacity: 0.6 }} />
             {PAGES.map(({ view, label, Icon }, i) => (
               <RailButton key={view} label={view === 'connections' ? `${label}, ${s.orgs.length}` : label} tip={`${label} (${pageShortcut(mac, i)})`} current={s.view === view} onClick={() => act.showView(view)}>
                 {!mac && s.view === view && pill}
-                <Icon size={18} strokeWidth={1.8} aria-hidden />
+                <Icon size={RAIL_ICON} strokeWidth={1.8} aria-hidden />
               </RailButton>
             ))}
             <div style={{ flex: '1 1 24px', alignSelf: 'stretch' }} />
             <RailButton label={anyUpdate ? 'Check for updates. An update is available' : 'Check for updates'} tip={anyUpdate ? 'Update available' : 'Check for updates'} onClick={() => togglePop('upd')} expanded={s.pop === 'upd'}>
-              <Download size={18} strokeWidth={1.8} aria-hidden />
-              {anyUpdate && <span aria-hidden style={{ position: 'absolute', top: 8, right: 8, width: 7, height: 7, borderRadius: '50%', background: t.accent }} />}
+              <Download size={RAIL_ICON} strokeWidth={1.8} aria-hidden />
+              {anyUpdate && <span aria-hidden style={{ position: 'absolute', top: 9, right: 9, width: 8, height: 8, borderRadius: '50%', background: t.accent }} />}
             </RailButton>
             <RailButton label="About sfDesk" tip="About sfDesk" onClick={() => act.set({ dialog: 'about', pop: null })}>
-              <Info size={18} strokeWidth={1.8} aria-hidden />
+              <Info size={RAIL_ICON} strokeWidth={1.8} aria-hidden />
             </RailButton>
             <RailButton label="Settings" tip={`Settings (${mac ? '⌘,' : 'Ctrl+,'})`} onClick={() => togglePop('settings')} expanded={s.pop === 'settings'}>
-              <Gear size={18} strokeWidth={1.8} aria-hidden />
+              <Gear size={RAIL_ICON} strokeWidth={1.8} aria-hidden />
             </RailButton>
           </>
         ) : (
@@ -328,6 +332,10 @@ function NavItem({ current, onClick, pill, title, children }: { current: boolean
 }
 
 /** A square, icon-only button in the rail, with its name as a tooltip. */
+/** Icons in the collapsed sidebar, and the square buttons that hold them. */
+const RAIL_ICON = 22;
+const RAIL_BUTTON = 46;
+
 function RailButton({ label, tip, onClick, current, expanded, children }: { label: string; tip: string; onClick?: () => void; current?: boolean; expanded?: boolean; children: ReactNode }) {
   const { t } = useUi();
   return (
@@ -343,8 +351,8 @@ function RailButton({ label, tip, onClick, current, expanded, children }: { labe
       style={{
         position: 'relative',
         flex: '0 0 auto',
-        width: 40,
-        height: 40,
+        width: RAIL_BUTTON,
+        height: RAIL_BUTTON,
         padding: 0,
         display: 'inline-flex',
         alignItems: 'center',

@@ -217,13 +217,12 @@ function Shell() {
       ) : (
         <div style={{ flex: '1 1 auto', display: 'flex', minHeight: 0, position: 'relative' }}>
           <Sidebar />
-          <main
+          <div
             style={{
               flex: '1 1 auto',
               minWidth: 0,
               display: 'flex',
               flexDirection: 'column',
-              position: 'relative',
               background: t.contentBg,
               border: t.contentBorder,
               borderRight: 0,
@@ -231,25 +230,30 @@ function Shell() {
               borderRadius: t.contentRadius,
             }}
           >
-            {onConnections && (
-              <>
-                <Header />
-                <Filters />
-                <ExpiredBanner />
-                {/* Room at the bottom only while the floating selection bar is showing. */}
-                <div style={{ flex: '1 1 auto', minHeight: 0, overflow: 'auto', padding: `0 10px ${hasSelection ? 72 : 12}px` }}>
-                  <OrgTable />
-                </div>
-              </>
-            )}
-            {opened.current.has('query') && <QueryView visible={s.view === 'query'} />}
-            {opened.current.has('graphql') && <GraphqlView visible={s.view === 'graphql'} />}
-            {opened.current.has('apex') && <ApexView visible={s.view === 'apex'} />}
-            <LastCommand />
-            {onConnections && <BulkBar />}
-            <Toast />
-          </main>
-          {inspected && <Inspector o={inspected} overlay={!wide} />}
+            {/* The Connections toolbar spans the details panel too, so its buttons stay put when the panel opens. */}
+            {onConnections && <Header />}
+            <div style={{ flex: '1 1 auto', display: 'flex', minHeight: 0, position: 'relative' }}>
+              <main style={{ flex: '1 1 auto', minWidth: 0, display: 'flex', flexDirection: 'column', position: 'relative' }}>
+                {onConnections && (
+                  <>
+                    <Filters />
+                    <ExpiredBanner />
+                    {/* Room at the bottom only while the floating selection bar is showing. */}
+                    <div style={{ flex: '1 1 auto', minHeight: 0, overflow: 'auto', padding: `0 10px ${hasSelection ? 72 : 12}px` }}>
+                      <OrgTable />
+                    </div>
+                  </>
+                )}
+                {opened.current.has('query') && <QueryView visible={s.view === 'query'} />}
+                {opened.current.has('graphql') && <GraphqlView visible={s.view === 'graphql'} />}
+                {opened.current.has('apex') && <ApexView visible={s.view === 'apex'} />}
+                <LastCommand />
+                {onConnections && <BulkBar />}
+                <Toast />
+              </main>
+              {inspected && <Inspector o={inspected} overlay={!wide} />}
+            </div>
+          </div>
         </div>
       )}
 
