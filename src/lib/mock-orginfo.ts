@@ -59,7 +59,8 @@ export function mockOverview(o: MockOrgRef) {
             : o.alias === 'partner-demo'
               ? { ...base, name: 'Partner Demo Co', instance: 'EU45', city: 'Dublin', state: null, country: 'IE', timeZone: 'Europe/Dublin', locale: 'en_IE', currency: 'EUR', language: 'en_US', fiscalYearStart: 1 }
               : base;
-  return { org, release: { version: '68.0', label: "Winter '27" } };
+  // Sandboxes get the next release a few weeks early.
+  return { org, release: shape === 'sandbox' ? { version: '69.0', label: "Spring '27" } : { version: '68.0', label: "Winter '27" } };
 }
 
 /** [name, max, remaining] for an Enterprise Edition org with about 150 licenses. */
@@ -267,7 +268,25 @@ export function mockPackages(o: MockOrgRef) {
   ];
   if (shape === 'developer' || shape === 'scratch') return [];
   if (shape === 'devhub') return all.slice(1, 2);
+  // A sandbox tries a newer CPQ and a tool that isn't in production yet, and was refreshed before Account Engagement was installed.
+  if (shape === 'sandbox')
+    return [
+      ...all.filter((p) => p.namespace !== 'pi').map((p) => (p.namespace === 'SBQQ' ? { ...p, versionId: '04t4N000000Cpq2AAA', versionName: "Spring '27", version: '254.0.0' } : p.namespace === 'acme_core' ? { ...p, versionId: '04t5j000000Acm3AAA', versionName: 'Ver 1.13', version: '1.13.0.2' } : p)),
+      { id: '0A35j000000Pkg9AAA', packageId: '0Ho5j000000Acm9CAC', name: 'Acme Release Tools', namespace: 'acme_rt', versionId: '04t5j000000Art1AAA', versionName: 'Ver 0.3 (Beta 2)', version: '0.3.0.2' },
+    ];
   return all;
+}
+
+/** How a preview org's Apex coverage differs from production's: other percentages, and classes added or removed since. */
+export function mockCoverageShift<T extends { name: string; trigger?: boolean; pct: number }>(o: MockOrgRef, items: T[], make: (name: string, pct: number) => T): { orgWide: number; items: T[] } {
+  const shape = shapeOf(o);
+  if (shape === 'sandbox') {
+    const pct: Record<string, number> = { BillingCallout: 78, OpportunityController: 71, LeadConversionService: 66, QuoteBuilderController: 74, CampaignMemberTrigger: 75 };
+    const gone = new Set(['LegacyImportUtil', 'DataCleanupScheduler']);
+    return { orgWide: 82, items: [...items.filter((c) => !gone.has(c.name)).map((c) => (pct[c.name] !== undefined ? { ...c, pct: pct[c.name] } : c)), make('PaymentRetryJob', 58), make('RenewalForecastService', 83)] };
+  }
+  if (shape === 'developer' || shape === 'scratch') return { orgWide: 64, items: items.filter((c) => /^(Account|Contact|Opportunity)/.test(c.name)).map((c) => ({ ...c, pct: Math.max(0, c.pct - 18) })) };
+  return { orgWide: 78, items };
 }
 
 /** Digital Wallet cards for orgs that would have them (Enterprise with Data 360). */

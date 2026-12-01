@@ -67,17 +67,19 @@ import {
   type Overview,
   type ProfileCount,
 } from '../lib/orginfo';
+import { normalizeCoverage } from '../lib/tests';
 import type { Org, Ran } from '../lib/types';
-import { cmd, useStore } from '../state/store';
+import { cmd, useRequest, useStore } from '../state/store';
 import { useUi } from '../theme/theme';
 import { useTick } from './Overlays';
 import { NoConnection, PageShell, Placeholder, RunError, useCopy, useRemembered } from './Page';
 import { Badge, Meter, SearchField, Select, StatCard, Tabs, ago } from './Panels';
 import { HealthTab } from './OrgHealth';
+import { CompareTab } from './OrgCompare';
 import { Card, LinkButton, Loading, Muted, Toggle, solid, type Loaded } from './OrgInfoParts';
 import { IconButton, Spinner } from './ui';
 
-type Tab = 'overview' | 'health' | 'limits' | 'licenses' | 'packages' | 'wallet';
+type Tab = 'overview' | 'health' | 'limits' | 'licenses' | 'packages' | 'wallet' | 'compare';
 
 interface Prefs {
   tab: Tab;
@@ -86,6 +88,9 @@ interface Prefs {
   sort: LimitSort;
   licenseSort: LicenseSort;
   allLicenses: boolean;
+  /** The org the Compare tab sets next to the active connection. */
+  compareWith: string | null;
+  compareSame: boolean;
 }
 
 const SORT_KEYS: LimitSortKey[] = ['label', 'category', 'used', 'max', 'remaining', 'share'];
@@ -94,12 +99,14 @@ function loadPrefs(v: unknown): Prefs {
   const r = (v ?? {}) as Partial<Prefs>;
   const sort = r.sort && SORT_KEYS.includes(r.sort.key) && (r.sort.dir === 'asc' || r.sort.dir === 'desc') ? r.sort : { key: 'share' as const, dir: 'desc' as const };
   return {
-    tab: (['overview', 'health', 'limits', 'licenses', 'packages', 'wallet'] as Tab[]).includes(r.tab as Tab) ? (r.tab as Tab) : 'overview',
+    tab: (['overview', 'health', 'limits', 'licenses', 'packages', 'wallet', 'compare'] as Tab[]).includes(r.tab as Tab) ? (r.tab as Tab) : 'overview',
     category: LIMIT_CATEGORIES.some((c) => c.key === r.category) ? (r.category as LimitCategory) : 'all',
     showUnavailable: r.showUnavailable === true,
     sort,
     licenseSort: r.licenseSort === 'name' || r.licenseSort === 'total' ? r.licenseSort : 'share',
     allLicenses: r.allLicenses === true,
+    compareWith: typeof r.compareWith === 'string' && r.compareWith ? r.compareWith : null,
+    compareSame: r.compareSame === true,
   };
 }
 
@@ -151,8 +158,21 @@ export function OrgInfoView({ visible }: { visible: boolean }) {
   const packages = useOrgData(active, cmd.orgPackages, (b, target) => b.orgPackages(target), normalizePackages, false);
   const wallet = useOrgData(active, cmd.orgWallet, (b, target) => b.orgWallet(target), normalizeWallet, false);
   const health = useOrgData(active, cmd.orgHealth, (b, target) => b.orgHealth(target), normalizeHealth, false);
+  const coverage = useOrgData(active, cmd.coverage, (b, target) => b.coverageList(target), normalizeCoverage, true);
+  // The Compare tab's second org, never the active connection itself.
+  const choices = s.orgs.filter((o) => o.username !== active?.username);
+  const other = choices.find((o) => o.username === prefs.compareWith) ?? null;
+  const overviewB = useOrgData(other, cmd.orgOverview, (b, target) => b.orgOverview(target), normalizeOverview, true);
+  const limitsB = useOrgData(other, cmd.orgLimits, (b, target) => b.orgLimits(target), normalizeLimits, true);
+  const licensesB = useOrgData(other, cmd.orgLicenses, (b, target) => b.orgLicenses(target), normalizeLicenses, true);
+  const packagesB = useOrgData(other, cmd.orgPackages, (b, target) => b.orgPackages(target), normalizePackages, true);
+  const coverageB = useOrgData(other, cmd.coverage, (b, target) => b.coverageList(target), normalizeCoverage, true);
+  const sideB = [overviewB, limitsB, licensesB, packagesB, coverageB];
   const org = active?.username ?? null;
   useTick(30_000);
+  useRequest('org', (r) => {
+    if (r.what === 'compareOrgs') savePrefs({ tab: 'compare' });
+  });
 
   // The first visit loads the org's details, limits and licenses; the Health Check, packages and the wallet wait for their tabs.
   useEffect(() => {
@@ -163,16 +183,27 @@ export function OrgInfoView({ visible }: { visible: boolean }) {
     if (prefs.tab === 'health' && !health.tried) health.load();
     if (prefs.tab === 'packages' && !packages.tried) packages.load();
     if (prefs.tab === 'wallet' && !wallet.tried) wallet.load();
+    if (prefs.tab === 'compare' && other) {
+      if (!packages.tried) packages.load();
+      if (!coverage.tried) coverage.load();
+      sideB.forEach((p) => !p.tried && p.load());
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible, org, prefs.tab]);
+  }, [visible, org, prefs.tab, other?.username]);
 
   // Once a sign-in that had expired works again, read what failed.
   const status = active?.status;
   useEffect(() => {
     if (!visible || status !== 'connected') return;
-    [overview, limits, licenses, health, packages, wallet].forEach((p) => p.error !== null && !p.loading && p.load());
+    [overview, limits, licenses, health, packages, wallet, coverage].forEach((p) => p.error !== null && !p.loading && p.load());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status]);
+  const otherStatus = other?.status;
+  useEffect(() => {
+    if (!visible || otherStatus !== 'connected' || prefs.tab !== 'compare') return;
+    sideB.forEach((p) => p.error !== null && !p.loading && p.load());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [otherStatus]);
 
   if (!active) {
     return (
@@ -182,7 +213,7 @@ export function OrgInfoView({ visible }: { visible: boolean }) {
     );
   }
 
-  const parts = [overview, limits, licenses, ...(health.tried ? [health] : []), ...(packages.tried ? [packages] : []), ...(wallet.tried ? [wallet] : [])];
+  const parts = [overview, limits, licenses, ...[health, packages, wallet, coverage].filter((p) => p.tried), ...(prefs.tab === 'compare' && other ? sideB.filter((p) => p.tried) : [])];
   const loading = parts.some((p) => p.loading);
   const updated = Math.min(...parts.map((p) => p.at ?? Infinity));
   const limitList = limits.data ?? [];
@@ -205,6 +236,7 @@ export function OrgInfoView({ visible }: { visible: boolean }) {
           { key: 'licenses', label: 'Licenses', count: alerts || undefined, tone: 'amber' },
           { key: 'packages', label: 'Packages' },
           { key: 'wallet', label: 'Digital Wallet' },
+          { key: 'compare', label: 'Compare' },
         ]}
       />
       <IconButton
@@ -230,6 +262,18 @@ export function OrgInfoView({ visible }: { visible: boolean }) {
         {prefs.tab === 'licenses' && <LicensesTab org={active} state={licenses} prefs={prefs} savePrefs={savePrefs} />}
         {prefs.tab === 'packages' && <PackagesTab org={active} state={packages} />}
         {prefs.tab === 'wallet' && <WalletTab org={active} state={wallet} />}
+        {prefs.tab === 'compare' && (
+          <CompareTab
+            a={active}
+            b={other}
+            choices={choices}
+            onPick={(compareWith) => savePrefs({ compareWith })}
+            showSame={prefs.compareSame}
+            onShowSame={(compareSame) => savePrefs({ compareSame })}
+            sideA={{ overview, limits, licenses, packages, coverage }}
+            sideB={other ? { overview: overviewB, limits: limitsB, licenses: licensesB, packages: packagesB, coverage: coverageB } : null}
+          />
+        )}
       </div>
     </PageShell>
   );

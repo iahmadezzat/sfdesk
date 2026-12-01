@@ -48,7 +48,7 @@ sfDesk shows every Salesforce org your computer is signed in to, and gives you a
 | **Deploy & Retrieve** | Compare your project with the org, deploy or retrieve, and follow every deployment | ⌘9 |
 | **Code Analyzer** | Scan a project with PMD, ESLint, RetireJS and more | ⌘0 |
 | **Packages** | Build, release and install package versions | |
-| **Org Info** | Check security health, limits, storage, licenses and installed packages | |
+| **Org Info** | Check security health, limits, storage, licenses and installed packages, or compare two orgs | |
 
 Shortcuts are shown for macOS. On Windows, use Ctrl for ⌘, Alt for ⌥ and Enter for ↵. Page shortcuts follow the pages you show: ⌘1 to ⌘9, then ⌘0 for the tenth.
 
@@ -130,6 +130,7 @@ Packages are mostly for ISVs and teams that ship packages, so you can hide the p
 - **Health Check:** Salesforce's Security Health Check score and every setting it checks, plus what it leaves out: admins who haven't signed in for 90 days, who can change or see all data, idle users and unassigned licenses, limits over 80%, Apex coverage under 75%, code saved at API versions over three years old, Process Builder processes still running, and Apex jobs that failed this week.
 - **Limits and licenses:** what's closest to running out, every limit by area, and licenses that are full or expiring.
 - **Installed packages** and active users by profile.
+- **Compare** sets another org next to the active one: what each is, org-wide and per-class Apex coverage, limits, licenses and installed packages, with what differs first. Handy before a deploy, or to check that a sandbox still matches production.
 - **Digital Wallet** shows Data 360 credits and other consumption cards, with their alerts. It needs Enterprise or Unlimited Edition with Data 360 and the View Consumption permission.
 
 ### Everywhere
@@ -203,6 +204,14 @@ Open **Org Info** and choose **Health Check**. You get Salesforce's own score an
 
 <p align="center">
   <img src="docs/screenshots/health-macos.webp" width="900" alt="The Health Check tab of Org Info on macOS: a score of 64% (Poor), 3 high-risk and 4 medium-risk settings, and findings worst first, including two admins who haven't signed in for 90 days, listed with their username, permissions and last sign-in.">
+</p>
+
+### Compare two orgs
+
+Open **Org Info**, choose **Compare** and pick the second org. sfDesk reads both and lists only what differs: the release each is on, classes whose coverage went up or down or that only one org has, limits with a different maximum, licenses and package versions. Turn on **Show what's the same** to see everything.
+
+<p align="center">
+  <img src="docs/screenshots/compare-macos.webp" width="900" alt="The Compare tab of Org Info on macOS: a production org next to its sandbox, with org-wide coverage of 78% against 82%, the 4 details that differ, such as release and instance, and Apex classes whose coverage changed or that only one org has.">
 </p>
 
 ### Windows
@@ -281,6 +290,7 @@ cd src-tauri && cargo test
 | `src-tauri/src/analyzer.rs` | Salesforce Code Analyzer: engines, rules, its config file, runs and reports |
 | `src-tauri/src/deploy.rs` | Deploy and retrieve: metadata types, `package.xml`, comparing with the org, deploys and their status |
 | `src/lib/diff.ts` | The line-by-line diff shown when comparing files |
+| `src/lib/orgcompare.ts` | Matches two orgs' details, coverage, limits, licenses and packages for Compare |
 | `src-tauri/src/packages.rs` | Packages, versions, builds, releases and installs from a Dev Hub |
 | `src-tauri/src/orginfo.rs` | Org details, limits, licenses, installed packages and Digital Wallet |
 | `src-tauri/src/health.rs` | The Health Check: Salesforce's score and settings, and the checks sfDesk adds |

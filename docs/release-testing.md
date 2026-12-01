@@ -147,6 +147,10 @@ Needs two published releases, N and N+1.
   Setup opens it. The admins, Process Builder and failed job lists match Setup.
   As a user without View Setup and Configuration, the parts it can't read say
   why and the rest still show.
+- [ ] Org Info, Compare: a production org with its sandbox, and with a Developer
+  Edition org. Coverage, limit maximums, license totals and package versions
+  match each org's own tabs and Setup. An org whose sign-in expired shows one
+  message with Sign in again, and the comparison fills in after signing in.
 - [ ] Settings: hiding Packages removes it from the sidebar and ⌘K, and the page
   shortcuts still match the sidebar. Hiding pools removes Pools and the "In pool"
   label from Connections.

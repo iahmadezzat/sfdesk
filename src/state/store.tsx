@@ -94,7 +94,8 @@ export type PageAsk =
   | { what: 'snippet'; view: 'query' | 'graphql' | 'apex'; snippet: Snippet }
   | { what: 'runAllTests'; view: 'tests' }
   | { what: 'turnOnLogs'; view: 'logs' }
-  | { what: 'deployStatus'; view: 'deploy' };
+  | { what: 'deployStatus'; view: 'deploy' }
+  | { what: 'compareOrgs'; view: 'org' };
 export type PageRequest = PageAsk & { n: number };
 
 export interface State {

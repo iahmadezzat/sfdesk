@@ -14,7 +14,7 @@ import { mockApex, mockGraphql } from './mock-scripts';
 import { mockSnippets } from './mock-snippets';
 import { classId, COVERED, FAILURES, mockLines, mockLogBody, mockCode, mockLogs, mockSource, mockSpecialUsers, mockUsers, ORG_ONLY, TEST_CLASSES, triggerId, type MockLog } from './mock-devtools';
 import { mockHealth } from './mock-health';
-import { mockLicenses, mockLimits, mockOverview, mockPackages, mockWallet } from './mock-orginfo';
+import { mockCoverageShift, mockLicenses, mockLimits, mockOverview, mockPackages, mockWallet } from './mock-orginfo';
 import { mockPools, poolSeedOrgs } from './mock-pools';
 import { runLine } from './analyzer';
 import { mockBuildList, mockBuildReport, mockInstallReport, mockPackageList, mockPromote, mockStartBuild, mockStartInstall, mockVersions } from './mock-packages';
@@ -665,10 +665,11 @@ export function mockBackend(): Backend {
     },
     async coverageList(target) {
       needCli();
-      signedIn(target);
+      const o = signedIn(target);
+      const shifted = mockCoverageShift<ReturnType<typeof coverageItems>[number]>(o, coverageItems(), (name, pct) => ({ name, pct, total: 0, id: classId(name) }));
       return ran(`sf data query --query "SELECT ApexClassOrTriggerId, ApexClassOrTrigger.Name, NumLinesCovered, NumLinesUncovered FROM ApexCodeCoverageAggregate" --target-org ${target} --use-tooling-api --json`, 1100, {
-        orgWide: 78,
-        items: coverageItems().map((c) => {
+        orgWide: shifted.orgWide,
+        items: shifted.items.map((c) => {
           const lines = mockLines(mockSource(c.name, !!c.trigger), c.pct);
           return { id: c.id, name: c.name, trigger: !!c.trigger, covered: lines.covered.length, uncovered: lines.uncovered.length };
         }),
