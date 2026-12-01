@@ -16,12 +16,15 @@ import { Meter } from './Panels';
 import { CmdLine, KindAvatar, PrimaryButton, SecondaryButton, Spinner } from './ui';
 
 const records = (n: number, object: string) => rowsText(n, `${object} record`, `${object} records`);
+const notMatch = (n: number) => `${n.toLocaleString()} ${n === 1 ? 'doesn’t' : 'don’t'} match the search`;
 
 /** What is picked in the results, with Select all, Clear and Delete. */
 export function SelectionBar({
   object,
   count,
   hidden,
+  unmatched = 0,
+  searching = false,
   allDrawn,
   total,
   onSelectAll,
@@ -33,9 +36,13 @@ export function SelectionBar({
   count: number;
   /** Picked rows the table doesn't draw. */
   hidden: number;
+  /** Of those, the ones the search in the results hides. */
+  unmatched?: number;
+  /** The results are narrowed by a search. */
+  searching?: boolean;
   /** Every row the table draws is picked. */
   allDrawn: boolean;
-  /** Rows with an id in the results. */
+  /** Rows with an id in the results (in the rows the search finds, while searching). */
   total: number;
   onSelectAll: () => void;
   onClear: () => void;
@@ -43,15 +50,20 @@ export function SelectionBar({
 }) {
   const { t, selBg } = useUi();
   const tooMany = count > MAX_DELETE;
+  // Picked rows past the first ones the table draws, and whether every row found is picked.
+  const past = hidden - unmatched;
+  const all = !unmatched && count === total && total > 1;
+  const notes = [unmatched > 0 ? (unmatched === count ? 'none match the search' : notMatch(unmatched)) : null, past > 0 ? `${past.toLocaleString()} not shown in the table` : null].filter(Boolean).join(', ');
   const link = { height: 24, padding: '0 6px', border: 0, borderRadius: 6, background: 'transparent', color: t.accentText, fontSize: 12.5, fontWeight: 600 } as const;
   return (
     <div role="group" aria-label="Selected records" style={{ flex: '0 0 auto', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 8px', minHeight: 36, padding: '4px 6px 4px 12px', boxSizing: 'border-box', borderRadius: t.cardRadius, background: selBg, fontSize: 12.5, animation: 'od-in 0.14s ease-out' }}>
       <span role="status" style={{ flex: '1 1 200px', minWidth: 0, lineHeight: '24px' }}>
-        <strong style={{ fontWeight: 600 }}>{count === total && total > 1 ? `All ${records(count, object)} selected` : `${records(count, object)} selected`}</strong>
-        {hidden > 0 && <span style={{ color: t.text2 }}>{count === total ? `, including ${hidden.toLocaleString()} not shown in the table` : ` (${hidden.toLocaleString()} not shown in the table)`}</span>}
-        {count < total && allDrawn && (
+        <strong style={{ fontWeight: 600 }}>{all ? `All ${searching ? rowsText(count, `matching ${object} record`, `matching ${object} records`) : records(count, object)} selected` : `${records(count, object)} selected`}</strong>
+        {hidden > 0 && <span style={{ color: t.text2 }}>{all ? `, including ${hidden.toLocaleString()} not shown in the table` : ` (${notes})`}</span>}
+        {count - unmatched < total && allDrawn && (
           <button type="button" className="od-act" onClick={onSelectAll} style={{ ...link, marginLeft: 6 }}>
             Select all {total.toLocaleString()}
+            {searching && ' matching'}
           </button>
         )}
         {tooMany && <span style={{ color: t.danger }}> · sfDesk deletes up to {MAX_DELETE.toLocaleString()} at a time.</span>}
@@ -83,6 +95,7 @@ export function DeleteRecordsDialog({
   rows,
   idCol,
   hidden,
+  unmatched = 0,
   unfetched,
   onClose,
   onDeleted,
@@ -96,6 +109,8 @@ export function DeleteRecordsDialog({
   idCol: number;
   /** How many of them the table doesn't draw. */
   hidden: number;
+  /** Of those, how many the search in the results hides. */
+  unmatched?: number;
   /** Matching records Salesforce found that sf didn't fetch, which this delete leaves alone. */
   unfetched: number;
   onClose: () => void;
@@ -225,9 +240,15 @@ export function DeleteRecordsDialog({
           ))}
           {n > preview.length && <div style={{ padding: '7px 0', fontSize: 12.5, color: t.text2 }}>and {(n - preview.length).toLocaleString()} more</div>}
         </div>
-        {hidden > 0 && (
+        {hidden > 0 && unmatched === 0 && (
           <p style={{ margin: 0, fontSize: 12.5, lineHeight: 1.5, color: t.text2 }}>
             {hidden === n ? `None of these are shown in the table` : `${hidden.toLocaleString()} of these ${hidden === 1 ? 'isn’t' : 'aren’t'} shown in the table`}, which draws the first rows only. All {n.toLocaleString()} are deleted.
+          </p>
+        )}
+        {unmatched > 0 && (
+          <p style={{ margin: 0, fontSize: 12.5, lineHeight: 1.5, color: t.text2 }}>
+            {unmatched === n ? 'None of these match the search' : `${unmatched.toLocaleString()} of these ${unmatched === 1 ? 'doesn’t' : 'don’t'} match the search`}, so the table doesn’t show {unmatched === 1 ? 'it' : 'them'}.
+            {hidden > unmatched && ` ${(hidden - unmatched).toLocaleString()} more ${hidden - unmatched === 1 ? 'isn’t' : 'aren’t'} shown because the table draws the first rows only.`} All {n.toLocaleString()} are deleted.
           </p>
         )}
         {unfetched > 0 && <p style={{ margin: 0, fontSize: 12.5, lineHeight: 1.5, color: t.text2 }}>Salesforce found {unfetched.toLocaleString()} more matching records that sf didn’t fetch. They aren’t deleted.</p>}

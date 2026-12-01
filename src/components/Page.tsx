@@ -1,11 +1,13 @@
 // Pieces shared by the pages that run something on the active connection:
 // Query, GraphQL and Anonymous Apex.
 
-import { ArrowDown, ArrowUp, ChevronDown, FolderOpen, Play, Square, TriangleAlert, type LucideIcon } from 'lucide-react';
-import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { ArrowDown, ArrowUp, ChevronDown, FolderOpen, Play, Search, Square, TriangleAlert, X, type LucideIcon } from 'lucide-react';
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { KINDS } from '../lib/orgs';
 import { jsonText, keyRange, recordsJson, rowsJson } from '../lib/records';
 import { cellText, resultName, sortRows, toCsv, toTsv, type Cell } from '../lib/soql';
+import { filterRows, markParts, searchTerms } from '../lib/table-search';
+import { rgba } from '../theme/tokens';
 import { errorText, isSfError, type Org } from '../lib/types';
 import { useStore } from '../state/store';
 import { useUi } from '../theme/theme';
@@ -204,10 +206,20 @@ export interface MenuItem {
   disabled?: boolean;
 }
 
-/** A toolbar button that opens a short menu, like Copy with "for Excel" and "as CSV". */
-/** A button that opens a short menu. `iconOnly` draws a square toolbar button with `label` as its tooltip. */
-export function MenuButton({ Icon, label, items, iconOnly }: { Icon: LucideIcon; label: string; items: MenuItem[]; iconOnly?: boolean }) {
+/** Items under a small heading, like "37 matching rows" and "All 1,240 rows". */
+export interface MenuGroup {
+  label: string;
+  items: MenuItem[];
+}
+
+/**
+ * A button that opens a short menu, like Copy with "for Excel" and "as CSV". `groups`
+ * puts the items under headings. `iconOnly` draws a square toolbar button with `label`
+ * as its tooltip.
+ */
+export function MenuButton({ Icon, label, items, groups, iconOnly }: { Icon: LucideIcon; label: string; items?: MenuItem[]; groups?: MenuGroup[]; iconOnly?: boolean }) {
   const { t } = useUi();
+  const sections: MenuGroup[] = groups ?? [{ label: '', items: items ?? [] }];
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLSpanElement | null>(null);
   const id = useId();
@@ -271,22 +283,33 @@ export function MenuButton({ Icon, label, items, iconOnly }: { Icon: LucideIcon;
           }}
           style={{ position: 'absolute', zIndex: 9, right: 0, top: 32, minWidth: 190, padding: 4, borderRadius: t.fieldRadius, background: t.glassBgStrong, border: t.glassBorder, boxShadow: t.glassShadow, backdropFilter: t.glassBlur, WebkitBackdropFilter: t.glassBlur, animation: 'od-in 0.12s ease-out' }}
         >
-          {items.map((it) => (
-            <button
-              key={it.label}
-              type="button"
-              role="menuitem"
-              className="od-act"
-              disabled={it.disabled}
-              onClick={() => {
-                close(true);
-                it.onPick();
-              }}
-              style={{ display: 'block', width: '100%', height: 28, padding: '0 10px', border: 0, borderRadius: 6, background: 'transparent', color: t.text, fontSize: 13, textAlign: 'left', whiteSpace: 'nowrap', opacity: it.disabled ? 0.45 : 1 }}
-            >
-              {it.label}
-            </button>
-          ))}
+          {sections.map((g, gi) => {
+            const list = g.items.map((it, i) => (
+              <button
+                key={i}
+                type="button"
+                role="menuitem"
+                className="od-act"
+                disabled={it.disabled}
+                onClick={() => {
+                  close(true);
+                  it.onPick();
+                }}
+                style={{ display: 'block', width: '100%', height: 28, padding: '0 10px', border: 0, borderRadius: 6, background: 'transparent', color: t.text, fontSize: 13, textAlign: 'left', whiteSpace: 'nowrap', opacity: it.disabled ? 0.45 : 1 }}
+              >
+                {it.label}
+              </button>
+            ));
+            if (!g.label) return <span key={gi} style={{ display: 'contents' }}>{list}</span>;
+            return (
+              <div key={gi} role="group" aria-label={g.label} style={gi ? { marginTop: 4, paddingTop: 4, borderTop: `1px solid ${t.divider}` } : undefined}>
+                <div aria-hidden style={{ padding: '5px 10px 3px', fontSize: 11.5, fontWeight: 600, color: t.text2, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+                  {g.label}
+                </div>
+                {list}
+              </div>
+            );
+          })}
         </div>
       )}
     </span>
@@ -316,19 +339,161 @@ export interface RowPicker {
   onChange: (next: Set<string>) => void;
 }
 
+const NO_TERMS: string[] = [];
+
 /**
- * A results table with sortable columns. Draws the first `max` rows. The sort is the
- * table's own unless `onSort` is given. With `pick`, each row gets a checkbox: the
- * header one picks the drawn rows, and Shift-click picks a run of them.
+ * What a results table draws: the rows sorted, then narrowed to those holding the
+ * search terms. `matching` is the same rows in the result's own order, for Copy, Save
+ * and Select all. Sorting happens only when the rows or the sort change, not as people type.
  */
-export function DataTable({ columns, rows, max, sort: sortIn, onSort, pick }: { columns: string[]; rows: Cell[][]; max: number; sort?: TableSort; onSort?: (s: TableSort) => void; pick?: RowPicker }) {
-  const { t, selBg } = useUi();
-  const [ownSort, setOwnSort] = useState<TableSort>(null);
-  useEffect(() => setOwnSort(null), [rows]);
-  const sort = onSort ? (sortIn ?? null) : ownSort;
-  const setSort = onSort ?? setOwnSort;
+export function useTableView(rows: Cell[][], sort: TableSort, search: string) {
+  const terms = useMemo(() => (search.trim() ? searchTerms(search) : NO_TERMS), [search]);
   const sorted = useMemo(() => (sort ? sortRows(rows, sort.col, sort.dir) : rows), [rows, sort]);
-  const shown = sorted.slice(0, max);
+  const shown = useMemo(() => filterRows(sorted, terms), [sorted, terms]);
+  const matching = useMemo(() => (sort ? filterRows(rows, terms) : shown), [rows, sort, terms, shown]);
+  return { terms, shown, matching, searching: terms.length > 0 };
+}
+
+/** "37 of 1,240 rows match". */
+export function matchText(found: number, total: number, one = 'row', many = 'rows'): string {
+  return `${found.toLocaleString()} of ${rowsText(total, one, many)} ${found === 1 ? 'matches' : 'match'}`;
+}
+
+/**
+ * The search box over a results table. What's typed shows at once; the table follows
+ * after a short pause on big results, so typing stays smooth. Return applies it
+ * straight away, Escape clears it, and useFindShortcut brings ⌘F (Ctrl+F) here.
+ */
+export function ResultSearch({ value, onChange, rows, inputRef, width = 200 }: { value: string; onChange: (v: string) => void; rows: number; inputRef: RefObject<HTMLInputElement | null>; width?: number }) {
+  const { t, mac } = useUi();
+  const [text, setText] = useState(value);
+  const [focused, setFocused] = useState(false);
+  const sent = useRef(value);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  // Cleared from outside: a new run, another connection or "Clear search".
+  useEffect(() => {
+    if (value === sent.current) return;
+    clearTimeout(timer.current);
+    sent.current = value;
+    setText(value);
+  }, [value]);
+  const send = (v: string) => {
+    clearTimeout(timer.current);
+    sent.current = v;
+    onChange(v);
+  };
+  const change = (v: string) => {
+    setText(v);
+    clearTimeout(timer.current);
+    if (!v.trim()) send(v);
+    else timer.current = setTimeout(() => send(v), rows > 5000 ? 180 : 60);
+  };
+  const keys = mac ? '⌘F' : 'Ctrl+F';
+  return (
+    <label
+      title={`Finds rows that contain every word. Put a phrase in quotes to find it as is. (${keys})`}
+      style={{ display: 'flex', alignItems: 'center', gap: 6, width, minWidth: 120, flex: '0 1 auto', height: 28, padding: '0 4px 0 9px', boxSizing: 'border-box', borderRadius: t.searchRadius, background: t.fieldBg, border: t.fieldBorder, color: t.text2, outline: focused ? '2px solid #2f7fe0' : 'none', outlineOffset: 1 }}
+    >
+      <Search size={13} strokeWidth={2} aria-hidden style={{ flex: '0 0 auto' }} />
+      <span style={srOnly}>Search results</span>
+      <input
+        ref={inputRef}
+        type="search"
+        value={text}
+        placeholder="Search results"
+        spellCheck={false}
+        autoComplete="off"
+        autoCorrect="off"
+        autoCapitalize="off"
+        onChange={(e) => change(e.target.value)}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') send(text);
+          if (e.key !== 'Escape') return;
+          e.preventDefault();
+          if (text) {
+            e.stopPropagation();
+            change('');
+          } else e.currentTarget.blur();
+        }}
+        style={{ flex: 1, minWidth: 0, height: 24, padding: 0, border: 0, background: 'transparent', color: t.text, fontSize: 12.5, outline: 'none' }}
+      />
+      {text ? (
+        <button
+          type="button"
+          className="od-act"
+          aria-label="Clear search"
+          title="Clear search (Esc)"
+          onClick={() => {
+            change('');
+            inputRef.current?.focus();
+          }}
+          style={{ flex: '0 0 auto', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 20, height: 20, padding: 0, border: 0, borderRadius: 999, background: 'transparent', color: t.text2 }}
+        >
+          <X size={13} strokeWidth={2.4} aria-hidden />
+        </button>
+      ) : (
+        !focused && (
+          <span aria-hidden style={{ flex: '0 0 auto', paddingRight: 4, fontSize: 11, color: t.text2, opacity: 0.75, whiteSpace: 'nowrap' }}>
+            {keys}
+          </span>
+        )
+      )}
+    </label>
+  );
+}
+
+/** ⌘F (Ctrl+F on Windows) puts the cursor in a page's search box while `on`, unless a dialog is open. */
+export function useFindShortcut(on: boolean, inputRef: RefObject<HTMLInputElement | null>) {
+  const { s, act } = useStore();
+  const { mac } = useUi();
+  const pop = s.pop;
+  useEffect(() => {
+    if (!on) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code !== 'KeyF' || e.altKey || e.shiftKey || (mac ? !e.metaKey || e.ctrlKey : !e.ctrlKey || e.metaKey)) return;
+      const el = inputRef.current;
+      if (!el || document.querySelector('[aria-modal="true"]')) return;
+      e.preventDefault();
+      if (pop) act.set({ pop: null });
+      el.focus();
+      el.select();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [on, mac, inputRef, pop, act]);
+}
+
+/** Shown in place of the table when the search finds nothing. */
+export function NoMatches({ search, what, onClear }: { search: string; what: string; onClear: () => void }) {
+  const { t } = useUi();
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10, padding: '40px 16px', textAlign: 'center', fontSize: 13, lineHeight: 1.5, color: t.text2 }}>
+      <span style={{ maxWidth: 420, overflowWrap: 'anywhere' }}>
+        No {what} match “{search.trim()}”.
+      </span>
+      <SecondaryButton onClick={onClear} style={{ height: 28, padding: '0 12px', fontSize: 12.5 }}>
+        Clear search
+      </SecondaryButton>
+    </div>
+  );
+}
+
+/**
+ * A results table with sortable columns. Draws the first `max` rows in the order given:
+ * useTableView sorts and searches them. `sort` marks the sorted column and `onSort`
+ * changes it. `marks` are search terms to highlight in the cells. With `pick`, each row
+ * gets a checkbox: the header one picks the drawn rows, and Shift-click picks a run of them.
+ */
+export function DataTable({ columns, rows, max, sort, onSort, marks = NO_TERMS, pick }: { columns: string[]; rows: Cell[][]; max: number; sort: TableSort; onSort: (s: TableSort) => void; marks?: readonly string[]; pick?: RowPicker }) {
+  const { t, a, dark, selBg } = useUi();
+  const shown = rows.slice(0, max);
+  const markBg = rgba(a.rgb, dark ? 0.45 : 0.22);
+  const markStyle: CSSProperties = { background: markBg, color: 'inherit', borderRadius: 3, boxShadow: `0 0 0 1px ${markBg}` };
+  const marked = (text: string): ReactNode =>
+    marks.length ? markParts(text, marks).map((p, i) => (p.hit ? <mark key={i} style={markStyle}>{p.text}</mark> : p.text)) : text;
   const keys = pick ? shown.map(pick.keyOf) : [];
   const pickable = keys.filter((k): k is string => k !== null);
   const pickedShown = pick ? pickable.filter((k) => pick.picked.has(k)).length : 0;
@@ -395,7 +560,7 @@ export function DataTable({ columns, rows, max, sort: sortIn, onSort, pick }: { 
                   type="button"
                   className="od-act od-sort"
                   data-on={on || undefined}
-                  onClick={() => setSort(on ? (sort.dir === 'asc' ? { col: i, dir: 'desc' } : null) : { col: i, dir: 'asc' })}
+                  onClick={() => onSort(on ? (sort.dir === 'asc' ? { col: i, dir: 'desc' } : null) : { col: i, dir: 'asc' })}
                   title={on ? (sort.dir === 'asc' ? 'Sorted A to Z. Click for Z to A' : 'Sorted Z to A. Click to undo') : `Sort by ${c}`}
                   style={{ display: 'flex', alignItems: 'center', gap: 4, width: '100%', height: 30, padding: '0 12px', border: 0, borderRadius: 0, background: 'transparent', color: on ? t.text : t.text2, fontSize: 12, fontWeight: on ? 600 : 500, whiteSpace: 'nowrap' }}
                 >
@@ -432,7 +597,7 @@ export function DataTable({ columns, rows, max, sort: sortIn, onSort, pick }: { 
                 const text = cellText(v);
                 return (
                   <td key={ci} title={text.length > 30 ? text : undefined} style={{ ...td, color: v === null ? t.text2 : t.text, fontVariantNumeric: typeof v === 'number' ? 'tabular-nums' : undefined, textAlign: typeof v === 'number' ? 'right' : 'left' }}>
-                    {v === null ? '' : text}
+                    {v === null ? '' : marked(text)}
                   </td>
                 );
               })}

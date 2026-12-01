@@ -3,16 +3,17 @@
 // as a table of records or as the JSON response.
 
 import { Copy, Download } from 'lucide-react';
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { formatGraphql } from '../lib/format';
 import { graphqlErrors, graphqlProblem, graphqlTables, jsonName, STARTER_GRAPHQL } from '../lib/graphql';
 import { offsetOf } from '../lib/apex';
+import type { Cell } from '../lib/soql';
 import { isSfError } from '../lib/types';
 import { useStore } from '../state/store';
 import { useUi } from '../theme/theme';
 import { CodeEditor } from './CodeEditor';
 import { GraphqlIcon } from './icons';
-import { DataTable, ErrorAlert, MenuButton, NoConnection, PageShell, Placeholder, RunButton, RunError, ShowSaved, ToolButton, Working, copyItems, rowsText, saveItems, seconds, useCopy, useRemembered, useTableExport } from './Page';
+import { DataTable, ErrorAlert, MenuButton, NoConnection, NoMatches, PageShell, Placeholder, ResultSearch, RunButton, RunError, ShowSaved, ToolButton, Working, copyItems, matchText, rowsText, saveItems, seconds, useCopy, useFindShortcut, useRemembered, useTableExport, useTableView, type MenuGroup, type MenuItem, type TableSort } from './Page';
 import { Spinner } from './ui';
 
 const SHOW_ROWS = 500;
@@ -20,6 +21,7 @@ const SHOW_ROWS = 500;
 const COLOUR_LIMIT = 200_000;
 /** JSON drawn on the page. Copy and Save always include all of it. */
 const SHOW_JSON = 1_000_000;
+const NO_ROWS: Cell[][] = [];
 
 interface Saved {
   text: string;
@@ -48,15 +50,49 @@ export function GraphqlView({ visible }: { visible: boolean }) {
   const [res, setRes] = useState<Response | null>(null);
   const [tableIndex, setTableIndex] = useState(0);
   const [savedFile, setSavedFile] = useState<string | null>(null);
+  const [sort, setSort] = useState<TableSort>(null);
+  const [search, setSearch] = useState('');
   const tableExport = useTableExport(setSavedFile);
   const runId = useRef(0);
   const editor = useRef<HTMLTextAreaElement | null>(null);
+  const searchBox = useRef<HTMLInputElement | null>(null);
+  const scroller = useRef<HTMLDivElement | null>(null);
 
   const tables = useMemo(() => (res ? graphqlTables(res.body) : []), [res]);
   const errors = useMemo(() => (res ? graphqlErrors(res.body) : []), [res]);
   const json = useMemo(() => (res ? (typeof res.body === 'string' ? res.body : JSON.stringify(res.body, null, 2)) : ''), [res]);
   const table = tables[Math.min(tableIndex, tables.length - 1)] ?? null;
   const view = tables.length ? saved.view : 'json';
+  const rows = useTableView(table?.rows ?? NO_ROWS, sort, search);
+  const hasTable = view === 'table' && !!table && table.rows.length > 0;
+  const searching = hasTable && rows.searching;
+  const found = rows.matching.length;
+  useFindShortcut(visible && hasTable && !running, searchBox);
+  // A new search starts at the top of the table.
+  useEffect(() => {
+    if (scroller.current) scroller.current.scrollTop = 0;
+  }, [rows.terms]);
+
+  // The response belongs to the connection it came from: another active connection
+  // clears it, with its search. The query stays.
+  const responseFor = useRef(active?.username);
+  useEffect(() => {
+    if (responseFor.current === active?.username) return;
+    responseFor.current = active?.username;
+    if (running) {
+      runId.current++;
+      setRunning(false);
+      act.cancelGraphql();
+    }
+    setRes(null);
+    setError(null);
+    setProblem(null);
+    setTableIndex(0);
+    setSort(null);
+    setSearch('');
+    setSavedFile(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active?.username]);
 
   if (!active) {
     return (
@@ -84,6 +120,8 @@ export function GraphqlView({ visible }: { visible: boolean }) {
       const out = (r.result ?? {}) as { statusCode?: number; body?: unknown };
       setRes({ status: out.statusCode ?? 200, body: out.body ?? null, ms: r.ms, org: active.name });
       setTableIndex(0);
+      setSort(null);
+      setSearch('');
       setSavedFile(null);
     } catch (e) {
       if (id !== runId.current) return;
@@ -114,10 +152,43 @@ export function GraphqlView({ visible }: { visible: boolean }) {
   const httpError = res && res.status >= 400;
   const errorLine = errors.find((e) => e.line !== null)?.line ?? null;
 
+  // While searching, Copy and Save offer the matching records first, and every record below them.
+  const scoped = (scope: 'matching' | 'all') => {
+    const all = table?.rows ?? NO_ROWS;
+    return scope === 'matching' && searching ? { rows: rows.matching, what: rowsText(found, 'matching record', 'matching records') } : { rows: all, what: rowsText(all.length, 'record', 'records') };
+  };
+  const copyFor = (scope: 'matching' | 'all') =>
+    copyItems((as) => {
+      if (!table) return;
+      const x = scoped(scope);
+      tableExport.copy(as, table.columns, x.rows, x.what);
+    });
+  const saveFor = (scope: 'matching' | 'all') =>
+    saveItems((as) => {
+      if (!table) return;
+      tableExport.save(as, table.name.split('.').pop() ?? 'graphql', table.columns, scoped(scope).rows);
+    });
+  const menu = (items: (scope: 'matching' | 'all') => MenuItem[]): MenuGroup[] | undefined =>
+    searching && table
+      ? [
+          { label: rowsText(found, 'matching record', 'matching records'), items: items('matching').map((it) => ({ ...it, disabled: !found })) },
+          { label: `All ${rowsText(table.rows.length, 'record', 'records')}`, items: items('all') },
+        ]
+      : undefined;
+  const clearSearch = () => {
+    setSearch('');
+    searchBox.current?.focus();
+  };
+
   const status = running ? (
     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
       <Spinner size={12} />
       Running on {active.name}…
+    </span>
+  ) : res && table && searching ? (
+    <span>
+      <strong style={{ color: t.text, fontWeight: 600 }}>{matchText(found, table.rows.length, 'record', 'records')}</strong>
+      {found > SHOW_ROWS && ` · showing the first ${SHOW_ROWS}. Copy or save to get all of them.`}
     </span>
   ) : res ? (
     <span>
@@ -168,7 +239,15 @@ export function GraphqlView({ visible }: { visible: boolean }) {
               {res && !running && (
                 <span style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
                   {tables.length > 1 && view === 'table' && (
-                    <select aria-label="Records" value={tableIndex} onChange={(e) => setTableIndex(Number(e.target.value))} style={{ height: 28, padding: '0 8px', borderRadius: t.fieldRadius, border: t.fieldBorder, background: t.fieldBg, color: t.text, fontSize: 12.5 }}>
+                    <select
+                      aria-label="Records"
+                      value={tableIndex}
+                      onChange={(e) => {
+                        setTableIndex(Number(e.target.value));
+                        setSort(null);
+                      }}
+                      style={{ height: 28, padding: '0 8px', borderRadius: t.fieldRadius, border: t.fieldBorder, background: t.fieldBg, color: t.text, fontSize: 12.5 }}
+                    >
                       {tables.map((x, i) => (
                         <option key={x.name + i} value={i}>
                           {x.name} ({x.rows.length})
@@ -188,8 +267,9 @@ export function GraphqlView({ visible }: { visible: boolean }) {
                   {savedFile && <ShowSaved />}
                   {view === 'table' && table ? (
                     <>
-                      <MenuButton Icon={Copy} label="Copy" items={copyItems((as) => tableExport.copy(as, table.columns, table.rows, rowsText(table.rows.length, 'record', 'records')))} />
-                      <MenuButton Icon={Download} label="Save" items={saveItems((as) => tableExport.save(as, table.name.split('.').pop() ?? 'graphql', table.columns, table.rows))} />
+                      {hasTable && <ResultSearch value={search} onChange={setSearch} rows={table.rows.length} inputRef={searchBox} />}
+                      <MenuButton Icon={Copy} label="Copy" items={copyFor('all')} groups={menu(copyFor)} />
+                      <MenuButton Icon={Download} label="Save" items={saveFor('all')} groups={menu(saveFor)} />
                     </>
                   ) : (
                     <>
@@ -235,14 +315,16 @@ export function GraphqlView({ visible }: { visible: boolean }) {
           )}
 
           {(res || (!error && !problem) || running) && (
-            <div style={{ flex: '1 1 auto', minHeight: 0, overflow: 'auto', borderRadius: t.cardRadius, border: `1px solid ${t.divider}` }}>
+            <div ref={scroller} style={{ flex: '1 1 auto', minHeight: 0, overflow: 'auto', borderRadius: t.cardRadius, border: `1px solid ${t.divider}` }}>
               {!res ? (
                 <Placeholder>{running ? 'Waiting for Salesforce…' : 'Write a query, then press Run. Records come back as a table, and the JSON is one click away.'}</Placeholder>
               ) : view === 'table' && table ? (
-                table.rows.length ? (
-                  <DataTable columns={table.columns} rows={table.rows} max={SHOW_ROWS} />
-                ) : (
+                !table.rows.length ? (
                   <Placeholder>No records match this query.</Placeholder>
+                ) : searching && !rows.shown.length ? (
+                  <NoMatches search={search} what="records" onClear={clearSearch} />
+                ) : (
+                  <DataTable columns={table.columns} rows={rows.shown} max={SHOW_ROWS} sort={sort} onSort={setSort} marks={rows.terms} />
                 )
               ) : (
                 <JsonView text={json} />

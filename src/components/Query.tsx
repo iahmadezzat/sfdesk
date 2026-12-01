@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { formatSoql } from '../lib/format';
 import { plural, relTime } from '../lib/orgs';
 import { deletable, pickedIds, rowId, withoutIds } from '../lib/records';
+import { matchingIndexes } from '../lib/table-search';
 import {
   addRecent,
   flattenRecords,
@@ -16,7 +17,6 @@ import {
   selectedFields,
   soqlProblem,
   sortFields,
-  sortRows,
   starterFields,
   starterQuery,
   toggleField,
@@ -33,11 +33,11 @@ import { useStore } from '../state/store';
 import { useUi } from '../theme/theme';
 import { CodeEditor } from './CodeEditor';
 import { DeleteRecordsDialog, SelectionBar } from './DeleteRecords';
-import { DataTable, ErrorAlert, MenuButton, NoConnection, PageShell, Placeholder, RunButton, ShowSaved, SignInAgain, Working, copyItems, needsSignIn, rowsText, saveItems, seconds, useTableExport, type TableFormat, type TableSort } from './Page';
+import { DataTable, ErrorAlert, MenuButton, NoConnection, NoMatches, PageShell, Placeholder, ResultSearch, RunButton, ShowSaved, SignInAgain, Working, copyItems, matchText, needsSignIn, rowsText, saveItems, seconds, useFindShortcut, useTableExport, useTableView, type MenuGroup, type MenuItem, type TableFormat, type TableSort } from './Page';
 import { PopHeader, Popover, SecondaryButton, Spinner, srOnly } from './ui';
 
 const STORE_KEY = 'sfdesk.query';
-/** Rows drawn in the table. Copy, Save and Select all always cover every row. */
+/** Rows drawn in the table. Copy, Save and Select all always cover every row (every matching row while searching). */
 const SHOW_ROWS = 500;
 /** Objects drawn in the list before typing narrows it down. */
 const SHOW_OBJECTS = 400;
@@ -126,6 +126,7 @@ export function QueryView({ visible }: { visible: boolean }) {
   const [savedFile, setSavedFile] = useState<string | null>(null);
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [sort, setSort] = useState<TableSort>(null);
+  const [search, setSearch] = useState('');
   const table = useTableExport(setSavedFile);
   const runId = useRef(0);
   /** The query sfDesk wrote when an object was picked; it gets the name field once the fields load. */
@@ -176,6 +177,27 @@ export function QueryView({ visible }: { visible: boolean }) {
     setPicked(null);
     setObjSearch('');
   }, [active?.username, tooling]);
+
+  // Results belong to the connection they came from: another active connection clears
+  // them, with their selection and search. The query stays.
+  const resultsFor = useRef(active?.username);
+  useEffect(() => {
+    if (resultsFor.current === active?.username) return;
+    resultsFor.current = active?.username;
+    if (running) {
+      runId.current++;
+      setRunning(false);
+      act.cancelQuery();
+    }
+    setResult(null);
+    setError(null);
+    setSignInFix(false);
+    setChecked(new Set());
+    setSort(null);
+    setSearch('');
+    setSavedFile(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active?.username]);
 
   // When the FROM object in the editor changes to another listed object, the field list follows it.
   const fromObject = parseSelect(text)?.object ?? null;
@@ -229,6 +251,7 @@ export function QueryView({ visible }: { visible: boolean }) {
       setResult({ run: id, columns, rows: cells, records, totalSize, fetched: records.length, ms: r.ms, org: active.name, username: active.username, object: parseSelect(text)?.object ?? null, query: text, tooling, deleted: 0 });
       setChecked(new Set());
       setSort(null);
+      setSearch('');
       setSavedFile(null);
       // The query worked, so a failed object list (say, before signing in again) can load now.
       if (!tooling && objects[active.username]?.state === 'error') loadObjects(active);
@@ -375,14 +398,17 @@ export function QueryView({ visible }: { visible: boolean }) {
           </div>
 
           <Results
+            visible={visible}
             result={result}
             running={running}
             error={error}
             org={active}
             signIn={signInFix && active.kind !== 'scratch'}
             savedFile={savedFile}
-            onCopy={(as) => result && table.copy(as, result.columns, result.rows, rowsText(result.rows.length), result.records)}
-            onSave={(as) => result && table.save(as, result.object, result.columns, result.rows, result.records)}
+            onCopy={(as, rows, records, what) => result && table.copy(as, result.columns, rows, what, records)}
+            onSave={(as, rows, records) => result && table.save(as, result.object, result.columns, rows, records)}
+            search={search}
+            setSearch={setSearch}
             picked={checked}
             setPicked={setChecked}
             sort={sort}
@@ -656,7 +682,10 @@ function RecentButton({ recent, onPick, onClear }: { recent: RecentQuery[]; onPi
   );
 }
 
+const NO_ROWS: Cell[][] = [];
+
 function Results({
+  visible,
   result,
   running,
   error,
@@ -665,20 +694,25 @@ function Results({
   savedFile,
   onCopy,
   onSave,
+  search,
+  setSearch,
   picked,
   setPicked,
   sort,
   setSort,
   onDeleted,
 }: {
+  visible: boolean;
   result: Result | null;
   running: boolean;
   error: string | null;
   org: Org;
   signIn: boolean;
   savedFile: string | null;
-  onCopy: (as: TableFormat) => void;
-  onSave: (as: TableFormat) => void;
+  onCopy: (as: TableFormat, rows: Cell[][], records: Record<string, unknown>[], what: string) => void;
+  onSave: (as: TableFormat, rows: Cell[][], records: Record<string, unknown>[]) => void;
+  search: string;
+  setSearch: (v: string) => void;
   picked: Set<string>;
   setPicked: (next: Set<string>) => void;
   sort: TableSort;
@@ -687,21 +721,32 @@ function Results({
 }) {
   const { s } = useStore();
   const { t, mac } = useUi();
-  const [deleting, setDeleting] = useState<{ run: number; ids: string[]; hidden: number; unfetched: number } | null>(null);
+  const [deleting, setDeleting] = useState<{ run: number; ids: string[]; hidden: number; unmatched: number; unfetched: number } | null>(null);
+  const searchBox = useRef<HTMLInputElement | null>(null);
+  const scroller = useRef<HTMLDivElement | null>(null);
   const count = result ? (result.columns.length ? result.rows.length : result.totalSize) : 0;
+  const hasTable = !!result && result.columns.length > 0 && result.rows.length > 0;
+  const view = useTableView(result?.rows ?? NO_ROWS, sort, search);
+  const searching = hasTable && view.searching;
+  const found = view.matching.length;
+  useFindShortcut(visible && hasTable && !running, searchBox);
+  // A new search starts at the top of the table.
+  useEffect(() => {
+    if (scroller.current) scroller.current.scrollTop = 0;
+  }, [view.terms]);
 
   // Deleting goes to the connection the results came from, and only for records of one Data API object.
   const from = result ? (s.orgs.find((o) => o.username === result.username) ?? null) : null;
   const can = useMemo(() => (result ? deletable(result) : null), [result]);
   const idCol = can?.ok && from ? can.idCol : -1;
-  const allIds = useMemo(() => (result && idCol >= 0 ? [...new Set(result.rows.map((r) => rowId(r, idCol)).filter((x): x is string => x !== null))] : []), [result, idCol]);
+  // The ids in the rows the search finds (every row when not searching): what Select all picks.
+  const allIds = useMemo(() => (idCol >= 0 ? [...new Set(view.matching.map((r) => rowId(r, idCol)).filter((x): x is string => x !== null))] : []), [view.matching, idCol]);
   // The rows the table draws, in its order, so the bar can say how many picked rows it doesn't show.
-  const drawn = useMemo(() => {
-    if (!result || idCol < 0) return new Set<string>();
-    const order = sort ? sortRows(result.rows, sort.col, sort.dir) : result.rows;
-    return new Set(order.slice(0, SHOW_ROWS).map((r) => rowId(r, idCol)).filter((x): x is string => x !== null));
-  }, [result, idCol, sort]);
+  const drawn = useMemo(() => (idCol < 0 ? new Set<string>() : new Set(view.shown.slice(0, SHOW_ROWS).map((r) => rowId(r, idCol)).filter((x): x is string => x !== null))), [view.shown, idCol]);
+  // Every picked record still in the results, found by the search or not: the selection is what Delete deletes.
   const ids = useMemo(() => (result && idCol >= 0 ? pickedIds(result.rows, idCol, picked) : []), [result, idCol, picked]);
+  const inSearch = useMemo(() => new Set(allIds), [allIds]);
+  const unmatched = searching ? ids.filter((id) => !inSearch.has(id)).length : 0;
   const hidden = ids.filter((id) => !drawn.has(id)).length;
   const allDrawn = drawn.size > 0 && [...drawn].every((id) => picked.has(id));
   const hint = can && !can.ok && result?.rows.length ? can.hint : null;
@@ -710,6 +755,11 @@ function Results({
     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
       <Spinner size={12} />
       Running on {org.name}…
+    </span>
+  ) : result && searching ? (
+    <span>
+      <strong style={{ color: t.text, fontWeight: 600 }}>{matchText(found, result.rows.length)}</strong>
+      {found > SHOW_ROWS && ` · showing the first ${SHOW_ROWS}. Copy or save to get all of them.`}
     </span>
   ) : result ? (
     <span>
@@ -720,6 +770,35 @@ function Results({
     </span>
   ) : null;
 
+  // While searching, Copy and Save offer the matching rows first, and every row below them.
+  const menu = (items: (scope: 'matching' | 'all') => MenuItem[]): MenuGroup[] | undefined =>
+    searching && result
+      ? [
+          { label: rowsText(found, 'matching row', 'matching rows'), items: items('matching').map((it) => ({ ...it, disabled: !found })) },
+          { label: `All ${rowsText(result.rows.length)}`, items: items('all') },
+        ]
+      : undefined;
+  const scoped = (scope: 'matching' | 'all') => {
+    if (!result) return { rows: NO_ROWS, records: [] as Record<string, unknown>[], what: '' };
+    if (scope === 'all' || !searching) return { rows: result.rows, records: result.records, what: rowsText(result.rows.length) };
+    // Records line up with rows one to one, so the matching positions pick their records too.
+    return { rows: view.matching, records: matchingIndexes(result.rows, view.terms).map((i) => result.records[i]), what: rowsText(found, 'matching row', 'matching rows') };
+  };
+  const copyFor = (scope: 'matching' | 'all') =>
+    copyItems((as) => {
+      const x = scoped(scope);
+      onCopy(as, x.rows, x.records, x.what);
+    });
+  const saveFor = (scope: 'matching' | 'all') =>
+    saveItems((as) => {
+      const x = scoped(scope);
+      onSave(as, x.rows, x.records);
+    });
+  const clearSearch = () => {
+    setSearch('');
+    searchBox.current?.focus();
+  };
+
   return (
     <section aria-label="Results" style={{ flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column', gap: 8, padding: '12px 18px 12px' }}>
       {running && <Working />}
@@ -728,7 +807,7 @@ function Results({
           <span role="status" style={{ flex: '1 1 240px', minWidth: 0 }}>
             {status}
           </span>
-          {result && !running && result.columns.length > 0 && result.rows.length > 0 && (
+          {result && !running && hasTable && (
             <span style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
               {hint && (
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, marginRight: 4, fontSize: 12, color: t.text2 }}>
@@ -737,8 +816,9 @@ function Results({
                 </span>
               )}
               {savedFile && <ShowSaved />}
-              <MenuButton Icon={Copy} label="Copy" items={copyItems(onCopy)} />
-              <MenuButton Icon={Download} label="Save" items={saveItems(onSave)} />
+              <ResultSearch value={search} onChange={setSearch} rows={result.rows.length} inputRef={searchBox} />
+              <MenuButton Icon={Copy} label="Copy" items={copyFor('all')} groups={menu(copyFor)} />
+              <MenuButton Icon={Download} label="Save" items={saveFor('all')} groups={menu(saveFor)} />
             </span>
           )}
         </div>
@@ -749,16 +829,18 @@ function Results({
           object={can.object}
           count={ids.length}
           hidden={hidden}
+          unmatched={unmatched}
+          searching={searching}
           allDrawn={allDrawn}
           total={allIds.length}
-          onSelectAll={() => setPicked(new Set(allIds))}
+          onSelectAll={() => setPicked(new Set([...ids, ...allIds]))}
           onClear={() => setPicked(new Set())}
-          onDelete={() => setDeleting({ run: result.run, ids, hidden, unfetched: ids.length === allIds.length ? Math.max(0, result.totalSize - result.fetched) : 0 })}
+          onDelete={() => setDeleting({ run: result.run, ids, hidden, unmatched, unfetched: !searching && ids.length === allIds.length ? Math.max(0, result.totalSize - result.fetched) : 0 })}
         />
       )}
 
       {(result || !error || running) && (
-        <div style={{ flex: '1 1 auto', minHeight: 0, overflow: 'auto', borderRadius: t.cardRadius, border: `1px solid ${t.divider}` }}>
+        <div ref={scroller} style={{ flex: '1 1 auto', minHeight: 0, overflow: 'auto', borderRadius: t.cardRadius, border: `1px solid ${t.divider}` }}>
           {!result ? (
             <Placeholder>{running ? (
                 'Waiting for Salesforce…'
@@ -780,12 +862,14 @@ function Results({
             )
           ) : !result.rows.length ? (
             <Placeholder>{result.deleted > 0 ? 'You deleted every record in these results.' : 'No rows match this query.'}</Placeholder>
+          ) : searching && !view.shown.length ? (
+            <NoMatches search={search} what="rows" onClear={clearSearch} />
           ) : (
-            <DataTable columns={result.columns} rows={result.rows} max={SHOW_ROWS} sort={sort} onSort={setSort} pick={idCol >= 0 ? { keyOf: (r) => rowId(r, idCol), picked, onChange: setPicked } : undefined} />
+            <DataTable columns={result.columns} rows={view.shown} max={SHOW_ROWS} sort={sort} onSort={setSort} marks={view.terms} pick={idCol >= 0 ? { keyOf: (r) => rowId(r, idCol), picked, onChange: setPicked } : undefined} />
           )}
         </div>
       )}
-      {deleting && result && from && can?.ok && (
+      {deleting && result && deleting.run === result.run && from && can?.ok && (
         <DeleteRecordsDialog
           org={from}
           object={can.object}
@@ -794,6 +878,7 @@ function Results({
           rows={result.rows}
           idCol={can.idCol}
           hidden={deleting.hidden}
+          unmatched={deleting.unmatched}
           unfetched={deleting.unfetched}
           onClose={() => setDeleting(null)}
           onDeleted={(gone) => onDeleted(deleting.run, can.idCol, gone)}
