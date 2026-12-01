@@ -47,10 +47,17 @@ export function sidebarPopLeft(mac: boolean, collapsed: boolean, b: WindowButton
 }
 
 export const sidebarShortcut = (mac: boolean) => (mac ? '⌃⌘S' : 'Ctrl+B');
-/** The shortcut for the page at position `i`: 1 to 9, then 0 for the tenth. */
-export const pageShortcut = (mac: boolean, i: number) => {
+/** The shortcut for the page at position `i`: 1 to 9, then 0 for the tenth. Pages after that have none. */
+export const pageShortcut = (mac: boolean, i: number): string | null => {
+  if (i < 0 || i > 9) return null;
   const key = i === 9 ? '0' : String(i + 1);
   return mac ? `⌘${key}` : `Ctrl+${key}`;
+};
+
+/** A page's tooltip: its name, and its shortcut when it has one. */
+const pageTip = (label: string, mac: boolean, i: number) => {
+  const keys = pageShortcut(mac, i);
+  return keys ? `${label} (${keys})` : label;
 };
 
 /** The keyboard shortcut that collapses or expands the sidebar: Control-Command-S on macOS, Ctrl+B on Windows. */
@@ -238,7 +245,7 @@ export function Sidebar() {
             </button>
             <span aria-hidden style={{ width: 28, height: 1, margin: '6px 0', background: t.sideDivider, opacity: 0.6 }} />
             {pages.map(({ view, label, Icon }, i) => (
-              <RailButton key={view} size={size} label={view === 'connections' ? `${label}, ${s.orgs.length}${reminder ? `. ${reminder}` : ''}` : label} tip={`${label} (${pageShortcut(mac, i)})`} current={s.view === view} onClick={() => act.showView(view)}>
+              <RailButton key={view} size={size} label={view === 'connections' ? `${label}, ${s.orgs.length}${reminder ? `. ${reminder}` : ''}` : label} tip={pageTip(label, mac, i)} current={s.view === view} onClick={() => act.showView(view)}>
                 {!mac && s.view === view && pill}
                 <Icon size={icon} strokeWidth={1.8} aria-hidden />
                 {view === 'connections' && <ReminderDot corner={Math.round(size / 5)} />}
@@ -298,7 +305,7 @@ export function Sidebar() {
             </div>
 
             {shownPages(s.settings).map(({ view, label, Icon }, i) => (
-              <NavItem key={view} current={s.view === view} onClick={() => act.showView(view)} pill={pill} title={`${label} (${pageShortcut(mac, i)})`}>
+              <NavItem key={view} current={s.view === view} onClick={() => act.showView(view)} pill={pill} title={pageTip(label, mac, i)}>
                 <Icon size={16} strokeWidth={1.8} aria-hidden />
                 <span style={{ flex: 1 }}>{label}</span>
                 {view === 'connections' && <ReminderDot />}
