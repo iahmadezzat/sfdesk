@@ -488,7 +488,7 @@ export function mockBackend(): Backend {
       const o = signedIn(target);
       const gone = new Set(ids);
       logs.set(o.username, logsOf(o).filter((l) => !gone.has(l.id)));
-      return ran(`sf api request rest "services/data/v60.0/composite/sobjects?ids=${ids.slice(0, 2).join(',')}…" --method DELETE --target-org ${target} --json`, 600 + ids.length * 8, { deleted: ids, failed: [] });
+      return ran(`sf api request rest "services/data/v68.0/composite/sobjects?ids=${ids.slice(0, 2).join(',')}…" --method DELETE --body @empty.txt --target-org ${target} --json`, 600 + ids.length * 8, { deleted: ids, failed: [] });
     },
     async recordsDelete(target, ids, confirmed, onProgress) {
       needCli();
@@ -499,7 +499,7 @@ export function mockBackend(): Backend {
       const result = await mockDeleteRecords(deletedOf(o), ids, onProgress, () => deleteStopped);
       const requests = Math.ceil(ids.length / 200);
       return {
-        command: `sf api request rest "services/data/v60.0/composite/sobjects?ids=${ids[0]}${ids.length > 1 ? ',…' : ''}&allOrNone=false" --method DELETE --target-org ${target} --json${requests > 1 ? `   (${requests} requests of up to 200 records)` : ''}`,
+        command: `sf api request rest "services/data/v68.0/composite/sobjects?ids=${ids[0]}${ids.length > 1 ? ',…' : ''}&allOrNone=false" --method DELETE --body @empty.txt --target-org ${target} --json${requests > 1 ? `   (${requests} requests of up to 200 records)` : ''}`,
         ms: Date.now() - started,
         result,
       };
@@ -524,12 +524,12 @@ export function mockBackend(): Backend {
       await wait(ms);
       const result = mockUpdateRecord(object, id, values, lookups, deletedOf(o), editsOf(o));
       touch(o);
-      return { command: `sf api request rest services/data/v60.0/sobjects/${object}/${id} --method PATCH --body @record.json --target-org ${target} --json`, ms, result };
+      return { command: `sf api request rest services/data/v68.0/sobjects/${object}/${id} --method PATCH --body @record.json --target-org ${target} --json`, ms, result };
     },
     async sobjectPrefixes(target, tooling) {
       needCli();
       signedIn(target);
-      return ran(`sf api request rest services/data/v60.0/${tooling ? 'tooling/' : ''}sobjects --method GET --target-org ${target} --json`, 650, mockPrefixes(tooling));
+      return ran(`sf api request rest services/data/v68.0/${tooling ? 'tooling/' : ''}sobjects --method GET --target-org ${target} --json`, 650, mockPrefixes(tooling));
     },
     async traceList(target) {
       needCli();
@@ -709,7 +709,7 @@ export function mockBackend(): Backend {
     async orgWallet(target) {
       needCli();
       const o = signedIn(target);
-      return ran(`sf api request rest services/data/v63.0/actions/standard/computeConsumption --method POST --body @inputs.json --target-org ${target} --json`, 1400, mockWallet(o));
+      return ran(`sf api request rest services/data/v68.0/actions/standard/computeConsumption --method POST --body @inputs.json --target-org ${target} --json`, 1400, mockWallet(o));
     },
     async orgHealth(target) {
       needCli();
@@ -927,11 +927,11 @@ export function mockBackend(): Backend {
     },
     async dataJob(target, id, query) {
       await wait(250);
-      return { command: `sf api request rest services/data/v60.0/jobs/${query ? 'query' : 'ingest'}/${id} --target-org ${target} --json`, ms: 250, result: mockJob(id) };
+      return { command: `sf api request rest services/data/v68.0/jobs/${query ? 'query' : 'ingest'}/${id} --target-org ${target} --json`, ms: 250, result: mockJob(id) };
     },
     async dataJobAbort(target, id, query) {
       await wait(400);
-      return { command: `sf api request rest services/data/v60.0/jobs/${query ? 'query' : 'ingest'}/${id} --method PATCH --body @abort.json --target-org ${target} --json`, ms: 400, result: mockAbort(id) };
+      return { command: `sf api request rest services/data/v68.0/jobs/${query ? 'query' : 'ingest'}/${id} --method PATCH --body @abort.json --target-org ${target} --json`, ms: 400, result: mockAbort(id) };
     },
     async dataImportResults(target, id) {
       await wait(700);
@@ -1035,14 +1035,14 @@ export function mockBackend(): Backend {
     async deployStatus(target, id, details) {
       const o = find(target);
       await wait(details ? 450 : 200);
-      return { command: `sf api request rest services/data/v60.0/metadata/deployRequest/${id}${details ? '?includeDetails=true' : ''} --target-org ${target} --json`, ms: 200, result: mockDeployStatus(o.username, id, details) };
+      return { command: `sf api request rest services/data/v68.0/metadata/deployRequest/${id}${details ? '?includeDetails=true' : ''} --target-org ${target} --json`, ms: 200, result: mockDeployStatus(o.username, id, details) };
     },
     async deployCancel(target, id) {
       const o = find(target);
       await wait(400);
       mockCancelDeploy(id);
       mockCancelSeeded(o.username, id);
-      return { command: `sf api request rest services/data/v60.0/metadata/deployRequest/${id} --method PATCH --body @cancel.json --target-org ${target} --json`, ms: 400, result: mockDeployStatus(o.username, id, false) };
+      return { command: `sf api request rest services/data/v68.0/metadata/deployRequest/${id} --method PATCH --body @cancel.json --target-org ${target} --json`, ms: 400, result: mockDeployStatus(o.username, id, false) };
     },
     async deployQuick(target, id, confirmed) {
       const o = signedIn(target);

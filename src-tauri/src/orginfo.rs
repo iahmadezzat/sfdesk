@@ -10,6 +10,8 @@ use crate::commands::{args, get_sf, AppState, TempFile, QUICK, R};
 use crate::devtools::{num, query, ran, shown_query, text};
 use crate::sf::{self, Sf, SfError};
 use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 use tauri::State;
 
@@ -84,11 +86,68 @@ pub fn org_details(r: &Value) -> Value {
     })
 }
 
+/// The REST API version used when the org's own can't be read: Winter '27's.
+pub const API_FALLBACK: &str = "68.0";
+
+/// The newest API version each org offers, as read this run, by target.
+fn versions() -> &'static Mutex<HashMap<String, String>> {
+    static V: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+    V.get_or_init(Default::default)
+}
+
+/// An API version as Salesforce writes it: "68.0".
+fn api_version_ok(v: &str) -> bool {
+    v.split_once('.').is_some_and(|(major, minor)| {
+        (2..=3).contains(&major.len())
+            && minor.len() == 1
+            && major
+                .chars()
+                .chain(minor.chars())
+                .all(|c| c.is_ascii_digit())
+    })
+}
+
+/// `services/data/v68.0`: where sfDesk's REST requests go, at the newest API
+/// version the org offers. It's read once per org each run (Org Info reads it
+/// too), and API_FALLBACK stands in when it can't be read.
+pub(crate) async fn data_api(s: &Sf, target: &str) -> String {
+    let known = versions().lock().ok().and_then(|m| m.get(target).cloned());
+    let v = match known {
+        Some(v) => v,
+        None => {
+            let read = release(s, target).await;
+            let v = read
+                .get("version")
+                .and_then(Value::as_str)
+                .filter(|v| api_version_ok(v))
+                .unwrap_or(API_FALLBACK)
+                .to_owned();
+            if let Ok(mut m) = versions().lock() {
+                m.insert(target.to_owned(), v.clone());
+            }
+            v
+        }
+    };
+    format!("services/data/v{v}")
+}
+
 /// The newest API version the org offers, with its release name ("Winter '27"),
 /// from the list at /services/data. When that can't be read (a Salesforce CLI
 /// without `api request`), the API version sf connects with, without a name.
-/// Null when neither can be read.
+/// Null when neither can be read. What's found is remembered for `data_api`.
 pub(crate) async fn release(s: &Sf, target: &str) -> Value {
+    let found = read_release(s, target).await;
+    if let Some(v) = found.get("version").and_then(Value::as_str) {
+        if api_version_ok(v) {
+            if let Ok(mut m) = versions().lock() {
+                m.insert(target.to_owned(), v.to_owned());
+            }
+        }
+    }
+    found
+}
+
+async fn read_release(s: &Sf, target: &str) -> Value {
     let a = args(&[
         "api",
         "request",
@@ -326,7 +385,7 @@ pub fn package(r: &Value) -> Value {
 /// The standard action behind Setup's Digital Wallet: it returns each
 /// consumption card (Data 360 and Agentforce credits, for example) with the
 /// units used, the entitlement and the alerts already triggered.
-const WALLET_ACTION: &str = "services/data/v63.0/actions/standard/computeConsumption";
+const WALLET_ACTION: &str = "actions/standard/computeConsumption";
 
 /// The org's Digital Wallet consumption cards. An org without Digital Wallet
 /// (it needs Enterprise or Unlimited Edition with Data 360, and the View
@@ -337,26 +396,20 @@ pub async fn org_wallet(state: State<'_, AppState>, target: String) -> R<sf::Ran
     let t = sf::check_target(&target)?;
     let s = get_sf(&state).await?;
     let file = TempFile::write("wallet", "json", r#"{"inputs":[{}]}"#)?;
+    let path = format!("{}/{WALLET_ACTION}", data_api(&s, &t).await);
     let flags = args(&["--method", "POST", "--target-org", &t, "--json"]);
     let mut a = args(&[
         "api",
         "request",
         "rest",
-        WALLET_ACTION,
+        &path,
         "--body",
         // `sf api request rest` reads a file only when the path starts with
         // `@`; anything else is sent as the body itself.
         &format!("@{}", file.arg()),
     ]);
     a.extend(flags.iter().cloned());
-    let mut shown = args(&[
-        "api",
-        "request",
-        "rest",
-        WALLET_ACTION,
-        "--body",
-        "@inputs.json",
-    ]);
+    let mut shown = args(&["api", "request", "rest", &path, "--body", "@inputs.json"]);
     shown.extend(flags);
     let raw = s.run_raw(&a, QUICK).await;
     drop(file);
@@ -467,6 +520,10 @@ mod tests {
         ]});
         assert_eq!(newest_release(&body)["label"], "Winter '27");
         assert_eq!(newest_release(&body)["version"], "68.0");
+        assert!(api_version_ok("68.0") && api_version_ok("100.0") && api_version_ok(API_FALLBACK));
+        for bad in ["68", "v68.0", "68.0/x", "6.0", "68.10", "../68.0", ""] {
+            assert!(!api_version_ok(bad), "{bad}");
+        }
         let bare = json!([{"label": "Spring '26", "version": "66.0"}]);
         assert_eq!(newest_release(&bare)["version"], "66.0");
         assert_eq!(newest_release(&json!({"body": "Not found"})), Value::Null);

@@ -249,28 +249,21 @@ pub async fn logs_delete(state: State<'_, AppState>, target: String, ids: Vec<St
         .map(|id| check_id(id, "07L", "debug log"))
         .collect::<R<Vec<_>>>()?;
     let s = get_sf(&state).await?;
+    let api = crate::orginfo::data_api(&s, &t).await;
+    let empty = crate::records::empty_body()?;
+    let body = format!("@{}", empty.arg());
     let started = Instant::now();
     let mut deleted: Vec<String> = Vec::new();
     let mut failed: Vec<Value> = Vec::new();
     let mut command = String::new();
     for chunk in ids.chunks(DELETE_BATCH) {
-        let url = format!(
-            "services/data/v60.0/composite/sobjects?ids={}",
-            chunk.join(",")
-        );
-        let a = args(&[
-            "api",
-            "request",
-            "rest",
-            &url,
-            "--method",
-            "DELETE",
-            "--target-org",
-            &t,
-            "--json",
-        ]);
+        let url = format!("{api}/composite/sobjects?ids={}", chunk.join(","));
+        let a = crate::records::delete_args(&url, &body, &t);
         if command.is_empty() {
-            command = sf::display_command("sf", &a);
+            command = sf::display_command(
+                "sf",
+                &crate::records::delete_args(&url, crate::records::EMPTY_SHOWN, &t),
+            );
         }
         let raw = s.run_raw(&a, QUICK).await?;
         let items = raw

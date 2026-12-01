@@ -25,8 +25,6 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tauri::State;
 
-/// The REST API version for deploy status, like the rest of sfDesk.
-const API: &str = "v60.0";
 /// Most members one package.xml may name. A retrieve returns at most 10,000 files.
 const MAX_MEMBERS: usize = 10_000;
 /// Largest file the comparison reads to tell whether it changed.
@@ -2178,7 +2176,9 @@ pub async fn deploy_status(
 ) -> R<Ran> {
     let t = sf::check_target(&target)?;
     let id = check_id(&id, "0Af", "deploy")?;
-    let mut path = format!("services/data/{API}/metadata/deployRequest/{id}");
+    let cli = get_sf(&state).await?;
+    let api = crate::orginfo::data_api(&cli, &t).await;
+    let mut path = format!("{api}/metadata/deployRequest/{id}");
     if details {
         path.push_str("?includeDetails=true");
     }
@@ -2191,7 +2191,6 @@ pub async fn deploy_status(
         &t,
         "--json",
     ]);
-    let cli = get_sf(&state).await?;
     let raw = cli.run_raw(&a, QUICK).await?;
     let body = rest_body(&raw)?;
     Ok(Ran {
@@ -2206,7 +2205,9 @@ pub async fn deploy_status(
 pub async fn deploy_cancel(state: State<'_, AppState>, target: String, id: String) -> R<Ran> {
     let t = sf::check_target(&target)?;
     let id = check_id(&id, "0Af", "deploy")?;
-    let path = format!("services/data/{API}/metadata/deployRequest/{id}");
+    let cli = get_sf(&state).await?;
+    let api = crate::orginfo::data_api(&cli, &t).await;
+    let path = format!("{api}/metadata/deployRequest/{id}");
     let body = crate::commands::TempFile::write(
         "cancel",
         "json",
@@ -2228,7 +2229,6 @@ pub async fn deploy_cancel(state: State<'_, AppState>, target: String, id: Strin
         ])
     };
     let a = shape(&format!("@{}", body.arg()));
-    let cli = get_sf(&state).await?;
     let raw = cli.run_raw(&a, QUICK).await;
     drop(body);
     let raw = raw?;

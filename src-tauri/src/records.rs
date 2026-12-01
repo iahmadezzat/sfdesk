@@ -19,6 +19,7 @@
 
 use crate::commands::{args, get_sf, org_class, AppState, TempFile, QUICK, R};
 use crate::devtools::check_id;
+use crate::orginfo::data_api;
 use crate::sf::{self, Ran, SfError};
 use serde_json::{json, Map, Value};
 use std::collections::HashSet;
@@ -32,7 +33,6 @@ pub const MAX_DELETE: usize = 10_000;
 const BATCH: usize = 200;
 /// Triggers and cascades can make a big batch slow, so each one gets a while.
 const BATCH_TIMEOUT: Duration = Duration::from_secs(5 * 60);
-const API: &str = "services/data/v60.0/composite/sobjects";
 
 /// Set by `records_delete_stop`; the running delete stops before its next batch.
 static STOP: AtomicBool = AtomicBool::new(false);
@@ -75,30 +75,45 @@ pub fn check_ids(ids: &[String]) -> R<Vec<String>> {
     Ok(out)
 }
 
-/// The REST path that deletes one batch.
-pub fn delete_path(ids: &[String]) -> String {
-    format!("{API}?ids={}&allOrNone=false", ids.join(","))
+/// The REST path that deletes one batch. `api` is like services/data/v68.0.
+pub fn delete_path(api: &str, ids: &[String]) -> String {
+    format!(
+        "{api}/composite/sobjects?ids={}&allOrNone=false",
+        ids.join(",")
+    )
 }
 
+/// `sf api request rest <path> --method DELETE`. sf refuses a DELETE without a
+/// body ("No 'mode' found in 'body' entry"), so it gets an empty one: `body` is
+/// `@` and an empty file.
+pub(crate) fn delete_args(path: &str, body: &str, target: &str) -> Vec<String> {
+    args(&[
+        "api",
+        "request",
+        "rest",
+        path,
+        "--method",
+        "DELETE",
+        "--body",
+        body,
+        "--target-org",
+        target,
+        "--json",
+    ])
+}
+
+/// An empty file for a DELETE's body (see `delete_args`), and how it's shown.
+pub(crate) fn empty_body() -> R<TempFile> {
+    TempFile::write("empty", "txt", "")
+}
+pub(crate) const EMPTY_SHOWN: &str = "@empty.txt";
+
 /// The command shown for "Show sf commands": the first id stands for the rest.
-fn shown_command(target: &str, ids: &[String]) -> String {
+fn shown_command(api: &str, target: &str, ids: &[String]) -> String {
     let first = ids.first().map(String::as_str).unwrap_or_default();
     let more = if ids.len() > 1 { ",…" } else { "" };
-    let path = format!("{API}?ids={first}{more}&allOrNone=false");
-    let mut line = sf::display_command(
-        "sf",
-        &args(&[
-            "api",
-            "request",
-            "rest",
-            &path,
-            "--method",
-            "DELETE",
-            "--target-org",
-            target,
-            "--json",
-        ]),
-    );
+    let path = format!("{api}/composite/sobjects?ids={first}{more}&allOrNone=false");
+    let mut line = sf::display_command("sf", &delete_args(&path, EMPTY_SHOWN, target));
     let requests = ids.len().div_ceil(BATCH);
     if requests > 1 {
         line.push_str(&format!(
@@ -234,6 +249,9 @@ pub async fn records_delete(
         let confirm = org.key(&t);
         return Err(SfError::Production { org, confirm });
     }
+    let api = data_api(&s, &t).await;
+    let empty = empty_body()?;
+    let body = format!("@{}", empty.arg());
     STOP.store(false, Ordering::SeqCst);
     let started = Instant::now();
     let total = ids.len();
@@ -245,18 +263,8 @@ pub async fn records_delete(
             stopped = true;
             break;
         }
-        let path = delete_path(chunk);
-        let a = args(&[
-            "api",
-            "request",
-            "rest",
-            &path,
-            "--method",
-            "DELETE",
-            "--target-org",
-            &t,
-            "--json",
-        ]);
+        let path = delete_path(&api, chunk);
+        let a = delete_args(&path, &body, &t);
         let batch = match s.run_raw(&a, BATCH_TIMEOUT).await {
             Ok(raw) => read_batch(chunk, raw.json.as_ref()).ok_or_else(|| raw.error()),
             Err(e) => Err(e),
@@ -288,7 +296,7 @@ pub async fn records_delete(
     }
     let skipped = total - deleted.len() - failed.len();
     Ok(Ran {
-        command: shown_command(&t, &ids),
+        command: shown_command(&api, &t, &ids),
         ms: started.elapsed().as_millis() as u64,
         result: json!({
             "deleted": deleted,
@@ -310,7 +318,6 @@ pub fn records_delete_stop() -> R<()> {
 // The record viewer
 // ---------------------------------------------------------------------------
 
-const DATA_API: &str = "services/data/v60.0";
 /// Most fields one save changes. An object has at most a few hundred.
 const MAX_FIELDS: usize = 800;
 /// Longest text value: a long text area holds up to 131,072 characters.
@@ -355,11 +362,11 @@ pub async fn record_get(
 }
 
 /// The REST path that lists every object with its key prefix.
-fn sobjects_path(tooling: bool) -> String {
+fn sobjects_path(api: &str, tooling: bool) -> String {
     if tooling {
-        format!("{DATA_API}/tooling/sobjects")
+        format!("{api}/tooling/sobjects")
     } else {
-        format!("{DATA_API}/sobjects")
+        format!("{api}/sobjects")
     }
 }
 
@@ -395,7 +402,8 @@ pub fn prefix_map(body: &Value) -> Value {
 #[tauri::command]
 pub async fn sobject_prefixes(state: State<'_, AppState>, target: String, tooling: bool) -> R<Ran> {
     let t = sf::check_target(&target)?;
-    let path = sobjects_path(tooling);
+    let s = get_sf(&state).await?;
+    let path = sobjects_path(&data_api(&s, &t).await, tooling);
     let a = args(&[
         "api",
         "request",
@@ -407,7 +415,6 @@ pub async fn sobject_prefixes(state: State<'_, AppState>, target: String, toolin
         &t,
         "--json",
     ]);
-    let s = get_sf(&state).await?;
     let raw = s.run_raw(&a, QUICK).await?;
     let Some(response) = http_response(raw.json.as_ref()) else {
         return Err(raw.error());
@@ -581,7 +588,7 @@ pub async fn record_update(
         let confirm = org.key(&t);
         return Err(SfError::Production { org, confirm });
     }
-    let path = format!("{DATA_API}/sobjects/{object}/{id}");
+    let path = format!("{}/sobjects/{object}/{id}", data_api(&s, &t).await);
     let file = TempFile::write("record", "json", &body)?;
     // `sf api request rest` reads a file only when the value starts with `@`.
     let a = update_args(&path, &format!("@{}", file.arg()), &t);
@@ -651,14 +658,25 @@ mod tests {
     #[test]
     fn builds_the_request() {
         assert_eq!(
-            delete_path(&ids(&["0015j00000ABCDe", "0015j00000ABCDf"])),
-            "services/data/v60.0/composite/sobjects?ids=0015j00000ABCDe,0015j00000ABCDf&allOrNone=false"
+            delete_path(
+                "services/data/v68.0",
+                &ids(&["0015j00000ABCDe", "0015j00000ABCDf"])
+            ),
+            "services/data/v68.0/composite/sobjects?ids=0015j00000ABCDe,0015j00000ABCDf&allOrNone=false"
         );
         let many: Vec<String> = (0..450).map(|i| format!("001{i:015}")).collect();
-        let line = shown_command("me@acme.example", &many);
+        let line = shown_command("services/data/v68.0", "me@acme.example", &many);
         assert!(line.contains("ids=001000000000000000,…&allOrNone=false"));
         assert!(line.contains("(3 requests of up to 200 records)"));
-        assert!(!shown_command("me@acme.example", &many[..1]).contains("requests"));
+        assert!(
+            !shown_command("services/data/v68.0", "me@acme.example", &many[..1])
+                .contains("requests")
+        );
+        // sf refuses a DELETE with no body.
+        let a = delete_args("services/data/v68.0/x", "@/tmp/e.txt", "me@acme.example");
+        let at = a.iter().position(|x| x == "--body").unwrap();
+        assert_eq!(a[at + 1], "@/tmp/e.txt");
+        assert!(line.contains("--method DELETE --body @empty.txt --target-org"));
     }
 
     #[test]
@@ -882,8 +900,12 @@ mod tests {
             json!({"001": "Account", "00r": "AccountShare", "a0X": "Invoice__c"})
         );
         assert_eq!(prefix_map(&json!({})), json!({}));
-        assert_eq!(sobjects_path(false), "services/data/v60.0/sobjects");
-        assert_eq!(sobjects_path(true), "services/data/v60.0/tooling/sobjects");
+        let api = "services/data/v68.0";
+        assert_eq!(sobjects_path(api, false), "services/data/v68.0/sobjects");
+        assert_eq!(
+            sobjects_path(api, true),
+            "services/data/v68.0/tooling/sobjects"
+        );
     }
 
     #[test]
@@ -891,12 +913,12 @@ mod tests {
         let line = sf::display_command(
             "sf",
             &update_args(
-                "services/data/v60.0/sobjects/Account/0015j00000ABCDeEAG",
+                "services/data/v68.0/sobjects/Account/0015j00000ABCDeEAG",
                 "@record.json",
                 "me@acme.example",
             ),
         );
-        assert_eq!(line, "sf api request rest services/data/v60.0/sobjects/Account/0015j00000ABCDeEAG --method PATCH --body @record.json --target-org me@acme.example --json");
+        assert_eq!(line, "sf api request rest services/data/v68.0/sobjects/Account/0015j00000ABCDeEAG --method PATCH --body @record.json --target-org me@acme.example --json");
         assert!(http_response(Some(&json!({"result": {"statusCode": 204}}))).is_some());
         assert!(http_response(Some(&json!({"status": 1, "message": "No org"}))).is_none());
     }

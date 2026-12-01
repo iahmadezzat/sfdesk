@@ -36,7 +36,7 @@ function recordOf(object: string, id: string, tooling: boolean, gone: ReadonlySe
 export function mockGetRecord(object: string, id: string, tooling: boolean, gone: ReadonlySet<string>, edits: MockEdits): Record<string, unknown> {
   const { info, n } = recordOf(object, id, tooling, gone);
   const full = sfId(info.name, n);
-  const rec: Record<string, unknown> = { attributes: { type: info.name, url: `/services/data/v60.0/${tooling ? 'tooling/' : ''}sobjects/${info.name}/${full}` } };
+  const rec: Record<string, unknown> = { attributes: { type: info.name, url: `/services/data/v68.0/${tooling ? 'tooling/' : ''}sobjects/${info.name}/${full}` } };
   for (const f of info.fields) rec[f.name] = mockValue(info.name, f, n);
   if (!tooling) Object.assign(rec, edits.get(editKey(info.name, full)));
   return rec;

@@ -232,6 +232,12 @@ export type OpenPage = 'home' | 'setup' | 'health' | 'deploys';
 const OPEN_PATH: Record<Exclude<OpenPage, 'home'>, string> = { setup: 'lightning/setup/SetupOneHome/home', health: 'lightning/setup/HealthCheck/home', deploys: 'lightning/setup/DeployStatus/home' };
 
 /** The commands shown when "Show sf commands" is on. They match what the Rust core runs. */
+/** Salesforce's newest REST API version when this was written; sfDesk asks each org for its own. */
+const LATEST_API = '68.0';
+/** The API version each connection's REST calls last used, from the commands that ran. */
+const apiSeen = new Map<string, string>();
+const data = (target: string) => `services/data/v${apiSeen.get(target) ?? LATEST_API}`;
+
 export const cmd = {
   open: (o: Org, page: OpenPage = 'home', priv = false) =>
     `sf org open --target-org ${o.target}${page === 'home' ? '' : ` --path ${OPEN_PATH[page]}`}${priv ? ' --private' : ''}`,
@@ -254,14 +260,14 @@ export const cmd = {
   importOne: (alias: string | null) => `sf org login sfdx-url --sfdx-url-file sign-in.txt${alias ? ` --alias ${alias}` : ''} --json`,
   logs: (target: string) => `sf data query --query "SELECT Id, LogUser.Name, Operation, Status, DurationMilliseconds, LogLength, StartTime FROM ApexLog ORDER BY StartTime DESC" --target-org ${target} --use-tooling-api --json`,
   log: (target: string, id: string) => `sf apex get log --log-id ${id} --target-org ${target} --json`,
-  logsDelete: (target: string) => `sf api request rest "services/data/v60.0/composite/sobjects?ids=…" --method DELETE --target-org ${target} --json`,
-  recordsDelete: (target: string) => `sf api request rest "services/data/v60.0/composite/sobjects?ids=…&allOrNone=false" --method DELETE --target-org ${target} --json`,
+  logsDelete: (target: string) => `sf api request rest "${data(target)}/composite/sobjects?ids=…" --method DELETE --body @empty.txt --target-org ${target} --json`,
+  recordsDelete: (target: string) => `sf api request rest "${data(target)}/composite/sobjects?ids=…&allOrNone=false" --method DELETE --body @empty.txt --target-org ${target} --json`,
   openRecord: (target: string, id: string) => `sf org open --target-org ${target} --path /${id}`,
   recordGet: (target: string, object: string, id: string, tooling: boolean) =>
     `sf data get record --sobject ${object} --record-id ${id} --target-org ${target}${tooling ? ' --use-tooling-api' : ''} --json`,
   recordUpdate: (target: string, object: string, id: string) =>
-    `sf api request rest services/data/v60.0/sobjects/${object}/${id} --method PATCH --body @record.json --target-org ${target} --json`,
-  prefixes: (target: string, tooling: boolean) => `sf api request rest services/data/v60.0/${tooling ? 'tooling/' : ''}sobjects --method GET --target-org ${target} --json`,
+    `sf api request rest ${data(target)}/sobjects/${object}/${id} --method PATCH --body @record.json --target-org ${target} --json`,
+  prefixes: (target: string, tooling: boolean) => `sf api request rest ${data(target)}/${tooling ? 'tooling/' : ''}sobjects --method GET --target-org ${target} --json`,
   traces: (target: string) => `sf data query --query "SELECT Id, TracedEntityId, LogType, StartDate, ExpirationDate FROM TraceFlag WHERE LogType IN ('USER_DEBUG', 'CLASS_TRACING')" --target-org ${target} --use-tooling-api --json`,
   traceStart: (target: string, code = false) => `sf data create record --sobject TraceFlag --values "TracedEntityId=… LogType=${code ? 'CLASS_TRACING' : 'USER_DEBUG'} …" --use-tooling-api --target-org ${target} --json`,
   traceStop: (target: string, id: string) => `sf data delete record --sobject TraceFlag --record-id ${id} --use-tooling-api --target-org ${target} --json`,
@@ -282,12 +288,12 @@ export const cmd = {
   orgLimits: (target: string) => `sf org list limits --target-org ${target} --json`,
   orgLicenses: (target: string) => `sf data query --query "SELECT Id, Name, Status, TotalLicenses, UsedLicenses FROM UserLicense ORDER BY Name" --target-org ${target} --json`,
   orgPackages: (target: string) => `sf package installed list --target-org ${target} --json`,
-  orgWallet: (target: string) => `sf api request rest services/data/v63.0/actions/standard/computeConsumption --method POST --body @inputs.json --target-org ${target} --json`,
+  orgWallet: (target: string) => `sf api request rest ${data(target)}/actions/standard/computeConsumption --method POST --body @inputs.json --target-org ${target} --json`,
   orgHealth: (target: string) => `sf data query --query "SELECT Score, CustomBaselineId FROM SecurityHealthCheck" --target-org ${target} --use-tooling-api --json`,
   dataLoad: (target: string, op: string, object: string, externalId: string | null) =>
     `sf data ${op === 'insert' ? 'import' : op === 'hardDelete' ? 'delete' : op} bulk --file records.csv --sobject ${object} --wait 0 --line-ending LF${externalId ? ` --external-id ${externalId}` : ''}${op === 'hardDelete' ? ' --hard-delete' : ''} --target-org ${target} --json`,
-  dataJob: (target: string, id: string, query: boolean) => `sf api request rest services/data/v60.0/jobs/${query ? 'query' : 'ingest'}/${id} --target-org ${target} --json`,
-  dataAbort: (target: string, id: string, query: boolean) => `sf api request rest services/data/v60.0/jobs/${query ? 'query' : 'ingest'}/${id} --method PATCH --body @abort.json --target-org ${target} --json`,
+  dataJob: (target: string, id: string, query: boolean) => `sf api request rest ${data(target)}/jobs/${query ? 'query' : 'ingest'}/${id} --target-org ${target} --json`,
+  dataAbort: (target: string, id: string, query: boolean) => `sf api request rest ${data(target)}/jobs/${query ? 'query' : 'ingest'}/${id} --method PATCH --body @abort.json --target-org ${target} --json`,
   dataResults: (target: string, id: string) => `sf data bulk results --job-id ${id} --target-org ${target} --json`,
   dataExport: (target: string, json: boolean, allRows: boolean) =>
     `sf data export bulk --query-file export.soql --output-file records.${json ? 'json' : 'csv'} --result-format ${json ? 'json' : 'csv'} --wait 0${allRows ? ' --all-rows' : ''} --target-org ${target} --json`,
@@ -297,8 +303,8 @@ export const cmd = {
   metadataMembers: (target: string, type: string) => `sf org list metadata --metadata-type ${type} --target-org ${target} --json`,
   deployCompare: (target: string, project: string) => `cd ${project} && sf project retrieve start --manifest package.xml --target-metadata-dir org-copy --unzip --target-org ${target} --json && sf project convert mdapi --root-dir org-copy --output-dir org-source --json`,
   deployStart: (target: string, project: string, flags: string) => `cd ${project} && sf project deploy start --manifest package.xml --target-org ${target}${flags} --async --json`,
-  deployStatus: (target: string, id: string, details: boolean) => `sf api request rest services/data/v60.0/metadata/deployRequest/${id}${details ? '?includeDetails=true' : ''} --target-org ${target} --json`,
-  deployCancel: (target: string, id: string) => `sf api request rest services/data/v60.0/metadata/deployRequest/${id} --method PATCH --body @cancel.json --target-org ${target} --json`,
+  deployStatus: (target: string, id: string, details: boolean) => `sf api request rest ${data(target)}/metadata/deployRequest/${id}${details ? '?includeDetails=true' : ''} --target-org ${target} --json`,
+  deployCancel: (target: string, id: string) => `sf api request rest ${data(target)}/metadata/deployRequest/${id} --method PATCH --body @cancel.json --target-org ${target} --json`,
   deployQuick: (target: string, id: string) => `sf project deploy quick --job-id ${id} --target-org ${target} --async --json`,
   deployHistory: (target: string) => `sf data query --query "SELECT Id, Status, Type, CheckOnly, … FROM DeployRequest ORDER BY CreatedDate DESC LIMIT 200" --target-org ${target} --use-tooling-api --json`,
   retrieve: (target: string, project: string, ignoreConflicts: boolean) => `cd ${project} && sf project retrieve start --manifest package.xml --target-org ${target}${ignoreConflicts ? ' --ignore-conflicts' : ''} --wait 30 --json`,
@@ -1160,6 +1166,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (!quiet) started(line);
         try {
           const r = await call(b(), o.username);
+          const api = /services\/data\/v(\d+\.\d+)/.exec(r.command)?.[1];
+          if (api) apiSeen.set(o.target, api);
           if (!quiet) {
             record(r);
             touch(o.username);

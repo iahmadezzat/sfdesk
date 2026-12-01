@@ -51,7 +51,6 @@ const EXCEL_ROWS: usize = 1_048_575;
 /// Sending a big file to Salesforce, or downloading a big export, takes a while.
 const UPLOAD: Duration = Duration::from_secs(20 * 60);
 const DOWNLOAD: Duration = Duration::from_secs(60 * 60);
-const JOBS: &str = "services/data/v60.0/jobs";
 
 const CSV_KINDS: &[&str] = &["csv", "txt", "tsv"];
 const BOOK_KINDS: &[&str] = &["xlsx", "xlsm", "xlsb", "xls", "ods"];
@@ -1734,8 +1733,8 @@ pub fn job_info(b: &Value) -> Value {
     })
 }
 
-fn job_path(id: &str, query: bool) -> String {
-    format!("{JOBS}/{}/{id}", if query { "query" } else { "ingest" })
+fn job_path(api: &str, id: &str, query: bool) -> String {
+    format!("{api}/jobs/{}/{id}", if query { "query" } else { "ingest" })
 }
 
 /// Where a load (`query` false) or an export job is.
@@ -1748,7 +1747,8 @@ pub async fn data_job(
 ) -> R<Ran> {
     let t = sf::check_target(&target)?;
     let id = check_id(&id, "750", "job")?;
-    let path = job_path(&id, query);
+    let s = get_sf(&state).await?;
+    let path = job_path(&crate::orginfo::data_api(&s, &t).await, &id, query);
     let a = args(&[
         "api",
         "request",
@@ -1758,7 +1758,6 @@ pub async fn data_job(
         &t,
         "--json",
     ]);
-    let s = get_sf(&state).await?;
     let raw = s.run_raw(&a, QUICK).await?;
     let body = rest_body(&raw)?;
     Ok(Ran {
@@ -1778,7 +1777,8 @@ pub async fn data_job_abort(
 ) -> R<Ran> {
     let t = sf::check_target(&target)?;
     let id = check_id(&id, "750", "job")?;
-    let path = job_path(&id, query);
+    let s = get_sf(&state).await?;
+    let path = job_path(&crate::orginfo::data_api(&s, &t).await, &id, query);
     let body = TempFile::write("abort", "json", r#"{"state":"Aborted"}"#)?;
     let shape = |b: &str| {
         args(&[
@@ -1796,7 +1796,6 @@ pub async fn data_job_abort(
         ])
     };
     let a = shape(&format!("@{}", body.arg()));
-    let s = get_sf(&state).await?;
     let raw = s.run_raw(&a, QUICK).await;
     drop(body);
     let raw = raw?;
