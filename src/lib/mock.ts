@@ -898,11 +898,11 @@ export function mockBackend(): Backend {
       await wait(180);
       return mockCheck(plan);
     },
-    async dataImportStart(target, confirmed) {
+    async dataImportStart(target, check, confirmed) {
       const o = find(target);
       await productionCheck(o, confirmed, 'This is a production org. Loading changes real data there.');
       await wait(1200);
-      const started = mockStartImport();
+      const started = mockStartImport(check);
       const job = mockJob(started.jobId);
       const cmd = job.operation === 'insert' ? 'import' : job.operation === 'hardDelete' ? 'delete' : job.operation;
       return { command: `sf data ${cmd} bulk --file records.csv --sobject ${job.object} --wait 0 --line-ending LF --target-org ${target} --json`, ms: 1200, result: started };

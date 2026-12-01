@@ -61,6 +61,9 @@ const BOOK_KINDS: &[&str] = &["xlsx", "xlsm", "xlsb", "xls", "ods"];
 #[derive(Default)]
 pub struct DataState {
     file: Option<Arc<Loaded>>,
+    /// How many checks have started. Each check's number names its upload, so a
+    /// load or a save can ask for exactly the check the page is showing.
+    checks: u64,
     prepared: Option<Arc<Prepared>>,
     results: Option<Arc<JobFiles>>,
     exports: HashMap<String, Export>,
@@ -662,16 +665,75 @@ pub fn number(s: &str) -> Option<String> {
     })
 }
 
+/// Scientific notation written out in full, digit for digit: 1.5E-3 is 0.0015, and
+/// 123456789012345678e0 stays all 18 digits (a float would round it).
 fn scientific(t: &str) -> Option<String> {
     let lower = t.to_ascii_lowercase();
-    if !lower.contains('e') {
+    let (mantissa, exp) = lower.split_once('e')?;
+    let exp_digits = exp.strip_prefix(['+', '-']).unwrap_or(exp);
+    if exp_digits.is_empty() || !exp_digits.bytes().all(|c| c.is_ascii_digit()) {
         return None;
     }
-    let f: f64 = lower.parse().ok()?;
-    if !f.is_finite() {
+    // Salesforce numbers have at most 18 digits; far bigger exponents aren't data.
+    let exp: i64 = exp.parse().ok().filter(|e: &i64| e.abs() <= 1000)?;
+    let (int, frac) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    if (int.is_empty() && frac.is_empty())
+        || !int.bytes().all(|c| c.is_ascii_digit())
+        || !frac.bytes().all(|c| c.is_ascii_digit())
+    {
         return None;
     }
-    number(&format!("{f}"))
+    let digits = format!("{int}{frac}");
+    let point = int.len() as i64 + exp;
+    let plain = if point <= 0 {
+        format!("0.{}{digits}", "0".repeat(point.unsigned_abs() as usize))
+    } else if point as usize >= digits.len() {
+        format!("{digits}{}", "0".repeat(point as usize - digits.len()))
+    } else {
+        let (a, b) = digits.split_at(point as usize);
+        format!("{a}.{b}")
+    };
+    number(&plain)
+}
+
+/// A plain decimal from `number` rounded to `scale` places, half away from zero
+/// as Salesforce rounds, digit for digit.
+pub fn round_decimal(n: &str, scale: usize) -> String {
+    let (negative, body) = match n.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, n),
+    };
+    let (int, frac) = body.split_once('.').unwrap_or((body, ""));
+    if frac.len() <= scale {
+        return n.to_owned();
+    }
+    let mut digits: Vec<u8> = int.bytes().chain(frac.bytes().take(scale)).collect();
+    if frac.as_bytes()[scale] >= b'5' {
+        let mut i = digits.len();
+        loop {
+            if i == 0 {
+                digits.insert(0, b'1');
+                break;
+            }
+            i -= 1;
+            if digits[i] == b'9' {
+                digits[i] = b'0';
+            } else {
+                digits[i] += 1;
+                break;
+            }
+        }
+    }
+    let split = digits.len() - scale;
+    let text = String::from_utf8(digits).unwrap_or_default();
+    let (a, b) = text.split_at(split);
+    let plain = if b.is_empty() {
+        a.to_owned()
+    } else {
+        format!("{a}.{b}")
+    };
+    let sign = if negative { "-" } else { "" };
+    number(&format!("{sign}{plain}")).unwrap_or(plain)
 }
 
 /// Digits before the decimal point.
@@ -738,16 +800,22 @@ pub fn date_order<'a>(values: impl Iterator<Item = &'a str>, day_first: bool) ->
     }
 }
 
-/// A date: 2026-11-30, 2026/11/30, or with the year last in `order`.
+/// A date: 2026-11-30, 2026/11/30, or with the year last in `order`. Anything
+/// else, including text after the date, is not one.
 pub fn parse_date(s: &str, order: Order) -> Option<NaiveDate> {
     let s = s.trim();
     let b = s.as_bytes();
-    if b.len() >= 10 && b[..4].iter().all(u8::is_ascii_digit) && (b[4] == b'-' || b[4] == b'/') {
-        let sep = b[4] as char;
-        let mut parts = s[..10].split(sep);
-        let y = parts.next()?.parse().ok()?;
-        let m = parts.next()?.parse().ok()?;
-        let d = parts.next()?.parse().ok()?;
+    if b.len() > 4 && b[..4].iter().all(u8::is_ascii_digit) && (b[4] == b'-' || b[4] == b'/') {
+        let parts: Vec<&str> = s.split(b[4] as char).collect();
+        let digits = |p: &str, max: usize| {
+            !p.is_empty() && p.len() <= max && p.bytes().all(|c| c.is_ascii_digit())
+        };
+        if parts.len() != 3 || !digits(parts[1], 2) || !digits(parts[2], 2) {
+            return None;
+        }
+        let y = parts[0].parse().ok()?;
+        let m = parts[1].parse().ok()?;
+        let d = parts[2].parse().ok()?;
         return NaiveDate::from_ymd_opt(y, m, d);
     }
     let (a, b, y) = numeric_date(s)?;
@@ -834,21 +902,22 @@ fn zoned(s: &str) -> Option<chrono::DateTime<Utc>> {
         t.pop();
         t.push('Z');
     }
-    // +0000 to +00:00, as RFC 3339 wants.
+    // +0000 to +00:00, as RFC 3339 wants. `get` rather than slicing: the text can
+    // hold letters of any length, and slicing through one would stop the app.
     let n = t.len();
-    if n > 5 {
-        let tail = &t[n - 5..];
-        if (tail.starts_with('+') || tail.starts_with('-'))
-            && tail[1..].chars().all(|c| c.is_ascii_digit())
-        {
-            t.insert(n - 2, ':');
-        }
+    let offset = n > 5
+        && t.get(n - 5..).is_some_and(|tail| {
+            (tail.starts_with('+') || tail.starts_with('-'))
+                && tail.bytes().skip(1).all(|c| c.is_ascii_digit())
+        });
+    if offset {
+        t.insert(n - 2, ':');
     }
     chrono::DateTime::parse_from_rfc3339(&t)
         .ok()
         .or_else(|| {
             // Without seconds: 2026-11-30T09:15Z.
-            let (head, zone) = t.split_at(16);
+            let (head, zone) = (t.get(..16)?, t.get(16..)?);
             chrono::DateTime::parse_from_rfc3339(&format!("{head}:00{zone}")).ok()
         })
         .map(|d| d.with_timezone(&Utc))
@@ -1078,17 +1147,12 @@ impl Field<'_> {
                 }
                 if t.precision > 0 {
                     let allowed = t.precision.saturating_sub(t.scale);
+                    // Salesforce rounds extra decimals; so does this, so the file and the
+                    // org agree on what was sent. Rounding can carry into a new digit
+                    // (99.996 is 100.00), so the size is checked after.
+                    n = round_decimal(&n, t.scale as usize);
                     if int_digits(&n) > allowed {
                         return Err(Issue::TooBig(allowed));
-                    }
-                    // Salesforce rounds extra decimals; so does this, so the file and the
-                    // org agree on what was sent.
-                    if let Some((int, frac)) = n.split_once('.') {
-                        if frac.len() > t.scale as usize {
-                            let f: f64 = n.parse().map_err(|_| Issue::NotNumber)?;
-                            n = number(&format!("{:.*}", t.scale as usize, f))
-                                .unwrap_or_else(|| int.to_owned());
-                        }
                     }
                 }
                 Ok(n)
@@ -1336,8 +1400,11 @@ pub fn check_rows(plan: &Plan, columns: usize, rows: &[Vec<String>], lines: &[u3
     })
 }
 
-/// The checked upload, ready for `data_import_start`.
+/// The checked upload, ready for `data_import_start`. It never changes: a new
+/// check makes a new one.
 pub struct Prepared {
+    /// The check that made it.
+    id: u64,
     file: TempFile,
     object: String,
     op: Op,
@@ -1350,6 +1417,8 @@ pub struct Prepared {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CheckResult {
+    /// Names this check's upload for `data_import_start` and saving its set-aside rows.
+    id: u64,
     rows: usize,
     ready: usize,
     set_aside: usize,
@@ -1367,10 +1436,15 @@ pub async fn data_import_check(state: State<'_, AppState>, plan: Plan) -> R<Chec
         )?),
         _ => None,
     };
-    let source = data(&state)?
-        .file
-        .clone()
-        .ok_or_else(|| invalid("Choose a file first."))?;
+    let (source, id) = {
+        let mut d = data(&state)?;
+        let source = d
+            .file
+            .clone()
+            .ok_or_else(|| invalid("Choose a file first."))?;
+        d.checks += 1;
+        (source, d.checks)
+    };
     let file = source.clone();
     let checked = tauri::async_runtime::spawn_blocking(move || {
         check_rows(&plan, file.columns.len(), &file.rows, &file.lines)
@@ -1378,25 +1452,23 @@ pub async fn data_import_check(state: State<'_, AppState>, plan: Plan) -> R<Chec
     .await
     .map_err(join_err)??;
     let result = CheckResult {
+        id,
         rows: source.rows.len(),
         ready: checked.ready,
         set_aside: checked.set_aside.len(),
         problems: checked.problems,
     };
     let upload = TempFile::write("records", "csv", &checked.csv)?;
-    let mut d = data(&state)?;
-    // A file opened while this ran replaces this one; its checks start over.
-    if d.file.as_ref().is_some_and(|f| Arc::ptr_eq(f, &source)) {
-        d.prepared = Some(Arc::new(Prepared {
-            file: upload,
-            object,
-            op,
-            external_id,
-            ready: checked.ready,
-            set_aside: checked.set_aside,
-            source,
-        }));
-    }
+    data(&state)?.keep(Prepared {
+        id,
+        file: upload,
+        object,
+        op,
+        external_id,
+        ready: checked.ready,
+        set_aside: checked.set_aside,
+        source,
+    });
     Ok(result)
 }
 
@@ -1438,20 +1510,51 @@ pub fn started_job(result: &Value) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// Sends the checked upload to Salesforce as a Bulk API job, without waiting for it
-/// to run. On a production org, or one that can't be checked, it starts only when
-/// `confirmed` names that org (see `guard`).
+impl DataState {
+    /// Keeps a finished check's upload only while it's the newest check of the open
+    /// file. A check that started later (for another mapping, say) wins even when
+    /// this one finishes after it, and a file opened meanwhile starts the checks
+    /// over. An upload not kept is deleted with its temporary file.
+    fn keep(&mut self, p: Prepared) -> bool {
+        let newest = self.checks == p.id
+            && self
+                .file
+                .as_ref()
+                .is_some_and(|f| Arc::ptr_eq(f, &p.source));
+        if newest {
+            self.prepared = Some(Arc::new(p));
+        }
+        newest
+    }
+
+    /// The upload check `check` made, while it's still the one kept.
+    fn prepared(&self, check: u64) -> R<Arc<Prepared>> {
+        match &self.prepared {
+            Some(p) if p.id == check => Ok(p.clone()),
+            Some(_) => Err(invalid(
+                "The rows were checked again since. Wait for the check to finish and try once more.",
+            )),
+            None => Err(invalid("Check the file first.")),
+        }
+    }
+}
+
+fn prepared(state: &AppState, check: u64) -> R<Arc<Prepared>> {
+    data(state)?.prepared(check)
+}
+
+/// Sends the upload that check `check` made to Salesforce as a Bulk API job, without
+/// waiting for it to run. On a production org, or one that can't be checked, it
+/// starts only when `confirmed` names that org (see `guard`).
 #[tauri::command]
 pub async fn data_import_start(
     state: State<'_, AppState>,
     target: String,
+    check: u64,
     confirmed: Option<String>,
 ) -> R<Ran> {
     let t = sf::check_target(&target)?;
-    let prepared = data(&state)?
-        .prepared
-        .clone()
-        .ok_or_else(|| invalid("Check the file first."))?;
+    let prepared = prepared(&state, check)?;
     if prepared.ready == 0 {
         return Err(invalid("No rows are ready to load."));
     }
@@ -1815,8 +1918,10 @@ pub async fn data_import_results(state: State<'_, AppState>, target: String, id:
 fn plain_number(s: &str) -> Option<f64> {
     let digits = s.strip_prefix('-').unwrap_or(s);
     let (int, frac) = digits.split_once('.').unwrap_or((digits, ""));
+    // Excel keeps 15 significant digits; longer numbers stay text so none are lost.
+    let significant = format!("{int}{frac}").trim_start_matches('0').len();
     let ok = !int.is_empty()
-        && int.len() <= 15
+        && significant <= 15
         && int.chars().all(|c| c.is_ascii_digit())
         && (int == "0" || !int.starts_with('0'))
         && frac.chars().all(|c| c.is_ascii_digit())
@@ -1888,6 +1993,7 @@ pub async fn data_results_save(
     which: String,
     format: String,
     name: String,
+    check: Option<u64>,
 ) -> R<String> {
     let excel = match format.as_str() {
         "csv" => false,
@@ -1896,10 +2002,10 @@ pub async fn data_results_save(
     };
     let (columns, rows) = match which.as_str() {
         "setAside" => {
-            let p = data(&state)?
-                .prepared
-                .clone()
-                .ok_or_else(|| invalid("Check the file first."))?;
+            let p = prepared(
+                &state,
+                check.ok_or_else(|| invalid("Check the file first."))?,
+            )?;
             tauri::async_runtime::spawn_blocking(move || set_aside_table(&p))
                 .await
                 .map_err(join_err)?
@@ -2345,6 +2451,85 @@ mod tests {
     }
 
     #[test]
+    fn reads_scientific_numbers_exactly() {
+        let n = |s: &str| number(s);
+        assert_eq!(
+            n("123456789012345678e0").as_deref(),
+            Some("123456789012345678")
+        );
+        assert_eq!(n("1.5E-3").as_deref(), Some("0.0015"));
+        assert_eq!(n("-2.5e2").as_deref(), Some("-250"));
+        assert_eq!(
+            n("1.23456789012345678E+17").as_deref(),
+            Some("123456789012345678")
+        );
+        assert_eq!(n(".5e1").as_deref(), Some("5"));
+        assert_eq!(n("12e-1").as_deref(), Some("1.2"));
+        assert_eq!(n("1e"), None);
+        assert_eq!(n("e5"), None);
+        assert_eq!(n("1e5e3"), None);
+        assert_eq!(n("1,5e3"), None);
+        assert_eq!(n("1e99999"), None);
+        assert_eq!(n("inf"), None);
+        assert_eq!(n("NaN"), None);
+    }
+
+    #[test]
+    fn rounds_decimals_like_salesforce() {
+        assert_eq!(round_decimal("0.125", 2), "0.13");
+        assert_eq!(round_decimal("-0.125", 2), "-0.13");
+        assert_eq!(round_decimal("9.995", 2), "10");
+        assert_eq!(round_decimal("99.996", 2), "100");
+        assert_eq!(round_decimal("-0.004", 2), "0");
+        assert_eq!(round_decimal("12.5", 0), "13");
+        assert_eq!(round_decimal("1.2", 2), "1.2");
+        assert_eq!(
+            round_decimal("12345678901234567.891", 2),
+            "12345678901234567.89"
+        );
+    }
+
+    #[test]
+    fn odd_text_never_stops_the_app() {
+        // Letters of every length, at every place in the shapes the parsers look for.
+        let shapes = [
+            "2026-11-30",
+            "2026-11-30T09:15:00.000+0000",
+            "2026-11-30 09:15Z",
+            "2026-11-30T10:15:00+01:00",
+            "11/30/2026 9:15 PM",
+            "09:15:30.250",
+            "1,234.50",
+            "(12)",
+            "1.5E-3",
+        ];
+        for shape in shapes {
+            for (i, _) in shape.char_indices().chain([(shape.len(), ' ')]) {
+                for odd in ["é", "€", "😀", "\u{301}"] {
+                    for text in [
+                        format!("{}{odd}{}", &shape[..i], &shape[i..]),
+                        format!("{}{odd}", &shape[..i]),
+                    ] {
+                        let _ = parse_date(&text, Order::MonthFirst);
+                        let _ = parse_date(&text, Order::DayFirst);
+                        let _ = parse_datetime(&text, Order::MonthFirst);
+                        let _ = parse_time(&text);
+                        let _ = number(&text);
+                        let _ = date_order([text.as_str()].into_iter(), true);
+                    }
+                }
+            }
+        }
+        assert_eq!(parse_date("2026-11-1é", Order::MonthFirst), None);
+        assert_eq!(parse_datetime("2026-11-1é", Order::MonthFirst), None);
+        assert_eq!(parse_datetime("2026-11-30T09:1é", Order::MonthFirst), None);
+        assert_eq!(
+            parse_datetime("2026-11-30T09:15:00+01é", Order::MonthFirst),
+            None
+        );
+    }
+
+    #[test]
     fn reads_booleans() {
         assert_eq!(boolean("TRUE"), Some("true"));
         assert_eq!(boolean("Yes"), Some("true"));
@@ -2376,6 +2561,13 @@ mod tests {
             d("3/4/45", Order::MonthFirst).as_deref(),
             Some("1945-03-04")
         );
+        assert_eq!(
+            d("2026-1-5", Order::MonthFirst).as_deref(),
+            Some("2026-01-05")
+        );
+        assert_eq!(d("2026-11-30abc", Order::MonthFirst), None);
+        assert_eq!(d("2026-11-30-1", Order::MonthFirst), None);
+        assert_eq!(d("2026-11-", Order::MonthFirst), None);
         assert_eq!(d("30/11/2026", Order::MonthFirst), None);
         assert_eq!(d("2026-02-30", Order::MonthFirst), None);
         assert_eq!(d("Nov 30", Order::MonthFirst), None);
@@ -2586,7 +2778,24 @@ mod tests {
             kind: Kind::Number,
         };
         assert_eq!(f.value("1234.567", false), Ok("1234.57".into()));
+        assert_eq!(f.value("0.125", false), Ok("0.13".into()));
         assert_eq!(f.value("12345", false), Err(Issue::TooBig(4)));
+        // Rounding up adds a digit, which no longer fits.
+        assert_eq!(f.value("9999.996", false), Err(Issue::TooBig(4)));
+        let mut big = target(0, "Big__c", "double");
+        big.precision = 18;
+        let f = Field {
+            target: &big,
+            kind: Kind::Number,
+        };
+        assert_eq!(
+            f.value("123456789012345678e0", false),
+            Ok("123456789012345678".into())
+        );
+        assert_eq!(
+            f.value("1.23456789012345678E17", false),
+            Ok("123456789012345678".into())
+        );
         let whole = target(0, "Seats__c", "int");
         let f = Field {
             target: &whole,
@@ -2682,6 +2891,7 @@ mod tests {
     #[test]
     fn builds_start_commands() {
         let p = Prepared {
+            id: 1,
             file: TempFile::write("test", "csv", "Id\n").unwrap(),
             object: "Opportunity".into(),
             op: Op::Upsert,
@@ -2729,8 +2939,42 @@ mod tests {
     }
 
     #[test]
+    fn keeps_only_the_newest_check() {
+        let source = Arc::new(load_test());
+        let upload = |id: u64, source: &Arc<Loaded>, ready: usize| Prepared {
+            id,
+            file: TempFile::write("test", "csv", "Id\n").unwrap(),
+            object: "Opportunity".into(),
+            op: Op::Insert,
+            external_id: None,
+            ready,
+            set_aside: vec![],
+            source: source.clone(),
+        };
+        let mut d = DataState {
+            file: Some(source.clone()),
+            ..Default::default()
+        };
+        // Check 1 (mapping A) and check 2 (mapping B) start; 2 finishes first.
+        d.checks = 2;
+        assert!(d.keep(upload(2, &source, 2)));
+        assert!(!d.keep(upload(1, &source, 1)));
+        assert_eq!(d.prepared(2).unwrap().ready, 2);
+        // A load or save for the older check is refused, not given the newer upload.
+        assert!(d.prepared(1).is_err());
+        // A check of a file that has since been replaced isn't kept.
+        let other = Arc::new(load_test());
+        d.checks = 3;
+        assert!(!d.keep(upload(3, &other, 3)));
+        assert_eq!(d.prepared(2).unwrap().ready, 2);
+        assert!(d.prepared(3).is_err());
+        assert!(DataState::default().prepared(1).is_err());
+    }
+
+    #[test]
     fn lists_rows_set_aside() {
         let p = Prepared {
+            id: 1,
             file: TempFile::write("test", "csv", "Id\n").unwrap(),
             object: "Opportunity".into(),
             op: Op::Insert,
@@ -2862,6 +3106,12 @@ mod tests {
         assert_eq!(plain_number("0.5"), Some(0.5));
         assert_eq!(plain_number("5."), None);
         assert_eq!(plain_number("1234567890123456"), None);
+        // More digits than Excel keeps stay text.
+        assert_eq!(plain_number("0.1234567890123456"), None);
+        assert_eq!(
+            plain_number("0.000123456789012345"),
+            Some(0.000123456789012345)
+        );
     }
 
     #[test]

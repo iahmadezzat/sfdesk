@@ -194,8 +194,8 @@ export interface Backend {
   dataFileClose(): Promise<void>;
   /** Checks every row against the plan and keeps the file the Bulk API gets. */
   dataImportCheck(plan: Plan): Promise<CheckResult>;
-  /** Starts the checked load without waiting. Result: {jobId, records}. Production needs `confirmed` (see apexRun). */
-  dataImportStart(target: string, confirmed: string | null): Promise<Ran>;
+  /** Starts the load that check `check` prepared, without waiting. Result: {jobId, records}. Production needs `confirmed` (see apexRun). */
+  dataImportStart(target: string, check: number, confirmed: string | null): Promise<Ran>;
   /** Where a load (`query` false) or export job is. Result: a JobInfo. */
   dataJob(target: string, id: string, query: boolean): Promise<Ran>;
   /** Stops a job. Records already saved stay saved. */
@@ -203,7 +203,7 @@ export interface Backend {
   /** A finished load's counts, errors and first failed rows. Result: ImportResults. */
   dataImportResults(target: string, id: string): Promise<Ran>;
   /** Saves the rows the check set aside, or a finished load's failed, successful or unprocessed rows, in Downloads. Returns the file name. */
-  dataResultsSave(which: SaveWhich, format: 'csv' | 'xlsx', name: string): Promise<string>;
+  dataResultsSave(which: SaveWhich, format: 'csv' | 'xlsx', name: string, check?: number): Promise<string>;
   /** Starts a Bulk API export. Result: {jobId}. */
   dataExportStart(input: ExportInput): Promise<Ran>;
   /** Downloads a finished export and saves it in Downloads. Result: ExportSaved. */
@@ -450,11 +450,11 @@ async function tauriBackend(): Promise<Backend> {
     dataFileOpen: (path, sheet) => invoke('data_file_open', { path, sheet }),
     dataFileClose: () => invoke('data_file_close'),
     dataImportCheck: (plan) => invoke('data_import_check', { plan }),
-    dataImportStart: (target, confirmed) => invoke('data_import_start', { target, confirmed }),
+    dataImportStart: (target, check, confirmed) => invoke('data_import_start', { target, check, confirmed }),
     dataJob: (target, id, query) => invoke('data_job', { target, id, query }),
     dataJobAbort: (target, id, query) => invoke('data_job_abort', { target, id, query }),
     dataImportResults: (target, id) => invoke('data_import_results', { target, id }),
-    dataResultsSave: (which, format, name) => invoke('data_results_save', { which, format, name }),
+    dataResultsSave: (which, format, name, check) => invoke('data_results_save', { which, format, name, check: check ?? null }),
     dataExportStart: (input) => invoke('data_export_start', { input }),
     dataExportFinish: (id) => invoke('data_export_finish', { id }),
   };

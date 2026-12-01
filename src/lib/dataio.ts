@@ -70,6 +70,8 @@ export interface Problem {
 }
 
 export interface CheckResult {
+  /** Names this check's upload: a load or a save of its set-aside rows asks for exactly this one. */
+  id: number;
   rows: number;
   ready: number;
   setAside: number;

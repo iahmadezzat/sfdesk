@@ -37,6 +37,7 @@ interface MockFile {
 
 let opened: MockFile | null = null;
 let checked: { plan: Plan; result: CheckResult } | null = null;
+let checks = 0;
 
 function examples(columns: string[], rows: number, row: (i: number) => string[]): string[][] {
   return columns.map((_, c) => {
@@ -138,7 +139,7 @@ export function mockCheck(plan: Plan): CheckResult {
     }
     if (bad) setAside++;
   }
-  const result = { rows: opened.info.rows, ready: opened.info.rows - setAside, setAside, problems };
+  const result = { id: ++checks, rows: opened.info.rows, ready: opened.info.rows - setAside, setAside, problems };
   checked = { plan, result };
   return result;
 }
@@ -167,8 +168,9 @@ const newJobId = () => `7505j00000${String(4200 + ++jobCount).padStart(5, '0')}A
 /** How long a pretend job takes, by its size. */
 const duration = (total: number) => Math.min(9000, 1600 + total * 2.5);
 
-export function mockStartImport(): { jobId: string; records: number } {
+export function mockStartImport(check: number): { jobId: string; records: number } {
   if (!checked) throw { kind: 'invalid', message: 'Check the file first.', name: null };
+  if (checked.result.id !== check) throw { kind: 'invalid', message: 'The rows were checked again since. Wait for the check to finish and try once more.', name: null };
   const id = newJobId();
   const { plan, result } = checked;
   // The sample's third row breaks a validation rule; big files have a few duplicates.

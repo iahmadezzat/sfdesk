@@ -276,7 +276,8 @@ export function ImportPanel({ visible, org, prefs, save }: { visible: boolean; o
     const timer = setTimeout(() => {
       getBackend()
         .then((b) => b.dataImportCheck(plan))
-        .then((result) => setCheck((c) => (c?.key === planKey ? { key: planKey, at: 'done', result } : c)))
+        // A check of the same mapping that started later (the one right before a load) wins.
+        .then((result) => setCheck((c) => (c?.key === planKey && !(c.at === 'done' && c.result.id > result.id) ? { key: planKey, at: 'done', result } : c)))
         .catch((error) => setCheck((c) => (c?.key === planKey ? { key: planKey, at: 'error', error } : c)));
     }, 250);
     return () => clearTimeout(timer);
@@ -339,7 +340,8 @@ export function ImportPanel({ visible, org, prefs, save }: { visible: boolean; o
         return;
       }
       const key = confirmed ?? confirmedOrgs.get(org.username) ?? null;
-      const r = await act.tool(org, cmd.dataLoad(org.target, plan.operation, plan.object, plan.externalId), (bb, target) => bb.dataImportStart(target, key));
+      // The load sends exactly the upload this check made, never a later or earlier one.
+      const r = await act.tool(org, cmd.dataLoad(org.target, plan.operation, plan.object, plan.externalId), (bb, target) => bb.dataImportStart(target, result.id, key));
       if (key) confirmedOrgs.set(org.username, key);
       if (my !== runId.current) return;
       const { jobId, records } = r.result as { jobId: string; records: number };
@@ -377,10 +379,10 @@ export function ImportPanel({ visible, org, prefs, save }: { visible: boolean; o
   };
 
   const [saved, setSaved] = useState<string | null>(null);
-  const saveRows = async (which: SaveWhich, format: 'csv' | 'xlsx', name: string) => {
+  const saveRows = async (which: SaveWhich, format: 'csv' | 'xlsx', name: string, check?: number) => {
     try {
       const b = await getBackend();
-      const f = await b.dataResultsSave(which, format, name);
+      const f = await b.dataResultsSave(which, format, name, check);
       setSaved(f);
       act.toast(`Saved ${f} in Downloads`);
     } catch (e) {
@@ -573,7 +575,7 @@ export function ImportPanel({ visible, org, prefs, save }: { visible: boolean; o
             ) : checked.at === 'error' ? (
               <RunError error={checked.error} org={org} />
             ) : (
-              <CheckSummary result={checked.result} excel={!!file?.excel} onSave={file ? () => saveRows('setAside', file.excel ? 'xlsx' : 'csv', `${baseName(file.name)} - problems`) : undefined} />
+              <CheckSummary result={checked.result} excel={!!file?.excel} onSave={file ? () => saveRows('setAside', file.excel ? 'xlsx' : 'csv', `${baseName(file.name)} - problems`, checked.result.id) : undefined} />
             )}
             {askProd && (
               <Note tone="red">
