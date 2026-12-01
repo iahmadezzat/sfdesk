@@ -1,5 +1,5 @@
 import { Fragment, useState, type CSSProperties, type ReactNode } from 'react';
-import { ArrowDownUp, ChevronsUpDown, Cloud, Download, Gauge, Info, Menu, Network, Package, PanelLeft, ScanSearch, ScrollText, Settings as Gear, SquareCode, Table2, TestTubes } from 'lucide-react';
+import { ArrowDownUp, ChevronsUpDown, Cloud, CloudUpload, Download, Gauge, Info, Menu, Network, Package, PanelLeft, ScanSearch, ScrollText, Settings as Gear, SquareCode, Table2, TestTubes } from 'lucide-react';
 import { GraphqlIcon } from './icons';
 import { useStore, type View } from '../state/store';
 import { useUi } from '../theme/theme';
@@ -18,6 +18,7 @@ export const PAGES: { view: View; label: string; Icon: typeof Table2 }[] = [
   { view: 'apex', label: 'Anonymous Apex', Icon: SquareCode },
   { view: 'tests', label: 'Apex Tests', Icon: TestTubes },
   { view: 'logs', label: 'Debug Logs', Icon: ScrollText },
+  { view: 'deploy', label: 'Deploy & Retrieve', Icon: CloudUpload },
   { view: 'analyzer', label: 'Code Analyzer', Icon: ScanSearch },
   { view: 'packages', label: 'Packages', Icon: Package },
   { view: 'org', label: 'Org Info', Icon: Gauge },

@@ -20,6 +20,7 @@ import { runLine } from './analyzer';
 import { mockBuildList, mockBuildReport, mockInstallReport, mockPackageList, mockPromote, mockStartBuild, mockStartInstall, mockVersions } from './mock-packages';
 import { MOCK_HOME, MOCK_PROJECT, mockProject, mockRules, mockRunResults, mockSource as mockAnalyzerSource } from './mock-analyzer';
 import { MOCK_CONTACTS, MOCK_PICKED, mockAbort, mockCheck, mockCloseFile, mockFinishExport, mockJob, mockOpenFile, mockResults, mockStartExport, mockStartImport } from './mock-dataio';
+import { mockCancelDeploy, mockCancelSeeded, mockCompare, mockCompareClose, mockCompareFile, mockDeployStatus, mockHistory, mockInventory, mockManifestList, mockManifestRead, mockMembers, mockQuickDeploy, mockRetrieve, mockStartDeploy, mockTypes } from './mock-deploy';
 import { DAY, type RawOrg } from './orgs';
 import { oneLine, parseSelect } from './soql';
 import type { ImportItem } from './transfer';
@@ -114,6 +115,18 @@ export function mockBackend(): Backend {
   };
   let deleteStopped = false;
   let analyzerInstalled = false;
+  let compareStop = false;
+  let retrieveStop = false;
+  /** Waits like sf would, and stops with "Cancelled." when `stopped` says so. */
+  const waitOr = async (ms: number, stopped: () => boolean) => {
+    for (let t = 0; t < ms; t += 100) {
+      await wait(100);
+      if (stopped()) {
+        const e: SfError = { kind: 'cancelled', message: 'Cancelled.', name: null };
+        throw e;
+      }
+    }
+  };
   let analyzerStop = false;
   // Fields changed in the record viewer, per connection.
   const recordEdits = new Map<string, MockEdits>();
@@ -290,6 +303,7 @@ export function mockBackend(): Backend {
       let cmd = `sf org open --target-org ${target}`;
       if (page === 'setup') cmd += ' --path lightning/setup/SetupOneHome/home';
       if (page === 'health') cmd += ' --path lightning/setup/HealthCheck/home';
+      if (page === 'deploys') cmd += ' --path lightning/setup/DeployStatus/home';
       if (page === 'record') cmd += ` --path /${recordId ?? fail('Pick a record to open.')}`;
       if (privateWindow) cmd += ' --private';
       touch(o);
@@ -933,6 +947,101 @@ export function mockBackend(): Backend {
     async dataExportFinish(id) {
       await wait(1100);
       return { command: `sf data export resume --job-id ${id} --json`, ms: 1100, result: mockFinishExport(id) };
+    },
+
+    async deployInventory(project) {
+      needCli();
+      return ran(`cd ${project} && sf project generate manifest --source-dir force-app --source-dir utils --output-dir "<temporary folder>" --name inventory.xml --json`, 900, mockInventory());
+    },
+    async manifestList() {
+      await wait(120);
+      return mockManifestList();
+    },
+    async manifestRead(_project, file) {
+      await wait(150);
+      return mockManifestRead(file);
+    },
+    async manifestSave(_project, file, items, _version, replace) {
+      await wait(200);
+      if (!items.length) fail('Pick at least one item.');
+      if (!replace && mockManifestList().includes(file)) return { saved: false, exists: true };
+      return { saved: true, exists: false, path: file };
+    },
+    async metadataTypes(target) {
+      signedIn(target);
+      return ran(`sf org list metadata-types --target-org ${target} --json`, 800, mockTypes());
+    },
+    async metadataMembers(target, type) {
+      const o = signedIn(target);
+      return ran(`sf org list metadata --metadata-type ${type} --target-org ${target} --json`, 450, mockMembers(o.username, type));
+    },
+    async deployCompare(input) {
+      const o = signedIn(input.target);
+      compareStop = false;
+      await waitOr(2400, () => compareStop);
+      const lines = [
+        `cd ${input.project}`,
+        `sf project retrieve start --manifest package.xml --target-metadata-dir org-copy --unzip --target-org ${input.target} --json`,
+        'sf project convert mdapi --root-dir org-copy --output-dir org-source --json',
+        ...(input.direction === 'deploy' ? [`sf project deploy preview --manifest package.xml --target-org ${input.target}${input.tracks ? '' : ' --ignore-conflicts'} --json`] : []),
+      ];
+      touch(o);
+      return { command: lines.join(' && '), ms: 2400, result: mockCompare(o.username, input.items, input.direction) };
+    },
+    deployCompareCancel: async () => {
+      compareStop = true;
+    },
+    deployCompareClose: async () => {
+      mockCompareClose();
+    },
+    async deployCompareFile(id, index) {
+      await wait(80);
+      return mockCompareFile(id, index);
+    },
+    async deployStart(input) {
+      const o = signedIn(input.target);
+      if (!input.checkOnly) await productionCheck(o, input.confirmed, 'This is a production org. Deploying changes it for everyone.');
+      if (input.testLevel === 'RunSpecifiedTests' && !input.tests.length) fail('Name at least one test class to run.');
+      await wait(900);
+      const flags = [input.testLevel && `--test-level ${input.testLevel}`, ...input.tests.map((t) => `--tests ${t}`), input.checkOnly && '--dry-run', input.ignoreWarnings && '--ignore-warnings', input.ignoreConflicts && '--ignore-conflicts'].filter(Boolean).join(' ');
+      touch(o);
+      return { command: `cd ${input.project} && sf project deploy start --manifest package.xml --target-org ${input.target}${flags ? ` ${flags}` : ''} --async --json`, ms: 900, result: mockStartDeploy(o.username, 'Alex Morgan', input.items, input.checkOnly, input.testLevel, input.tests) };
+    },
+    async deployStatus(target, id, details) {
+      const o = find(target);
+      await wait(details ? 450 : 200);
+      return { command: `sf api request rest services/data/v60.0/metadata/deployRequest/${id}${details ? '?includeDetails=true' : ''} --target-org ${target} --json`, ms: 200, result: mockDeployStatus(o.username, id, details) };
+    },
+    async deployCancel(target, id) {
+      const o = find(target);
+      await wait(400);
+      mockCancelDeploy(id);
+      mockCancelSeeded(o.username, id);
+      return { command: `sf api request rest services/data/v60.0/metadata/deployRequest/${id} --method PATCH --body @cancel.json --target-org ${target} --json`, ms: 400, result: mockDeployStatus(o.username, id, false) };
+    },
+    async deployQuick(target, id, confirmed) {
+      const o = signedIn(target);
+      await productionCheck(o, confirmed, 'This is a production org. Deploying changes it for everyone.');
+      await wait(700);
+      return { command: `sf project deploy quick --job-id ${id} --target-org ${target} --async --json`, ms: 700, result: mockQuickDeploy(o.username, 'Alex Morgan', id) };
+    },
+    async deployHistory(target) {
+      const o = signedIn(target);
+      return ran(
+        `sf data query --query "SELECT Id, Status, Type, ChangeSetName, CheckOnly, … FROM DeployRequest ORDER BY CreatedDate DESC LIMIT 200" --target-org ${target} --use-tooling-api --json`,
+        700,
+        mockHistory(o.username),
+      );
+    },
+    async retrieveStart(input) {
+      const o = signedIn(input.target);
+      retrieveStop = false;
+      await waitOr(2200, () => retrieveStop);
+      touch(o);
+      return { command: `cd ${input.project} && sf project retrieve start --manifest package.xml --target-org ${input.target}${input.ignoreConflicts ? ' --ignore-conflicts' : ''} --wait 30 --json`, ms: 2200, result: mockRetrieve(o.username, input.items) };
+    },
+    retrieveCancel: async () => {
+      retrieveStop = true;
     },
   };
 }

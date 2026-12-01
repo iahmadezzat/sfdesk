@@ -171,6 +171,7 @@ export interface RawOrg {
   expirationDate?: string;
   devHubUsername?: string;
   usesJwt?: boolean;
+  tracksSource?: boolean;
   [key: string]: unknown;
 }
 
@@ -255,6 +256,7 @@ export function normalizeOne(r: RawOrg, isScratch: boolean, settings: Pick<Setti
     auth,
     expirationDate,
     devHubUsername: r.devHubUsername ? String(r.devHubUsername) : null,
+    tracksSource: typeof r.tracksSource === 'boolean' ? r.tracksSource : kind === 'scratch',
   };
 }
 

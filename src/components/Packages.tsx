@@ -60,15 +60,18 @@ function loadPrefs(raw: unknown): Prefs {
   };
 }
 
-/** The Code Analyzer page's project, offered when Packages has none yet. */
-function analyzerProject(): string | null {
+/** Another page's project, offered when this one has none yet. */
+export function savedProject(key: string): string | null {
   try {
-    const p = JSON.parse(localStorage.getItem('sfdesk.analyzer') ?? 'null')?.project;
+    const p = JSON.parse(localStorage.getItem(key) ?? 'null')?.project;
     return typeof p === 'string' ? p : null;
   } catch {
     return null;
   }
 }
+
+/** The Code Analyzer page's project, offered when Packages has none yet. */
+const analyzerProject = () => savedProject('sfdesk.analyzer');
 
 /** A build sfDesk follows, with what it needs to show it. */
 interface Followed extends BuildInfo {
@@ -745,7 +748,13 @@ function VersionRow({ v, active, showId, onPromote, onInstall }: { v: VersionInf
 // The project a version or package comes from
 // ---------------------------------------------------------------------------
 
-function useProject(prefs: Prefs, savePrefs: (p: Partial<Prefs> | ((prev: Prefs) => Partial<Prefs>)) => void) {
+interface ProjectPrefs {
+  project: string | null;
+  recent: string[];
+}
+
+/** The project a page works on: opened from a folder, checked for sfdx-project.json, remembered with recent ones. */
+export function useProject<P extends ProjectPrefs>(prefs: P, savePrefs: (p: Partial<P> | ((prev: P) => Partial<P>)) => void, fallback: () => string | null = analyzerProject) {
   const [project, setProject] = useState<Project | null>(null);
   const [opening, setOpening] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -761,7 +770,7 @@ function useProject(prefs: Prefs, savePrefs: (p: Partial<Prefs> | ((prev: Prefs)
         const p = await b.projectInspect(path);
         if (!p.sfdx) throw new Error('That folder has no sfdx-project.json. Choose the project’s root folder.');
         setProject(p);
-        savePrefs((prev) => ({ project: p.path, recent: rememberProject(prev.recent, p.path) }));
+        savePrefs((prev) => ({ project: p.path, recent: rememberProject(prev.recent, p.path) }) as Partial<P>);
       } catch (e) {
         setError(e instanceof Error ? e.message : errorText(e));
       } finally {
@@ -771,7 +780,7 @@ function useProject(prefs: Prefs, savePrefs: (p: Partial<Prefs> | ((prev: Prefs)
     [savePrefs],
   );
   useEffect(() => {
-    const start = prefs.project ?? analyzerProject();
+    const start = prefs.project ?? fallback();
     if (start) open(start);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

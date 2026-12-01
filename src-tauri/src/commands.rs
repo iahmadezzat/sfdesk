@@ -46,6 +46,11 @@ pub struct AppState {
     pub analyzer_reports: std::sync::Mutex<Vec<PathBuf>>,
     /// The Import & Export page's file, checked upload, job results and exports.
     pub data: std::sync::Mutex<crate::dataio::DataState>,
+    /// The Deploy & Retrieve page's comparison with the org, until it closes.
+    pub deploy: std::sync::Mutex<crate::deploy::DeployState>,
+    /// Stops a comparison's retrieve, or a retrieve into the project.
+    pub compare_cancel: Cancel,
+    pub retrieve_cancel: Cancel,
 }
 
 pub type Cancel = std::sync::Mutex<Option<tokio::sync::oneshot::Sender<()>>>;
@@ -324,13 +329,14 @@ pub async fn org_display(state: State<'_, AppState>, target: String) -> R<Ran> {
 }
 
 /// The `--path` for a page `org_open` opens: none for "home", Setup for "setup",
-/// Health Check for "health", and `/{id}` for "record", which needs a checked
-/// record id. Nothing else.
+/// Health Check for "health", Deployment Status for "deploys", and `/{id}` for
+/// "record", which needs a checked record id. Nothing else.
 pub fn open_path(page: &str, record: Option<&str>) -> R<Option<String>> {
     match page {
         "home" => Ok(None),
         "setup" => Ok(Some("lightning/setup/SetupOneHome/home".into())),
         "health" => Ok(Some("lightning/setup/HealthCheck/home".into())),
+        "deploys" => Ok(Some("lightning/setup/DeployStatus/home".into())),
         "record" => {
             let id = record.ok_or_else(|| SfError::Invalid("Pick a record to open.".into()))?;
             Ok(Some(format!("/{}", crate::records::check_record_id(id)?)))
@@ -1278,6 +1284,10 @@ mod tests {
         assert_eq!(
             open_path("health", None).unwrap().as_deref(),
             Some("lightning/setup/HealthCheck/home")
+        );
+        assert_eq!(
+            open_path("deploys", None).unwrap().as_deref(),
+            Some("lightning/setup/DeployStatus/home")
         );
         assert_eq!(
             open_path("record", Some("0015j00000ABCDeEAG"))

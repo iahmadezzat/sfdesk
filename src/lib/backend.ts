@@ -10,6 +10,7 @@ import type { Snippet, SnippetDraft } from './snippets';
 import type { Pool, PoolInput } from './pools';
 import type { ConfigInput, Project, ReportKind } from './analyzer';
 import type { CheckResult, ExportInput, FileInfo, Plan, SaveWhich } from './dataio';
+import type { Direction, Item } from './deploy';
 
 export type SaveKind = 'csv' | 'json' | 'log';
 
@@ -30,8 +31,8 @@ export interface Backend {
 
   orgList(checkStatus: boolean): Promise<Ran>;
   orgDisplay(target: string): Promise<Ran>;
-  /** Opens the org in the browser: its home page, Setup, or the record `recordId` (page 'record'). */
-  orgOpen(target: string, page: 'home' | 'setup' | 'health' | 'record', privateWindow: boolean, recordId?: string): Promise<Ran>;
+  /** Opens the org in the browser: its home page, a Setup page, or the record `recordId` (page 'record'). */
+  orgOpen(target: string, page: 'home' | 'setup' | 'health' | 'deploys' | 'record', privateWindow: boolean, recordId?: string): Promise<Ran>;
   orgLoginWeb(instanceUrl: string, alias: string | null, setDefault: boolean): Promise<Ran>;
   orgLoginCancel(): Promise<void>;
   orgLogout(target: string): Promise<Ran>;
@@ -208,6 +209,69 @@ export interface Backend {
   dataExportStart(input: ExportInput): Promise<Ran>;
   /** Downloads a finished export and saves it in Downloads. Result: ExportSaved. */
   dataExportFinish(id: string): Promise<Ran>;
+
+  /** Every component in the project's package folders. Result: {items, packageDirs}. */
+  deployInventory(project: string): Promise<Ran>;
+  /** The package.xml files in the project: in manifest/ and at its root. */
+  manifestList(project: string): Promise<string[]>;
+  manifestRead(project: string, file: string): Promise<{ items: Item[]; version: string | null }>;
+  /** Writes a package.xml in the project. An existing file is kept unless `replace`. */
+  manifestSave(project: string, file: string, items: Item[], version: string | null, replace: boolean): Promise<{ saved: boolean; exists: boolean; path?: string }>;
+  /** The org's metadata types, child types included. Result: {types, namespace}. */
+  metadataTypes(target: string): Promise<Ran>;
+  /** The org's components of one type. Result: Member[]. */
+  metadataMembers(target: string, type: string): Promise<Ran>;
+  /** Retrieves the picked items into a temporary folder and lines them up with the project's files. Result: Comparison. */
+  deployCompare(input: CompareInput): Promise<Ran>;
+  deployCompareCancel(): Promise<void>;
+  /** Forgets the comparison and removes the org's copy. */
+  deployCompareClose(): Promise<void>;
+  /** Both sides of one compared file. */
+  deployCompareFile(id: number, index: number): Promise<unknown>;
+  /** Starts a deploy (or a validation). Result: {id, status}. On production it needs `confirmed`. */
+  deployStart(input: DeployInput): Promise<Ran>;
+  /** Where a deploy is; with `details`, each component's and test's result. Result: DeployInfo. */
+  deployStatus(target: string, id: string, details: boolean): Promise<Ran>;
+  deployCancel(target: string, id: string): Promise<Ran>;
+  /** Deploys a validation that passed without running its tests again. Result: {id, status}. */
+  deployQuick(target: string, id: string, confirmed: string | null): Promise<Ran>;
+  /** The org's deployments of the last 30 days. Result: DeployRow[]. */
+  deployHistory(target: string): Promise<Ran>;
+  /** Retrieves the picked items into the project. Result: RetrieveResult. */
+  retrieveStart(input: RetrieveInput): Promise<Ran>;
+  retrieveCancel(): Promise<void>;
+}
+
+export interface CompareInput {
+  project: string;
+  target: string;
+  items: Item[];
+  version: string | null;
+  direction: Direction;
+  /** The org keeps source tracking, so sf can tell about conflicts. */
+  tracks: boolean;
+}
+
+export interface DeployInput {
+  project: string;
+  target: string;
+  items: Item[];
+  version: string | null;
+  /** Null leaves it to Salesforce. */
+  testLevel: string | null;
+  tests: string[];
+  checkOnly: boolean;
+  ignoreWarnings: boolean;
+  ignoreConflicts: boolean;
+  confirmed: string | null;
+}
+
+export interface RetrieveInput {
+  project: string;
+  target: string;
+  items: Item[];
+  version: string | null;
+  ignoreConflicts: boolean;
 }
 
 export interface BuildInput {
@@ -457,6 +521,23 @@ async function tauriBackend(): Promise<Backend> {
     dataResultsSave: (which, format, name, check) => invoke('data_results_save', { which, format, name, check: check ?? null }),
     dataExportStart: (input) => invoke('data_export_start', { input }),
     dataExportFinish: (id) => invoke('data_export_finish', { id }),
+    deployInventory: (project) => invoke('deploy_inventory', { project }),
+    manifestList: (project) => invoke('manifest_list', { project }),
+    manifestRead: (project, file) => invoke('manifest_read', { project, file }),
+    manifestSave: (project, file, items, version, replace) => invoke('manifest_save', { project, file, items, version, replace }),
+    metadataTypes: (target) => invoke('metadata_types', { target }),
+    metadataMembers: (target, type) => invoke('metadata_members', { target, kind: type }),
+    deployCompare: (input) => invoke('deploy_compare', { input }),
+    deployCompareCancel: () => invoke('deploy_compare_cancel'),
+    deployCompareClose: () => invoke('deploy_compare_close'),
+    deployCompareFile: (id, index) => invoke('deploy_compare_file', { id, index }),
+    deployStart: (input) => invoke('deploy_start', { input }),
+    deployStatus: (target, id, details) => invoke('deploy_status', { target, id, details }),
+    deployCancel: (target, id) => invoke('deploy_cancel', { target, id }),
+    deployQuick: (target, id, confirmed) => invoke('deploy_quick', { target, id, confirmed }),
+    deployHistory: (target) => invoke('deploy_history', { target }),
+    retrieveStart: (input) => invoke('retrieve_start', { input }),
+    retrieveCancel: () => invoke('retrieve_cancel'),
   };
 }
 

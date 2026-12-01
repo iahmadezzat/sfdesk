@@ -181,6 +181,7 @@ describe('searchOrgs', () => {
     auth: 'web',
     expirationDate: null,
     devHubUsername: null,
+    tracksSource: false,
   });
   const orgs = [
     org('admin@albaik.dev', 'ALBAIK Dev', 'sandbox'),

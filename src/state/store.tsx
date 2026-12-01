@@ -13,8 +13,8 @@ import { SNIPPET_KINDS, withSnippet, type Snippet, type SnippetDraft } from '../
 export type FirstRun = 'checking' | 'missing' | 'locate' | 'installing' | 'done' | 'found';
 export type AddEnv = 'prod' | 'sandbox' | 'custom';
 export type Pop = 'picker' | 'upd' | 'settings' | 'recent' | 'saved' | null;
-export type View = 'connections' | 'schema' | 'query' | 'graphql' | 'data' | 'apex' | 'logs' | 'tests' | 'analyzer' | 'packages' | 'org';
-const VIEWS: readonly View[] = ['connections', 'schema', 'query', 'graphql', 'data', 'apex', 'logs', 'tests', 'analyzer', 'packages', 'org'];
+export type View = 'connections' | 'schema' | 'query' | 'graphql' | 'data' | 'apex' | 'logs' | 'tests' | 'deploy' | 'analyzer' | 'packages' | 'org';
+const VIEWS: readonly View[] = ['connections', 'schema', 'query', 'graphql', 'data', 'apex', 'logs', 'tests', 'deploy', 'analyzer', 'packages', 'org'];
 
 export interface AppUpdState {
   state: 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'restarting' | 'current' | 'error';
@@ -93,7 +93,8 @@ export interface LastCommand {
 export type PageAsk =
   | { what: 'snippet'; view: 'query' | 'graphql' | 'apex'; snippet: Snippet }
   | { what: 'runAllTests'; view: 'tests' }
-  | { what: 'turnOnLogs'; view: 'logs' };
+  | { what: 'turnOnLogs'; view: 'logs' }
+  | { what: 'deployStatus'; view: 'deploy' };
 export type PageRequest = PageAsk & { n: number };
 
 export interface State {
@@ -226,8 +227,8 @@ export function validInstanceUrl(url: string): boolean {
 }
 
 /** Pages `sf org open` can go to besides the org's home page. */
-export type OpenPage = 'home' | 'setup' | 'health';
-const OPEN_PATH: Record<Exclude<OpenPage, 'home'>, string> = { setup: 'lightning/setup/SetupOneHome/home', health: 'lightning/setup/HealthCheck/home' };
+export type OpenPage = 'home' | 'setup' | 'health' | 'deploys';
+const OPEN_PATH: Record<Exclude<OpenPage, 'home'>, string> = { setup: 'lightning/setup/SetupOneHome/home', health: 'lightning/setup/HealthCheck/home', deploys: 'lightning/setup/DeployStatus/home' };
 
 /** The commands shown when "Show sf commands" is on. They match what the Rust core runs. */
 export const cmd = {
@@ -290,6 +291,16 @@ export const cmd = {
   dataExport: (target: string, json: boolean, allRows: boolean) =>
     `sf data export bulk --query-file export.soql --output-file records.${json ? 'json' : 'csv'} --result-format ${json ? 'json' : 'csv'} --wait 0${allRows ? ' --all-rows' : ''} --target-org ${target} --json`,
   dataExportResume: (id: string) => `sf data export resume --job-id ${id} --json`,
+  deployInventory: (project: string) => `cd ${project} && sf project generate manifest --source-dir force-app --output-dir "<temporary folder>" --name inventory.xml --json`,
+  metadataTypes: (target: string) => `sf org list metadata-types --target-org ${target} --json`,
+  metadataMembers: (target: string, type: string) => `sf org list metadata --metadata-type ${type} --target-org ${target} --json`,
+  deployCompare: (target: string, project: string) => `cd ${project} && sf project retrieve start --manifest package.xml --target-metadata-dir org-copy --unzip --target-org ${target} --json && sf project convert mdapi --root-dir org-copy --output-dir org-source --json`,
+  deployStart: (target: string, project: string, flags: string) => `cd ${project} && sf project deploy start --manifest package.xml --target-org ${target}${flags} --async --json`,
+  deployStatus: (target: string, id: string, details: boolean) => `sf api request rest services/data/v60.0/metadata/deployRequest/${id}${details ? '?includeDetails=true' : ''} --target-org ${target} --json`,
+  deployCancel: (target: string, id: string) => `sf api request rest services/data/v60.0/metadata/deployRequest/${id} --method PATCH --body @cancel.json --target-org ${target} --json`,
+  deployQuick: (target: string, id: string) => `sf project deploy quick --job-id ${id} --target-org ${target} --async --json`,
+  deployHistory: (target: string) => `sf data query --query "SELECT Id, Status, Type, CheckOnly, … FROM DeployRequest ORDER BY CreatedDate DESC LIMIT 200" --target-org ${target} --use-tooling-api --json`,
+  retrieve: (target: string, project: string, ignoreConflicts: boolean) => `cd ${project} && sf project retrieve start --manifest package.xml --target-org ${target}${ignoreConflicts ? ' --ignore-conflicts' : ''} --wait 30 --json`,
 };
 
 export interface Actions {
@@ -602,7 +613,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       async openOrg(o, page = 'home', priv = false) {
         const line = cmd.open(o, page, priv);
         started(line);
-        toast(page === 'setup' ? `Opening Setup in ${o.name}` : page === 'health' ? `Opening Health Check in ${o.name}` : priv ? `Opening ${o.name} in a private window` : `Opening ${o.name} in your browser`);
+        const where = { setup: 'Setup', health: 'Health Check', deploys: 'Deployment Status', home: null }[page];
+        toast(where ? `Opening ${where} in ${o.name}` : priv ? `Opening ${o.name} in a private window` : `Opening ${o.name} in your browser`);
         try {
           record(await b().orgOpen(o.target, page, priv));
           touch(o.username);

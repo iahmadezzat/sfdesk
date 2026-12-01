@@ -24,6 +24,7 @@ function org(username: string, alias: string | null, kind: Org['kind'] = 'prod',
     auth: 'web',
     expirationDate: null,
     devHubUsername: null,
+    tracksSource: false,
   };
 }
 

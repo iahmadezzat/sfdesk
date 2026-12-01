@@ -156,7 +156,26 @@ impl Sf {
     /// response, an Apex compile error). The JSON is not cleaned, so this is
     /// for data commands, or for results that stay in the core.
     pub async fn run_raw(&self, args: &[String], timeout: Duration) -> Result<RawRun, SfError> {
-        let out = exec(&self.path, args, None, self.env_path.as_ref(), timeout).await?;
+        self.run_raw_opt(args, None, timeout).await
+    }
+
+    /// `run_raw` in a project folder (deploy and retrieve read its sfdx-project.json).
+    pub async fn run_raw_in(
+        &self,
+        args: &[String],
+        cwd: &Path,
+        timeout: Duration,
+    ) -> Result<RawRun, SfError> {
+        self.run_raw_opt(args, Some(cwd), timeout).await
+    }
+
+    async fn run_raw_opt(
+        &self,
+        args: &[String],
+        cwd: Option<&Path>,
+        timeout: Duration,
+    ) -> Result<RawRun, SfError> {
+        let out = exec_in(&self.path, args, None, cwd, self.env_path.as_ref(), timeout).await?;
         let json = parse_json(&out.stdout);
         let ok = out.status_ok
             && json

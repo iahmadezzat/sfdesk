@@ -2,6 +2,7 @@ mod analyzer;
 mod chrome;
 mod commands;
 mod dataio;
+mod deploy;
 mod devtools;
 mod guard;
 mod health;
@@ -52,6 +53,9 @@ pub fn run() {
                 analyzer_rules_cancel: std::sync::Mutex::new(None),
                 analyzer_reports: std::sync::Mutex::new(Vec::new()),
                 data: std::sync::Mutex::new(Default::default()),
+                deploy: std::sync::Mutex::new(Default::default()),
+                compare_cancel: std::sync::Mutex::new(None),
+                retrieve_cancel: std::sync::Mutex::new(None),
             });
             Ok(())
         })
@@ -161,6 +165,23 @@ pub fn run() {
             dataio::data_results_save,
             dataio::data_export_start,
             dataio::data_export_finish,
+            deploy::deploy_inventory,
+            deploy::manifest_list,
+            deploy::manifest_read,
+            deploy::manifest_save,
+            deploy::metadata_types,
+            deploy::metadata_members,
+            deploy::deploy_compare,
+            deploy::deploy_compare_cancel,
+            deploy::deploy_compare_close,
+            deploy::deploy_compare_file,
+            deploy::deploy_start,
+            deploy::deploy_status,
+            deploy::deploy_cancel,
+            deploy::deploy_quick,
+            deploy::deploy_history,
+            deploy::retrieve_start,
+            deploy::retrieve_cancel,
             commands::settings_get,
             commands::settings_set,
         ])

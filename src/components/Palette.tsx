@@ -2,7 +2,7 @@
 // connection, an action or a saved query, then press Return. Everything it does
 // is something the app already does elsewhere, through the same store actions.
 
-import { Check, Download, ExternalLink, FlaskConical, Info, Monitor, Moon, Palette as PaletteIcon, PanelLeft, Play, Plus, Radio, RefreshCw, Search, Settings as Gear, Settings2, SquareTerminal, Sun, Upload, type LucideIcon } from 'lucide-react';
+import { Check, Download, ExternalLink, FlaskConical, Info, Monitor, Moon, Palette as PaletteIcon, PanelLeft, Play, Plus, Radio, RefreshCw, Rocket, Search, Settings as Gear, Settings2, SquareTerminal, Sun, Upload, type LucideIcon } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { KINDS } from '../lib/orgs';
 import { commandsShortcut, groupEntries, highlightParts, pushRecent, rankEntries, type PaletteEntry } from '../lib/palette';
@@ -125,6 +125,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
     if (activeOrg) {
       out.push({ id: 'action:tests', group: 'Actions', title: 'Run all tests', subtitle: `Apex tests on ${activeOrg.name}`, keywords: 'apex test run local', icon: icon(Play), run: () => act.askPage({ what: 'runAllTests', view: 'tests' }) });
       out.push({ id: 'action:logs', group: 'Actions', title: 'Turn on debug logs', subtitle: `Logging on ${activeOrg.name}`, keywords: 'trace flag logging debug log user', icon: icon(Radio), run: () => act.askPage({ what: 'turnOnLogs', view: 'logs' }) });
+      out.push({ id: 'action:deploys', group: 'Actions', title: 'Deployment status', subtitle: `Recent and running deployments in ${activeOrg.name}`, keywords: 'deploy deployment status change set validation quick cancel', icon: icon(Rocket), run: () => act.askPage({ what: 'deployStatus', view: 'deploy' }) });
     }
     const cmds = s.settings.showCommands;
     out.push({

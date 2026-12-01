@@ -41,6 +41,8 @@ export interface Org {
   /** Scratch orgs only, as YYYY-MM-DD. */
   expirationDate: string | null;
   devHubUsername: string | null;
+  /** The org keeps source tracking: sf says so, or it's a scratch org. */
+  tracksSource: boolean;
 }
 
 /** What the backend returns for every sf command it runs. */
