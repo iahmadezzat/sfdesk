@@ -31,7 +31,7 @@ export interface Backend {
   orgList(checkStatus: boolean): Promise<Ran>;
   orgDisplay(target: string): Promise<Ran>;
   /** Opens the org in the browser: its home page, Setup, or the record `recordId` (page 'record'). */
-  orgOpen(target: string, page: 'home' | 'setup' | 'record', privateWindow: boolean, recordId?: string): Promise<Ran>;
+  orgOpen(target: string, page: 'home' | 'setup' | 'health' | 'record', privateWindow: boolean, recordId?: string): Promise<Ran>;
   orgLoginWeb(instanceUrl: string, alias: string | null, setDefault: boolean): Promise<Ran>;
   orgLoginCancel(): Promise<void>;
   orgLogout(target: string): Promise<Ran>;
@@ -92,6 +92,13 @@ export interface Backend {
   orgPackages(target: string): Promise<Ran>;
   /** Digital Wallet consumption cards: `{available, cards, message}`. */
   orgWallet(target: string): Promise<Ran>;
+  /**
+   * Salesforce's Security Health Check (score and settings) and what sfDesk adds:
+   * who can change all data, users who never signed in, Apex coverage, API versions
+   * of code, active Process Builder processes and failed background jobs. Each part
+   * is read on its own; `errors` says which couldn't be.
+   */
+  orgHealth(target: string): Promise<Ran>;
   /** Saves a CSV, JSON or log file in the Downloads folder and returns its file name. */
   saveFile(name: string, ext: SaveKind, content: string): Promise<string>;
   /** Saves a table as an Excel workbook (.xlsx) in the Downloads folder and returns its file name. */
@@ -378,6 +385,7 @@ async function tauriBackend(): Promise<Backend> {
     orgLicenses: (target) => invoke('org_licenses', { target }),
     orgPackages: (target) => invoke('org_packages', { target }),
     orgWallet: (target) => invoke('org_wallet', { target }),
+    orgHealth: (target) => invoke('org_health', { target }),
     saveFile: (name, ext, content) => invoke('save_file', { name, ext, content }),
     saveXlsx: (name, sheet, columns, rows) => invoke('save_xlsx', { name, sheet, columns, rows }),
     revealSaved: () => invoke('reveal_saved'),

@@ -1,10 +1,11 @@
-// The Org Info page: what the org is, how close it is to its limits, who uses
-// its licenses, which packages are installed, and its Digital Wallet
-// consumption. Everything here only reads.
+// The Org Info page: what the org is, how healthy and secure it is, how close it
+// is to its limits, who uses its licenses, which packages are installed, and its
+// Digital Wallet consumption. Everything here only reads.
 
-import { ArrowDown, ArrowRight, ArrowUp, BellRing, ChevronDown, Copy, ExternalLink, Gauge, PackageOpen, RefreshCw, TriangleAlert, UserX, Wallet as WalletIcon } from 'lucide-react';
+import { ArrowDown, ArrowUp, BellRing, ChevronDown, Copy, ExternalLink, Gauge, PackageOpen, RefreshCw, TriangleAlert, UserX, Wallet as WalletIcon } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { Backend } from '../lib/backend';
+import { healthFindings, normalizeHealth } from '../lib/orghealth';
 import {
   alertText,
   normalizeWallet,
@@ -72,9 +73,11 @@ import { useUi } from '../theme/theme';
 import { useTick } from './Overlays';
 import { NoConnection, PageShell, Placeholder, RunError, useCopy, useRemembered } from './Page';
 import { Badge, Meter, SearchField, Select, StatCard, Tabs, ago } from './Panels';
-import { IconButton, Spinner, SwitchTrack } from './ui';
+import { HealthTab } from './OrgHealth';
+import { Card, LinkButton, Loading, Muted, Toggle, solid, type Loaded } from './OrgInfoParts';
+import { IconButton, Spinner } from './ui';
 
-type Tab = 'overview' | 'limits' | 'licenses' | 'packages' | 'wallet';
+type Tab = 'overview' | 'health' | 'limits' | 'licenses' | 'packages' | 'wallet';
 
 interface Prefs {
   tab: Tab;
@@ -91,7 +94,7 @@ function loadPrefs(v: unknown): Prefs {
   const r = (v ?? {}) as Partial<Prefs>;
   const sort = r.sort && SORT_KEYS.includes(r.sort.key) && (r.sort.dir === 'asc' || r.sort.dir === 'desc') ? r.sort : { key: 'share' as const, dir: 'desc' as const };
   return {
-    tab: (['overview', 'limits', 'licenses', 'packages', 'wallet'] as Tab[]).includes(r.tab as Tab) ? (r.tab as Tab) : 'overview',
+    tab: (['overview', 'health', 'limits', 'licenses', 'packages', 'wallet'] as Tab[]).includes(r.tab as Tab) ? (r.tab as Tab) : 'overview',
     category: LIMIT_CATEGORIES.some((c) => c.key === r.category) ? (r.category as LimitCategory) : 'all',
     showUnavailable: r.showUnavailable === true,
     sort,
@@ -147,15 +150,17 @@ export function OrgInfoView({ visible }: { visible: boolean }) {
   const licenses = useOrgData(active, cmd.orgLicenses, (b, target) => b.orgLicenses(target), normalizeLicenses, true);
   const packages = useOrgData(active, cmd.orgPackages, (b, target) => b.orgPackages(target), normalizePackages, false);
   const wallet = useOrgData(active, cmd.orgWallet, (b, target) => b.orgWallet(target), normalizeWallet, false);
+  const health = useOrgData(active, cmd.orgHealth, (b, target) => b.orgHealth(target), normalizeHealth, false);
   const org = active?.username ?? null;
   useTick(30_000);
 
-  // The first visit loads the org's details, limits and licenses; packages and the wallet wait for their tabs.
+  // The first visit loads the org's details, limits and licenses; the Health Check, packages and the wallet wait for their tabs.
   useEffect(() => {
     if (!visible || !org) return;
     if (!overview.tried) overview.load();
     if (!limits.tried) limits.load();
     if (!licenses.tried) licenses.load();
+    if (prefs.tab === 'health' && !health.tried) health.load();
     if (prefs.tab === 'packages' && !packages.tried) packages.load();
     if (prefs.tab === 'wallet' && !wallet.tried) wallet.load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -165,7 +170,7 @@ export function OrgInfoView({ visible }: { visible: boolean }) {
   const status = active?.status;
   useEffect(() => {
     if (!visible || status !== 'connected') return;
-    [overview, limits, licenses, packages, wallet].forEach((p) => p.error !== null && !p.loading && p.load());
+    [overview, limits, licenses, health, packages, wallet].forEach((p) => p.error !== null && !p.loading && p.load());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status]);
 
@@ -177,13 +182,15 @@ export function OrgInfoView({ visible }: { visible: boolean }) {
     );
   }
 
-  const parts = [overview, limits, licenses, ...(packages.tried ? [packages] : []), ...(wallet.tried ? [wallet] : [])];
+  const parts = [overview, limits, licenses, ...(health.tried ? [health] : []), ...(packages.tried ? [packages] : []), ...(wallet.tried ? [wallet] : [])];
   const loading = parts.some((p) => p.loading);
   const updated = Math.min(...parts.map((p) => p.at ?? Infinity));
   const limitList = limits.data ?? [];
   const hot = limitList.filter((l) => available(l) && l.share >= 0.9).length;
   const lic = licenses.data;
   const alerts = lic ? licenseAlerts([...(lic.user ?? []), ...(lic.permissionSet ?? [])]).length : 0;
+  const findings = health.data ? healthFindings(health.data, limits.data, licenses.data) : [];
+  const risky = findings.filter((f) => f.level === 'high').length;
 
   const right = (
     <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
@@ -193,6 +200,7 @@ export function OrgInfoView({ visible }: { visible: boolean }) {
         onChange={(tab) => savePrefs({ tab })}
         items={[
           { key: 'overview', label: 'Overview' },
+          { key: 'health', label: 'Health Check', count: risky || undefined, tone: 'red' },
           { key: 'limits', label: 'Limits', count: hot || undefined, tone: 'red' },
           { key: 'licenses', label: 'Licenses', count: alerts || undefined, tone: 'amber' },
           { key: 'packages', label: 'Packages' },
@@ -217,6 +225,7 @@ export function OrgInfoView({ visible }: { visible: boolean }) {
       {/* The top padding keeps focus rings on the first row inside the scroll area. */}
       <div style={{ flex: '1 1 auto', minHeight: 0, overflow: 'auto', display: 'flex', flexDirection: 'column', gap: 14, padding: '4px 18px 18px', marginTop: -4 }}>
         {prefs.tab === 'overview' && <OverviewTab org={active} overview={overview} limits={limits} licenses={licenses} goTo={goTo} />}
+        {prefs.tab === 'health' && <HealthTab org={active} state={health} findings={findings} goTo={goTo} />}
         {prefs.tab === 'limits' && <LimitsTab org={active} state={limits} prefs={prefs} savePrefs={savePrefs} />}
         {prefs.tab === 'licenses' && <LicensesTab org={active} state={licenses} prefs={prefs} savePrefs={savePrefs} />}
         {prefs.tab === 'packages' && <PackagesTab org={active} state={packages} />}
@@ -241,74 +250,8 @@ function useColumns(): [number, (el: HTMLDivElement | null) => void] {
   return [cols, ref];
 }
 
-interface Loaded<T> {
-  data: T | null;
-  error: unknown;
-  loading: boolean;
-}
-
-// ---------------------------------------------------------------------------
-// Pieces
-// ---------------------------------------------------------------------------
-
-/** A bordered block with a title, an optional note and an optional action. */
-function Card({ title, aside, action, children, style }: { title: string; aside?: ReactNode; action?: ReactNode; children: ReactNode; style?: CSSProperties }) {
-  const { t } = useUi();
-  return (
-    <section style={{ display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0, padding: '14px 16px 16px', borderRadius: t.cardRadius, border: `1px solid ${t.divider}`, ...style }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 22 }}>
-        <h2 style={{ margin: 0, fontSize: 13.5, fontWeight: 700, whiteSpace: 'nowrap' }}>{title}</h2>
-        {aside && <span style={{ flex: '1 1 auto', minWidth: 0, fontSize: 12, color: t.text2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{aside}</span>}
-        {!aside && <span style={{ flex: 1 }} />}
-        {action}
-      </div>
-      {children}
-    </section>
-  );
-}
-
-/** A quiet text button: "All limits →". */
-function LinkButton({ children, onClick, Icon = ArrowRight, title }: { children: ReactNode; onClick: () => void; Icon?: typeof ArrowRight; title?: string }) {
-  const { t } = useUi();
-  return (
-    <button type="button" className="od-act" onClick={onClick} title={title} style={{ flex: '0 0 auto', display: 'inline-flex', alignItems: 'center', gap: 4, height: 24, margin: '-2px -6px -2px 0', padding: '0 6px', border: 0, borderRadius: 6, background: 'transparent', color: t.accentText, fontSize: 12.5, fontWeight: 600, whiteSpace: 'nowrap' }}>
-      {children}
-      <Icon size={13} strokeWidth={2.2} aria-hidden />
-    </button>
-  );
-}
-
-function Loading({ children }: { children: ReactNode }) {
-  const { t } = useUi();
-  return (
-    <span role="status" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 0', fontSize: 12.5, color: t.text2 }}>
-      <Spinner size={12} />
-      {children}
-    </span>
-  );
-}
-
-function Muted({ children }: { children: ReactNode }) {
-  const { t } = useUi();
-  return <span style={{ fontSize: 12.5, lineHeight: 1.5, color: t.text2 }}>{children}</span>;
-}
-
-/** A switch with its label, for the filter rows. */
-function Toggle({ on, onClick, children, title }: { on: boolean; onClick: () => void; children: ReactNode; title?: string }) {
-  const { t, switchStyle } = useUi();
-  return (
-    <button type="button" role="switch" aria-checked={on} onClick={onClick} title={title} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, height: 28, padding: '0 4px', border: 0, background: 'transparent', color: t.text, fontSize: 12.5, whiteSpace: 'nowrap' }}>
-      <SwitchTrack on={on} sw={switchStyle(on)} />
-      {children}
-    </button>
-  );
-}
-
 /** Room for "⚠ 104%", so bars in a list end at the same place. */
 const PCT_W = 58;
-
-/** A token color without its transparency, for sticky table headers that rows scroll under. */
-const solid = (c: string) => c.replace(/rgba\((\d+),\s*(\d+),\s*(\d+),\s*[\d.]+\)/, 'rgb($1, $2, $3)');
 
 /** The share of a limit or license, with a warning sign once it's high, so the state never rests on color alone. */
 function Pct({ share, width = 46 }: { share: number; width?: number }) {

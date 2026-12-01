@@ -13,6 +13,7 @@ import { mockDeleteRecords, mockGetRecord, mockUpdateRecord, withEdits, withoutD
 import { mockApex, mockGraphql } from './mock-scripts';
 import { mockSnippets } from './mock-snippets';
 import { classId, COVERED, FAILURES, mockLines, mockLogBody, mockCode, mockLogs, mockSource, mockSpecialUsers, mockUsers, ORG_ONLY, TEST_CLASSES, triggerId, type MockLog } from './mock-devtools';
+import { mockHealth } from './mock-health';
 import { mockLicenses, mockLimits, mockOverview, mockPackages, mockWallet } from './mock-orginfo';
 import { mockPools, poolSeedOrgs } from './mock-pools';
 import { runLine } from './analyzer';
@@ -288,6 +289,7 @@ export function mockBackend(): Backend {
       const o = find(target);
       let cmd = `sf org open --target-org ${target}`;
       if (page === 'setup') cmd += ' --path lightning/setup/SetupOneHome/home';
+      if (page === 'health') cmd += ' --path lightning/setup/HealthCheck/home';
       if (page === 'record') cmd += ` --path /${recordId ?? fail('Pick a record to open.')}`;
       if (privateWindow) cmd += ' --private';
       touch(o);
@@ -690,6 +692,11 @@ export function mockBackend(): Backend {
       needCli();
       const o = signedIn(target);
       return ran(`sf api request rest services/data/v63.0/actions/standard/computeConsumption --method POST --body @inputs.json --target-org ${target} --json`, 1400, mockWallet(o));
+    },
+    async orgHealth(target) {
+      needCli();
+      const o = signedIn(target);
+      return ran(`sf data query --query "SELECT Score, CustomBaselineId FROM SecurityHealthCheck" --target-org ${target} --use-tooling-api --json`, 2200, mockHealth(o));
     },
     async saveFile(name, ext, content) {
       // The preview downloads the file the way a browser does.

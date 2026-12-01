@@ -47,7 +47,7 @@ sfDesk shows every Salesforce org your computer is signed in to, and gives you a
 | **Debug Logs** | Read and clean up logs, and turn logging on for a user | ⌘8 |
 | **Code Analyzer** | Scan a project with PMD, ESLint, RetireJS and more | ⌘9 |
 | **Packages** | Build, release and install package versions | ⌘0 |
-| **Org Info** | Check limits, storage, licenses and installed packages | |
+| **Org Info** | Check security health, limits, storage, licenses and installed packages | |
 
 Shortcuts are shown for macOS. On Windows, use Ctrl for ⌘, Alt for ⌥ and Enter for ↵. Page shortcuts follow the pages you show, so hiding Packages makes Org Info ⌘0.
 
@@ -116,6 +116,7 @@ Packages are mostly for ISVs and teams that ship packages, so you can hide the p
 ### Org Info
 
 - **At a glance:** edition, instance and release, active users (and who hasn't signed in for 90 days), API requests and storage.
+- **Health Check:** Salesforce's Security Health Check score and every setting it checks, plus what it leaves out: admins who haven't signed in for 90 days, who can change or see all data, idle users and unassigned licenses, limits over 80%, Apex coverage under 75%, code saved at API versions over three years old, Process Builder processes still running, and Apex jobs that failed this week.
 - **Limits and licenses:** what's closest to running out, every limit by area, and licenses that are full or expiring.
 - **Installed packages** and active users by profile.
 - **Digital Wallet** shows Data 360 credits and other consumption cards, with their alerts. It needs Enterprise or Unlimited Edition with Data 360 and the View Consumption permission.
@@ -169,6 +170,14 @@ Open **Packages** to see your Dev Hub's packages and each version's status and c
 
 <p align="center">
   <img src="docs/screenshots/packages-macos.webp" width="900" alt="The Packages page in dark mode on macOS: three packages from a Dev Hub, and the versions of one of them with beta or released status, code coverage and build date.">
+</p>
+
+### Check an org's health
+
+Open **Org Info** and choose **Health Check**. You get Salesforce's own score and the settings that fall short, with what sfDesk finds on top, worst first. Each finding lists the people, code or jobs behind it, and **Open in Setup** takes you to Salesforce's Health Check to fix settings.
+
+<p align="center">
+  <img src="docs/screenshots/health-macos.webp" width="900" alt="The Health Check tab of Org Info on macOS: a score of 64% (Poor), 3 high-risk and 4 medium-risk settings, and findings worst first, including two admins who haven't signed in for 90 days, listed with their username, permissions and last sign-in.">
 </p>
 
 ### Windows
@@ -247,6 +256,7 @@ cd src-tauri && cargo test
 | `src-tauri/src/analyzer.rs` | Salesforce Code Analyzer: engines, rules, its config file, runs and reports |
 | `src-tauri/src/packages.rs` | Packages, versions, builds, releases and installs from a Dev Hub |
 | `src-tauri/src/orginfo.rs` | Org details, limits, licenses, installed packages and Digital Wallet |
+| `src-tauri/src/health.rs` | The Health Check: Salesforce's score and settings, and the checks sfDesk adds |
 | `src-tauri/src/records.rs` | Deleting the records picked in query results |
 | `src-tauri/src/dataio.rs` | Reading CSV and Excel files, checking their rows, and Bulk API loads and exports |
 | `src-tauri/src/guard.rs` | Checks with the org itself whether it is production before Apex runs |

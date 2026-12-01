@@ -225,10 +225,14 @@ export function validInstanceUrl(url: string): boolean {
   return /\.(salesforce\.com|force\.com|salesforce\.mil|cloudforce\.com|sfcrmproducts\.cn)$/i.test(m[1]);
 }
 
+/** Pages `sf org open` can go to besides the org's home page. */
+export type OpenPage = 'home' | 'setup' | 'health';
+const OPEN_PATH: Record<Exclude<OpenPage, 'home'>, string> = { setup: 'lightning/setup/SetupOneHome/home', health: 'lightning/setup/HealthCheck/home' };
+
 /** The commands shown when "Show sf commands" is on. They match what the Rust core runs. */
 export const cmd = {
-  open: (o: Org, page: 'home' | 'setup' = 'home', priv = false) =>
-    `sf org open --target-org ${o.target}${page === 'setup' ? ' --path lightning/setup/SetupOneHome/home' : ''}${priv ? ' --private' : ''}`,
+  open: (o: Org, page: OpenPage = 'home', priv = false) =>
+    `sf org open --target-org ${o.target}${page === 'home' ? '' : ` --path ${OPEN_PATH[page]}`}${priv ? ' --private' : ''}`,
   login: (url: string, alias: string | null, setDefault = false) =>
     `sf org login web --instance-url ${url}${alias ? ` --alias ${alias}` : ''}${setDefault ? ' --set-default' : ''}`,
   logout: (o: Org) => `sf org logout --target-org ${o.target} --no-prompt`,
@@ -277,6 +281,7 @@ export const cmd = {
   orgLicenses: (target: string) => `sf data query --query "SELECT Id, Name, Status, TotalLicenses, UsedLicenses FROM UserLicense ORDER BY Name" --target-org ${target} --json`,
   orgPackages: (target: string) => `sf package installed list --target-org ${target} --json`,
   orgWallet: (target: string) => `sf api request rest services/data/v63.0/actions/standard/computeConsumption --method POST --body @inputs.json --target-org ${target} --json`,
+  orgHealth: (target: string) => `sf data query --query "SELECT Score, CustomBaselineId FROM SecurityHealthCheck" --target-org ${target} --use-tooling-api --json`,
   dataLoad: (target: string, op: string, object: string, externalId: string | null) =>
     `sf data ${op === 'insert' ? 'import' : op === 'hardDelete' ? 'delete' : op} bulk --file records.csv --sobject ${object} --wait 0 --line-ending LF${externalId ? ` --external-id ${externalId}` : ''}${op === 'hardDelete' ? ' --hard-delete' : ''} --target-org ${target} --json`,
   dataJob: (target: string, id: string, query: boolean) => `sf api request rest services/data/v60.0/jobs/${query ? 'query' : 'ingest'}/${id} --target-org ${target} --json`,
@@ -293,7 +298,7 @@ export interface Actions {
   refresh(): void;
   /** Reads the connection list again without status checks, after something added or removed an org. */
   reloadOrgs(): Promise<void>;
-  openOrg(o: Org, page?: 'home' | 'setup', priv?: boolean): void;
+  openOrg(o: Org, page?: OpenPage, priv?: boolean): void;
   setActive(username: string): void;
   checkOne(o: Org): void;
   relogin(usernames: string[]): void;
@@ -597,7 +602,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       async openOrg(o, page = 'home', priv = false) {
         const line = cmd.open(o, page, priv);
         started(line);
-        toast(page === 'setup' ? `Opening Setup in ${o.name}` : priv ? `Opening ${o.name} in a private window` : `Opening ${o.name} in your browser`);
+        toast(page === 'setup' ? `Opening Setup in ${o.name}` : page === 'health' ? `Opening Health Check in ${o.name}` : priv ? `Opening ${o.name} in a private window` : `Opening ${o.name} in your browser`);
         try {
           record(await b().orgOpen(o.target, page, priv));
           touch(o.username);

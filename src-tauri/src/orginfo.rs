@@ -88,7 +88,7 @@ pub fn org_details(r: &Value) -> Value {
 /// from the list at /services/data. When that can't be read (a Salesforce CLI
 /// without `api request`), the API version sf connects with, without a name.
 /// Null when neither can be read.
-async fn release(s: &Sf, target: &str) -> Value {
+pub(crate) async fn release(s: &Sf, target: &str) -> Value {
     let a = args(&[
         "api",
         "request",

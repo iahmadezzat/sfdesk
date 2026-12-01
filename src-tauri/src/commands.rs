@@ -324,11 +324,13 @@ pub async fn org_display(state: State<'_, AppState>, target: String) -> R<Ran> {
 }
 
 /// The `--path` for a page `org_open` opens: none for "home", Setup for "setup",
-/// and `/{id}` for "record", which needs a checked record id. Nothing else.
+/// Health Check for "health", and `/{id}` for "record", which needs a checked
+/// record id. Nothing else.
 pub fn open_path(page: &str, record: Option<&str>) -> R<Option<String>> {
     match page {
         "home" => Ok(None),
         "setup" => Ok(Some("lightning/setup/SetupOneHome/home".into())),
+        "health" => Ok(Some("lightning/setup/HealthCheck/home".into())),
         "record" => {
             let id = record.ok_or_else(|| SfError::Invalid("Pick a record to open.".into()))?;
             Ok(Some(format!("/{}", crate::records::check_record_id(id)?)))
@@ -337,7 +339,7 @@ pub fn open_path(page: &str, record: Option<&str>) -> R<Option<String>> {
     }
 }
 
-/// Opens an org in the browser. `page` is "home", "setup" or "record" (with
+/// Opens an org in the browser. `page` is "home", "setup", "health" or "record" (with
 /// `record`, the record's id); nothing else is accepted.
 #[tauri::command]
 pub async fn org_open(
@@ -1272,6 +1274,10 @@ mod tests {
                 .unwrap()
                 .as_deref(),
             Some("lightning/setup/SetupOneHome/home")
+        );
+        assert_eq!(
+            open_path("health", None).unwrap().as_deref(),
+            Some("lightning/setup/HealthCheck/home")
         );
         assert_eq!(
             open_path("record", Some("0015j00000ABCDeEAG"))

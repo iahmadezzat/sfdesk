@@ -14,9 +14,9 @@ export interface MockOrgRef {
   expirationDate?: string;
 }
 
-type Shape = 'enterprise' | 'devhub' | 'sandbox' | 'developer' | 'scratch';
+export type Shape = 'enterprise' | 'devhub' | 'sandbox' | 'developer' | 'scratch';
 
-function shapeOf(o: MockOrgRef): Shape {
+export function shapeOf(o: MockOrgRef): Shape {
   if (o.scratch) return 'scratch';
   if (o.isSandbox) return 'sandbox';
   if (o.isDevHub) return 'devhub';

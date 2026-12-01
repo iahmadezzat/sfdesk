@@ -4,6 +4,7 @@ mod commands;
 mod dataio;
 mod devtools;
 mod guard;
+mod health;
 mod icon;
 mod install;
 mod net;
@@ -114,6 +115,7 @@ pub fn run() {
             orginfo::org_licenses,
             orginfo::org_packages,
             orginfo::org_wallet,
+            health::org_health,
             snippets::snippets_list,
             snippets::snippets_save,
             snippets::snippets_rename,

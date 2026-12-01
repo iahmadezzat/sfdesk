@@ -130,6 +130,11 @@ Needs two published releases, N and N+1.
   and without code coverage, with a key, and one that fails. Release a version
   that's ready. Install one in a scratch org, and in a production org (it asks
   once more). Create a package for a new folder and check `sfdx-project.json`.
+- [ ] Org Info, Health Check: on a production org, a sandbox and a Developer
+  Edition org, the score and settings match Setup's Health Check, and Open in
+  Setup opens it. The admins, Process Builder and failed job lists match Setup.
+  As a user without View Setup and Configuration, the parts it can't read say
+  why and the rest still show.
 - [ ] Settings: hiding Packages removes it from the sidebar and ⌘K, and the page
   shortcuts still match the sidebar. Hiding pools removes Pools and the "In pool"
   label from Connections.
