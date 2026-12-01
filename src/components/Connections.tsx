@@ -81,7 +81,7 @@ export function Header() {
         title="Refresh status"
         style={{ flex: '0 0 auto', width: 32, height: 32, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', borderRadius: t.btnRadius, border: t.btnBorder, background: t.btnBg, boxShadow: t.btnShadow, color: t.text }}
       >
-        <RefreshCw size={15} strokeWidth={2} aria-hidden style={s.refreshing ? { animation: 'od-spin 1s linear infinite' } : undefined} />
+        {s.refreshing ? <Spinner size={14} /> : <RefreshCw size={15} strokeWidth={2} aria-hidden />}
       </button>
       {picker}
       <MenuButton

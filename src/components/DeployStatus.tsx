@@ -287,7 +287,7 @@ export function DeployStatusView({ org, visible, refreshKey, focus, onRunning }:
       <span style={{ flex: 1 }} />
       {freshness && width >= 1060 && <span style={{ fontSize: 12, color: t.text2, whiteSpace: 'nowrap' }}>{freshness}</span>}
       <IconButton label="Refresh" title={freshness ? `Refresh. ${freshness}.` : 'Refresh'} onClick={() => load()} disabled={loading} style={{ width: 30, height: 30, border: t.btnBorder, background: t.btnBg }}>
-        {loading ? <Spinner size={13} /> : <RefreshCw size={14} strokeWidth={2} />}
+        {loading ? <Spinner size={14} /> : <RefreshCw size={14} strokeWidth={2} />}
       </IconButton>
       {width >= 760 ? (
         <SecondaryButton onClick={() => act.openOrg(org, 'deploys')} title={`Open Deployment Status in ${org.name}’s Setup`} style={{ height: 30, fontSize: 12.5, whiteSpace: 'nowrap' }}>

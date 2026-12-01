@@ -3,7 +3,7 @@
 // validate them, or retrieve them into the project. A third tab shows the
 // org's deployments from any tool (DeployStatus.tsx).
 
-import { ArrowLeftRight, CloudDownload, CloudUpload, Copy, Eraser, FileCode2, FolderOpen, PanelLeftClose, PanelLeftOpen, Rocket, Square, X } from 'lucide-react';
+import { ArrowLeftRight, CloudDownload, CloudUpload, Copy, Eraser, FileCode2, FolderOpen, PanelLeftClose, PanelLeftOpen, RefreshCw, Rocket, Square, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { folderName, type Project } from '../lib/analyzer';
 import type { CompareInput, DeployInput, RetrieveInput } from '../lib/backend';
@@ -503,7 +503,7 @@ export function DeployView({ visible }: { visible: boolean }) {
         {sourceTabs}
         <span style={{ flex: 1 }} />
         <IconButton label={source === 'project' ? 'List the project’s components again' : 'Read the org’s types again'} onClick={() => (source === 'project' ? loadInventory() : (setMembers({ org: '', map: {} }), loadTypes()))} disabled={source === 'project' ? loadingInventory : loadingTypes} style={{ width: 28, height: 28 }}>
-          {(source === 'project' ? loadingInventory : loadingTypes) ? <Spinner size={13} /> : <ArrowLeftRight size={13} strokeWidth={2} style={{ transform: 'rotate(90deg)' }} />}
+          {(source === 'project' ? loadingInventory : loadingTypes) ? <Spinner size={14} /> : <RefreshCw size={14} strokeWidth={2} />}
         </IconButton>
       </div>
       {pickerBody}
