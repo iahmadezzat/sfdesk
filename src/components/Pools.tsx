@@ -764,15 +764,16 @@ export function useReminderNote(): string | null {
 
 /**
  * A small dot on the Connections page in the sidebar while a reminder is waiting.
- * In the rail (`corner`) the button's label says it instead.
+ * In the rail (`corner`) the button's label says it instead, and the dot sits
+ * in the button's top right corner, that many pixels in (9 if true).
  */
-export function ReminderDot({ corner }: { corner?: boolean }) {
+export function ReminderDot({ corner }: { corner?: boolean | number }) {
   const what = useReminderNote();
   const { tone } = useUi();
   if (!what) return null;
   return (
     <>
-      <span aria-hidden title={what} style={{ ...(corner ? { position: 'absolute', top: 9, right: 9 } : { flex: '0 0 auto' }), width: 8, height: 8, borderRadius: '50%', background: tone('amber')[2] }} />
+      <span aria-hidden title={what} style={{ ...(corner ? { position: 'absolute', top: corner === true ? 9 : corner, right: corner === true ? 9 : corner } : { flex: '0 0 auto' }), width: 8, height: 8, borderRadius: '50%', background: tone('amber')[2] }} />
       {!corner && <span style={srOnly}>, {what}</span>}
     </>
   );

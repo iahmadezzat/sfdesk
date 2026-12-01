@@ -1,9 +1,10 @@
-import { Fragment, useState, type CSSProperties, type ReactNode } from 'react';
+import { Fragment, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { ArrowDownUp, ChevronsUpDown, Cloud, CloudUpload, Download, Gauge, Info, Menu, Network, Package, PanelLeft, ScanSearch, ScrollText, Settings as Gear, SquareCode, Table2, TestTubes } from 'lucide-react';
 import { GraphqlIcon } from './icons';
 import { useStore, type View } from '../state/store';
 import { useUi } from '../theme/theme';
 import { nameBreaks } from '../lib/orgs';
+import { RAIL_BUTTON, railFit, railIcon, type RailFit } from '../lib/rail';
 import type { Settings, WindowButtons } from '../lib/types';
 import { KindAvatar, StatusDot } from './ui';
 import { ReminderDot, useReminderNote } from './Pools';
@@ -124,6 +125,31 @@ export function Sidebar() {
   const [later, setLater] = useState('');
   const anyUpdate = (appNews || cliNews) && (busy || later !== newsKey);
   const reminder = useReminderNote();
+  const pages = shownPages(s.settings);
+
+  // The rail's buttons shrink to fit the window's height, so it doesn't scroll.
+  const railRef = useRef<HTMLDivElement>(null);
+  const [{ size, bare }, setFit] = useState<RailFit>({ size: RAIL_BUTTON, bare: false });
+  /** The connection's name under its badge, as tall as it was last shown. */
+  const nameRef = useRef({ height: 32 });
+  const icon = railIcon(size);
+  useLayoutEffect(() => {
+    const el = railRef.current;
+    if (!rail || !el) return;
+    const fit = () => {
+      const f = railFit(el, active ? nameRef.current : null);
+      setFit((was) => (was.size === f.size && was.bare === f.bare ? was : f));
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    // The connection's name can take one line or two. The buttons and the
+    // spacer change size with the fit, so they aren't watched.
+    for (const k of Array.from(el.children) as HTMLElement[]) {
+      if (k.dataset.railButton === undefined && k.dataset.railSpacer === undefined) ro.observe(k);
+    }
+    return () => ro.disconnect();
+  }, [rail, pages.length, anyUpdate, active?.name]);
 
   /** Windows marks the current page with a short accent bar. */
   const pill = <span aria-hidden style={{ position: 'absolute', left: 0, top: '50%', width: 3, height: 16, marginTop: -8, borderRadius: 2, background: t.navPill }} />;
@@ -145,6 +171,7 @@ export function Sidebar() {
       style={{ flex: `0 0 ${width}px`, width, boxSizing: 'border-box', padding: t.sidePad, display: 'flex', color: t.sideText, minHeight: 0 }}
     >
       <div
+        ref={railRef}
         style={{
           flex: 1,
           minWidth: 0,
@@ -193,40 +220,42 @@ export function Sidebar() {
                       <StatusDot status={active.status} size={8} />
                     </span>
                   </span>
-                  <span style={{ maxWidth: '100%', fontSize: 11, lineHeight: 1.25, fontWeight: 600, textAlign: 'center', overflowWrap: 'anywhere', display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden' }}>
-                    {/* Two lines at most, broken at natural points ("Mountain / View3"); a part too long for the rail breaks anywhere. */}
-                    {nameBreaks(active.name).map((part, i) => (
-                      <Fragment key={i}>
-                        {i > 0 && <wbr />}
-                        {part}
-                      </Fragment>
-                    ))}
-                  </span>
+                  {!bare && (
+                    <span data-rail-name="" style={{ maxWidth: '100%', fontSize: 11, lineHeight: 1.25, fontWeight: 600, textAlign: 'center', overflowWrap: 'anywhere', display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden' }}>
+                      {/* Two lines at most, broken at natural points ("Mountain / View3"); a part too long for the rail breaks anywhere. */}
+                      {nameBreaks(active.name).map((part, i) => (
+                        <Fragment key={i}>
+                          {i > 0 && <wbr />}
+                          {part}
+                        </Fragment>
+                      ))}
+                    </span>
+                  )}
                 </>
               ) : (
                 <ChevronsUpDown size={20} strokeWidth={2} aria-hidden />
               )}
             </button>
             <span aria-hidden style={{ width: 28, height: 1, margin: '6px 0', background: t.sideDivider, opacity: 0.6 }} />
-            {shownPages(s.settings).map(({ view, label, Icon }, i) => (
-              <RailButton key={view} label={view === 'connections' ? `${label}, ${s.orgs.length}${reminder ? `. ${reminder}` : ''}` : label} tip={`${label} (${pageShortcut(mac, i)})`} current={s.view === view} onClick={() => act.showView(view)}>
+            {pages.map(({ view, label, Icon }, i) => (
+              <RailButton key={view} size={size} label={view === 'connections' ? `${label}, ${s.orgs.length}${reminder ? `. ${reminder}` : ''}` : label} tip={`${label} (${pageShortcut(mac, i)})`} current={s.view === view} onClick={() => act.showView(view)}>
                 {!mac && s.view === view && pill}
-                <Icon size={RAIL_ICON} strokeWidth={1.8} aria-hidden />
-                {view === 'connections' && <ReminderDot corner />}
+                <Icon size={icon} strokeWidth={1.8} aria-hidden />
+                {view === 'connections' && <ReminderDot corner={Math.round(size / 5)} />}
               </RailButton>
             ))}
-            <div style={{ flex: '1 1 24px', alignSelf: 'stretch' }} />
+            <div data-rail-spacer="" style={{ flex: '1 1 24px', alignSelf: 'stretch' }} />
             {anyUpdate && (
-              <RailButton label="An update is available" tip="Update available" onClick={() => togglePop('upd')} expanded={s.pop === 'upd'}>
-                <Download size={RAIL_ICON} strokeWidth={1.8} aria-hidden />
-                <span aria-hidden style={{ position: 'absolute', top: 9, right: 9, width: 8, height: 8, borderRadius: '50%', background: t.accent }} />
+              <RailButton size={size} label="An update is available" tip="Update available" onClick={() => togglePop('upd')} expanded={s.pop === 'upd'}>
+                <Download size={icon} strokeWidth={1.8} aria-hidden />
+                <span aria-hidden style={{ position: 'absolute', top: Math.round(size / 5), right: Math.round(size / 5), width: 8, height: 8, borderRadius: '50%', background: t.accent }} />
               </RailButton>
             )}
-            <RailButton label="About sfDesk" tip="About sfDesk" onClick={() => act.set({ dialog: 'about', pop: null })}>
-              <Info size={RAIL_ICON} strokeWidth={1.8} aria-hidden />
+            <RailButton size={size} label="About sfDesk" tip="About sfDesk" onClick={() => act.set({ dialog: 'about', pop: null })}>
+              <Info size={icon} strokeWidth={1.8} aria-hidden />
             </RailButton>
-            <RailButton label="Settings" tip={`Settings (${mac ? '⌘,' : 'Ctrl+,'})`} onClick={() => togglePop('settings')} expanded={s.pop === 'settings'}>
-              <Gear size={RAIL_ICON} strokeWidth={1.8} aria-hidden />
+            <RailButton size={size} label="Settings" tip={`Settings (${mac ? '⌘,' : 'Ctrl+,'})`} onClick={() => togglePop('settings')} expanded={s.pop === 'settings'}>
+              <Gear size={icon} strokeWidth={1.8} aria-hidden />
             </RailButton>
           </>
         ) : (
@@ -373,12 +402,8 @@ function NavItem({ current, onClick, pill, title, children }: { current: boolean
   );
 }
 
-/** Icons in the collapsed sidebar, and the square buttons that hold them. */
-const RAIL_ICON = 21;
-const RAIL_BUTTON = 46;
-
 /** A square, icon-only button in the rail, with its name as a tooltip. */
-function RailButton({ label, tip, onClick, current, expanded, children }: { label: string; tip: string; onClick?: () => void; current?: boolean; expanded?: boolean; children: ReactNode }) {
+function RailButton({ size, label, tip, onClick, current, expanded, children }: { size: number; label: string; tip: string; onClick?: () => void; current?: boolean; expanded?: boolean; children: ReactNode }) {
   const { t } = useUi();
   return (
     <button
@@ -390,11 +415,12 @@ function RailButton({ label, tip, onClick, current, expanded, children }: { labe
       aria-current={current ? 'page' : undefined}
       aria-haspopup={expanded === undefined ? undefined : 'dialog'}
       aria-expanded={expanded}
+      data-rail-button=""
       style={{
         position: 'relative',
         flex: '0 0 auto',
-        width: RAIL_BUTTON,
-        height: RAIL_BUTTON,
+        width: size,
+        height: size,
         padding: 0,
         display: 'inline-flex',
         alignItems: 'center',
