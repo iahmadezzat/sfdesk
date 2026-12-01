@@ -505,7 +505,7 @@ function Insights({ flagged, dormant, onOpen }: { flagged: License[]; dormant: n
       Icon: UserX,
       text: (
         <>
-          {strong(`${dormant.toLocaleString()} active ${dormant === 1 ? 'user hasn’t' : 'users haven’t'} signed in for 90 days or more.`)} Freezing or deactivating them frees their licenses.
+          {strong(`${dormant.toLocaleString()} active ${dormant === 1 ? 'user hasn’t' : 'users haven’t'} signed in for 90 days or more.`)} Deactivating them frees their licenses. Freezing only stops them signing in; they keep their licenses.
         </>
       ),
     });
