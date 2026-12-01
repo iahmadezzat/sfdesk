@@ -47,6 +47,8 @@ interface Props {
   problems?: EditorProblem[];
   /** A line over the list of problems, like why Run didn't run. */
   problemsNote?: string;
+  /** ⌘S (Ctrl+S): save the text, see SavedButton. */
+  onSave?: () => void;
   style?: CSSProperties;
 }
 
@@ -132,7 +134,7 @@ function insertText(ta: HTMLTextAreaElement, from: number, to: number, text: str
   }
 }
 
-export function CodeEditor({ id, label, value, onChange, onRun, placeholder, height, indent, lineNumbers, markLine, noWrap, complete, onNeed, opensOn, editorRef, toolbar, format, copyWhat, problems, problemsNote, style }: Props) {
+export function CodeEditor({ id, label, value, onChange, onRun, placeholder, height, indent, lineNumbers, markLine, noWrap, complete, onNeed, opensOn, editorRef, toolbar, format, copyWhat, problems, problemsNote, onSave, style }: Props) {
   const { t, a, dark, selBg, mac, tone } = useUi();
   const { act } = useStore();
   const ownRef = useRef<HTMLTextAreaElement | null>(null);
@@ -372,6 +374,12 @@ export function CodeEditor({ id, label, value, onChange, onRun, placeholder, hei
               e.preventDefault();
               setOpen(false);
               onRun();
+              return;
+            }
+            if (onSave && e.code === 'KeyS' && (mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) && !e.altKey && !e.shiftKey) {
+              e.preventDefault();
+              setOpen(false);
+              onSave();
               return;
             }
             if (format && e.code === 'KeyF' && e.shiftKey && e.altKey && !e.metaKey && !e.ctrlKey) {
@@ -617,7 +625,8 @@ export function CodeEditor({ id, label, value, onChange, onRun, placeholder, hei
         </div>
       )}
 
-      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px 12px', padding: '8px 10px', borderTop: `1px solid ${t.divider}` }}>
+      {/* One line: as it narrows, notes shorten and then go, and quiet buttons keep only their icons (styles.css). */}
+      <div className="od-codebar" style={{ display: 'flex', flexWrap: 'nowrap', alignItems: 'center', gap: '6px 12px', padding: '8px 10px', borderTop: `1px solid ${t.divider}` }}>
         {toolbar}
         {(format || copyWhat) && (
           <span style={{ display: 'inline-flex', gap: 2 }}>
@@ -638,8 +647,8 @@ export function CodeEditor({ id, label, value, onChange, onRun, placeholder, hei
   );
 }
 
-/** A quiet button for the editor's bar, like Pin on the Apex page. */
-function BarButton({ Icon, children, onClick, disabled, title }: { Icon: LucideIcon; children: ReactNode; onClick: () => void; disabled?: boolean; title: string }) {
+/** A quiet button for the editor's bar, like Pin on the Apex page. Its label goes when the bar is narrow. */
+function BarButton({ Icon, children, onClick, disabled, title }: { Icon: LucideIcon; children: string; onClick: () => void; disabled?: boolean; title: string }) {
   const { t } = useUi();
   return (
     <button
@@ -648,10 +657,11 @@ function BarButton({ Icon, children, onClick, disabled, title }: { Icon: LucideI
       onClick={onClick}
       disabled={disabled}
       title={title}
+      aria-label={children}
       style={{ display: 'inline-flex', alignItems: 'center', gap: 6, height: 28, padding: '0 10px', border: 0, borderRadius: t.btnRadius, background: 'transparent', color: t.text, fontSize: 12.5, opacity: disabled ? 0.45 : 1 }}
     >
       <Icon size={14} strokeWidth={2} aria-hidden />
-      {children}
+      <span className="od-bar-label">{children}</span>
     </button>
   );
 }

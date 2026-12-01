@@ -8,9 +8,11 @@ import { completeApex, opensApexSuggestions } from '../lib/apex-complete';
 import { formatApex } from '../lib/format';
 import { afterClose, debugText, filterLog, isDebug, logName, nextTitle, offsetOf, orderTabs, parseLog, scriptLine, STARTER_APEX, type ApexResult, type ApexTab, type LogEntry } from '../lib/apex';
 import { isSfError, type ProductionOrg } from '../lib/types';
-import { useStore } from '../state/store';
+import { sameText, type Snippet } from '../lib/snippets';
+import { useRequest, useStore } from '../state/store';
 import { useUi } from '../theme/theme';
 import { CodeEditor } from './CodeEditor';
+import { SavedButton, type SavedHandle } from './Snippets';
 import { useSchema } from './useSchema';
 import { ErrorAlert, NoConnection, PageShell, Placeholder, RunButton, RunError, ShowSaved, ToolButton, Working, seconds, useCopy, useRemembered } from './Page';
 import { PrimaryButton, SecondaryButton, Spinner, SwitchTrack, srOnly } from './ui';
@@ -96,6 +98,36 @@ export function ApexView({ visible }: { visible: boolean }) {
 
   // A different connection needs its own production check.
   useEffect(() => setAskProd(null), [active?.username]);
+
+  /** Which saved script each tab came from (tab id → saved id), and the Saved menu, for ⌘S. */
+  const [origins, setOrigins] = useState<Record<string, string>>({});
+  const savedMenu = useRef<SavedHandle | null>(null);
+
+  /** Opens a saved script: in the tab that already has it, in this tab if it's empty, or in a new tab. */
+  const loadSnippet = (sn: Snippet) => {
+    const same = saved.tabs.find((x) => sameText(x.code, sn.text));
+    const title = sn.name.slice(0, 60);
+    let id: string;
+    if (same) {
+      id = same.id;
+      save({ activeId: id });
+    } else if (!tab.code.trim() && !runs[tab.id] && runningTab !== tab.id) {
+      id = tab.id;
+      save((p) => ({ tabs: p.tabs.map((x) => (x.id === id ? { ...x, title, code: sn.text } : x)) }));
+    } else {
+      id = newId();
+      save((p) => ({ tabs: [...p.tabs, { id, title, code: sn.text, pinned: false }], activeId: id }));
+    }
+    setOrigins((o) => ({ ...o, [id]: sn.id }));
+    setSearch('');
+    setSavedFile(null);
+    setAskProd(null);
+    setTimeout(() => editor.current?.focus(), 0);
+  };
+  // Saved scripts opened from the command palette.
+  useRequest('apex', (r) => {
+    if (r.what === 'snippet') loadSnippet(r.snippet);
+  });
 
   if (!active) {
     return (
@@ -333,21 +365,24 @@ export function ApexView({ visible }: { visible: boolean }) {
               onNeed={schema.need}
               opensOn={opensApexSuggestions}
               placeholder={"System.debug('Hello from sfDesk');"}
+              onSave={() => savedMenu.current?.save()}
               toolbar={
                 <>
                   <RunButton running={runningTab === tab.id} onRun={execute} onStop={stop} disabled={busyElsewhere} title={busyElsewhere ? 'Another tab is running a script' : undefined} />
-                  <span style={{ fontSize: 12.5, color: t.text2 }}>{active.kind === 'prod' || active.detectedKind === 'prod' ? 'Runs as you, on production. It can change records.' : 'Runs as you. It can change records.'}</span>
+                  <span className="od-bar-note od-bar-hide" style={{ fontSize: 12.5, color: t.text2 }}>{active.kind === 'prod' || active.detectedKind === 'prod' ? 'Runs as you, on production. It can change records.' : 'Runs as you. It can change records.'}</span>
                   <span style={{ flex: 1 }} />
+                  <SavedButton visible={visible} kind="apex" text={tab.code} title={tab.title} origin={origins[tab.id] ?? null} onOrigin={(id) => setOrigins((o) => ({ ...o, [tab.id]: id ?? '' }))} onLoad={loadSnippet} handle={savedMenu} />
                   <button
                     type="button"
                     className="od-act"
                     aria-pressed={tab.pinned}
+                    aria-label={tab.pinned ? 'Unpin' : 'Pin'}
                     onClick={() => updateTab(tab.id, { pinned: !tab.pinned })}
                     title={tab.pinned ? 'Unpin this tab' : 'Pin this tab, so it stays first and can’t be closed by accident'}
                     style={{ display: 'inline-flex', alignItems: 'center', gap: 6, height: 28, padding: '0 10px', border: 0, borderRadius: t.btnRadius, background: 'transparent', color: tab.pinned ? t.accentText : t.text, fontSize: 12.5, fontWeight: tab.pinned ? 600 : 400 }}
                   >
                     {tab.pinned ? <PinOff size={14} strokeWidth={2} aria-hidden /> : <Pin size={14} strokeWidth={2} aria-hidden />}
-                    {tab.pinned ? 'Unpin' : 'Pin'}
+                    <span className="od-bar-label">{tab.pinned ? 'Unpin' : 'Pin'}</span>
                   </button>
                 </>
               }

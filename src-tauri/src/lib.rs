@@ -8,6 +8,7 @@ mod orginfo;
 mod records;
 mod settings;
 mod sf;
+mod snippets;
 mod transfer;
 mod xlsx;
 
@@ -99,6 +100,10 @@ pub fn run() {
             orginfo::org_licenses,
             orginfo::org_packages,
             orginfo::org_wallet,
+            snippets::snippets_list,
+            snippets::snippets_save,
+            snippets::snippets_rename,
+            snippets::snippets_delete,
             commands::settings_get,
             commands::settings_set,
         ])

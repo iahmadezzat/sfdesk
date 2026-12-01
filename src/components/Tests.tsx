@@ -31,7 +31,7 @@ import {
   type TestRow,
 } from '../lib/tests';
 import { errorText, type Org } from '../lib/types';
-import { cmd, useStore } from '../state/store';
+import { cmd, useRequest, useStore } from '../state/store';
 import { useUi } from '../theme/theme';
 import { useTick } from './Overlays';
 import { NoConnection, PageShell, Placeholder, RunError, Working, useCopy, useRemembered } from './Page';
@@ -212,6 +212,14 @@ export function TestsView({ visible }: { visible: boolean }) {
       setRun((prev) => (prev && prev.phase === 'starting' ? { ...prev, phase: 'error', error: e } : prev));
     }
   };
+
+  // "Run all tests" from the command palette.
+  useRequest('tests', (r) => {
+    if (r.what !== 'runAllTests' || !active) return;
+    const now = runRef.current;
+    if (now && now.org === active.username && (now.phase === 'starting' || now.phase === 'running' || now.phase === 'finishing')) act.toast('Tests are already running here. Wait for this run to finish.');
+    else start(null);
+  });
 
   const abort = async () => {
     const r = runRef.current;

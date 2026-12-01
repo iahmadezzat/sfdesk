@@ -2,17 +2,19 @@
 // run it on the active connection with `sf api request graphql`. Results show
 // as a table of records or as the JSON response.
 
-import { Copy, Download } from 'lucide-react';
+import { Copy, Download, FileCode } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { formatGraphql } from '../lib/format';
 import { graphqlErrors, graphqlProblem, graphqlTables, jsonName, STARTER_GRAPHQL } from '../lib/graphql';
 import { offsetOf } from '../lib/apex';
 import type { Cell } from '../lib/soql';
 import { isSfError } from '../lib/types';
-import { useStore } from '../state/store';
+import type { Snippet } from '../lib/snippets';
+import { useRequest, useStore } from '../state/store';
 import { useUi } from '../theme/theme';
 import { CodeEditor } from './CodeEditor';
 import { GraphqlIcon } from './icons';
+import { SavedButton, type SavedHandle } from './Snippets';
 import { DataTable, ErrorAlert, MenuButton, NoConnection, NoMatches, PageShell, Placeholder, ResultSearch, RunButton, RunError, ShowSaved, ToolButton, Working, copyItems, matchText, rowsText, saveItems, seconds, useCopy, useFindShortcut, useRemembered, useTableExport, useTableView, type MenuGroup, type MenuItem, type TableSort } from './Page';
 import { Spinner } from './ui';
 
@@ -57,8 +59,22 @@ export function GraphqlView({ visible }: { visible: boolean }) {
   const editor = useRef<HTMLTextAreaElement | null>(null);
   const searchBox = useRef<HTMLInputElement | null>(null);
   const scroller = useRef<HTMLDivElement | null>(null);
+  /** The saved query the editor's text came from, and the Saved menu, for ⌘S. */
+  const [origin, setOrigin] = useState<string | null>(null);
+  const savedMenu = useRef<SavedHandle | null>(null);
 
-  const tables = useMemo(() => (res ? graphqlTables(res.body) : []), [res]);
+  const loadSnippet = (sn: Snippet) => {
+    save({ text: sn.text });
+    setOrigin(sn.id);
+    setProblem(null);
+    setTimeout(() => editor.current?.focus(), 0);
+  };
+  // Saved queries opened from the command palette.
+  useRequest('graphql', (r) => {
+    if (r.what === 'snippet') loadSnippet(r.snippet);
+  });
+
+  const tables =useMemo(() => (res ? graphqlTables(res.body) : []), [res]);
   const errors = useMemo(() => (res ? graphqlErrors(res.body) : []), [res]);
   const json = useMemo(() => (res ? (typeof res.body === 'string' ? res.body : JSON.stringify(res.body, null, 2)) : ''), [res]);
   const table = tables[Math.min(tableIndex, tables.length - 1)] ?? null;
@@ -216,13 +232,26 @@ export function GraphqlView({ visible }: { visible: boolean }) {
             noWrap
             markLine={errorLine}
             placeholder="query { uiapi { query { Account { edges { node { Id } } } } } }"
+            onSave={() => savedMenu.current?.save()}
             toolbar={
               <>
                 <RunButton running={running} onRun={run} onStop={stop} />
-                <span style={{ fontSize: 12.5, color: t.text2 }}>Reads records with the UI API. Mutations don't run here.</span>
+                <span className="od-bar-note od-bar-hide" style={{ fontSize: 12.5, color: t.text2 }}>Reads records with the UI API. Mutations don't run here.</span>
                 <span style={{ flex: 1 }} />
-                <button type="button" className="od-act" onClick={() => save({ text: STARTER_GRAPHQL })} style={{ height: 28, padding: '0 10px', border: 0, borderRadius: t.btnRadius, background: 'transparent', color: t.text, fontSize: 12.5 }}>
-                  Example query
+                <SavedButton visible={visible} kind="graphql" text={saved.text} origin={origin} onOrigin={setOrigin} onLoad={loadSnippet} handle={savedMenu} />
+                <button
+                  type="button"
+                  className="od-act"
+                  onClick={() => {
+                    save({ text: STARTER_GRAPHQL });
+                    setOrigin(null);
+                  }}
+                  aria-label="Example query"
+                  title="Put an example query in the editor"
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6, height: 28, padding: '0 10px', border: 0, borderRadius: t.btnRadius, background: 'transparent', color: t.text, fontSize: 12.5 }}
+                >
+                  <FileCode size={14} strokeWidth={2} aria-hidden />
+                  <span className="od-bar-label">Example query</span>
                 </button>
               </>
             }

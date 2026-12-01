@@ -11,6 +11,7 @@ import type { Backend } from './backend';
 import { mockDescribe, mockObjects, mockQuery } from './mock-query';
 import { mockDeleteRecords, withoutDeleted } from './mock-records';
 import { mockApex, mockGraphql } from './mock-scripts';
+import { mockSnippets } from './mock-snippets';
 import { classId, COVERED, FAILURES, mockLines, mockLogBody, mockCode, mockLogs, mockSource, mockSpecialUsers, mockUsers, ORG_ONLY, TEST_CLASSES, triggerId, type MockLog } from './mock-devtools';
 import { mockLicenses, mockLimits, mockOverview, mockPackages, mockWallet } from './mock-orginfo';
 import { DAY, type RawOrg } from './orgs';
@@ -716,5 +717,7 @@ export function mockBackend(): Backend {
       settings = { ...s, sfPath: settings.sfPath };
       return settings;
     },
+
+    ...mockSnippets(),
   };
 }

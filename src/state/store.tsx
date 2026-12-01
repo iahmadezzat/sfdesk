@@ -8,10 +8,11 @@ import { oneLine, type Cell, type ObjectInfo } from '../lib/soql';
 import { exportable, importRows, MAX_FILE, passwordProblem, toTransfer, transferName, type Exported, type ImportRow } from '../lib/transfer';
 import { buildDefinition, canonicalFeature, chosen, featureProblem, findFeature, parseScratchDef, withFeature, withoutFeature, type EditionKey, type ScratchFile } from '../lib/scratch';
 import { DEFAULT_BUTTONS, DEFAULT_SETTINGS, errorText, isSfError, type AppUpdate, type CliInfo, type Org, type Ran, type Settings, type WindowButtons } from '../lib/types';
+import { SNIPPET_KINDS, withSnippet, type Snippet, type SnippetDraft } from '../lib/snippets';
 
 export type FirstRun = 'checking' | 'missing' | 'locate' | 'installing' | 'done' | 'found';
 export type AddEnv = 'prod' | 'sandbox' | 'custom';
-export type Pop = 'picker' | 'upd' | 'settings' | 'recent' | null;
+export type Pop = 'picker' | 'upd' | 'settings' | 'recent' | 'saved' | null;
 export type View = 'connections' | 'query' | 'graphql' | 'apex' | 'logs' | 'tests' | 'org';
 const VIEWS: readonly View[] = ['connections', 'query', 'graphql', 'apex', 'logs', 'tests', 'org'];
 
@@ -86,6 +87,13 @@ export interface LastCommand {
   cancelled?: boolean;
 }
 
+/** Something the command palette asks a page to do once it shows: load a saved item, run all tests, turn on logging. */
+export type PageAsk =
+  | { what: 'snippet'; view: 'query' | 'graphql' | 'apex'; snippet: Snippet }
+  | { what: 'runAllTests'; view: 'tests' }
+  | { what: 'turnOnLogs'; view: 'logs' };
+export type PageRequest = PageAsk & { n: number };
+
 export interface State {
   booted: boolean;
   firstRun: FirstRun | null;
@@ -129,6 +137,10 @@ export interface State {
   view: View;
   /** Where the macOS window buttons are, so the sidebar and page titles line up with them. */
   buttons: WindowButtons;
+  /** Saved queries and scripts, of every kind. */
+  snippets: Snippet[];
+  /** What a page is asked to do when it shows, until it does it. */
+  request: PageRequest | null;
 }
 
 const initial: State = {
@@ -173,6 +185,8 @@ const initial: State = {
   last: null,
   view: savedView(),
   buttons: DEFAULT_BUTTONS,
+  snippets: [],
+  request: null,
 };
 
 const UPDATE_CHECK_KEY = 'sfdesk.lastUpdateCheck';
@@ -330,6 +344,15 @@ export interface Actions {
   /** Signs in to a connection from the file in the browser, for one without a sign-in. */
   importSignIn(username: string): void;
   cancelImportSignIn(): void;
+  /** Saves a query or script under a name, or updates one. Throws the error, so the form can show it. */
+  saveSnippet(draft: SnippetDraft): Promise<Snippet>;
+  /** Throws the error, so the form can show it. */
+  renameSnippet(id: string, name: string): Promise<Snippet>;
+  deleteSnippet(id: string): Promise<void>;
+  /** Opens a saved item in its page's editor. */
+  openSnippet(snippet: Snippet): void;
+  /** Shows a page and asks it to do something there, like run all tests. */
+  askPage(ask: PageAsk): void;
 }
 
 interface Store {
@@ -344,6 +367,22 @@ export function useStore(): Store {
   const v = useContext(StoreContext);
   if (!v) throw new Error('useStore outside StoreProvider');
   return v;
+}
+
+/** Runs `handle` once for each request made of the page `view` (see askPage), as soon as that page shows. */
+export function useRequest(view: View, handle: (r: PageRequest) => void) {
+  const { s, act } = useStore();
+  const r = s.request;
+  const showing = s.view === view;
+  const done = useRef(0);
+  const fn = useRef(handle);
+  fn.current = handle;
+  useEffect(() => {
+    if (!r || r.view !== view || !showing || r.n <= done.current) return;
+    done.current = r.n;
+    act.set({ request: null });
+    fn.current(r);
+  }, [r, view, showing, act]);
 }
 
 function newer(a: string, b: string): boolean {
@@ -365,6 +404,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const toastId = useRef(0);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const listSeq = useRef(0);
+  const requestN = useRef(0);
 
   const set = useCallback((patch: Partial<State> | ((s: State) => Partial<State>)) => {
     setS((prev) => ({ ...prev, ...(typeof patch === 'function' ? patch(prev) : patch) }));
@@ -471,6 +511,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
     const markStatus = (username: string, status: Org['status'], label?: string) =>
       set((p) => ({ orgs: p.orgs.map((o) => (o.username === username ? { ...o, status, statusLabel: label ?? STATUS[status].label, signedIn: status === 'connected' } : o)) }));
+
+    const showView = (view: View) => {
+      set({ view, pop: null });
+      try {
+        localStorage.setItem(VIEW_KEY, view);
+      } catch {
+        /* storage can be unavailable */
+      }
+    };
+
+    const askPage = (ask: PageAsk) => {
+      showView(ask.view);
+      set({ request: { ...ask, n: ++requestN.current } });
+    };
 
     const autoUpdateCheck = async () => {
       let last = 0;
@@ -939,14 +993,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         });
       },
 
-      showView(view) {
-        set({ view, pop: null });
-        try {
-          localStorage.setItem(VIEW_KEY, view);
-        } catch {
-          /* storage can be unavailable */
-        }
-      },
+      showView,
 
       async runQuery(o, query, tooling, allRows) {
         const line = cmd.query(o.target, query, tooling, allRows);
@@ -1239,12 +1286,46 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         }
       },
 
+      async saveSnippet(draft) {
+        const saved = await b().snippetSave(draft);
+        set((p) => ({ snippets: withSnippet(p.snippets, saved) }));
+        toast(draft.id ? `Updated “${saved.name}”` : `Saved “${saved.name}”`);
+        return saved;
+      },
+
+      async renameSnippet(id, name) {
+        const saved = await b().snippetRename(id, name);
+        set((p) => ({ snippets: withSnippet(p.snippets, saved) }));
+        return saved;
+      },
+
+      async deleteSnippet(id) {
+        const gone = ref.current.snippets.find((x) => x.id === id);
+        try {
+          await b().snippetDelete(id);
+          set((p) => ({ snippets: p.snippets.filter((x) => x.id !== id) }));
+          if (gone) toast(`Deleted “${gone.name}”`);
+        } catch (e) {
+          toast(`Couldn’t delete: ${errorText(e)}`, 'error');
+        }
+      },
+
+      openSnippet(snippet) {
+        askPage({ what: 'snippet', view: SNIPPET_KINDS[snippet.kind].view, snippet });
+      },
+
+      askPage,
+
       // Used once at start.
       async boot() {
         be.current = await getBackend();
         setNative(be.current.native);
         const [settings, appVersion] = await Promise.all([b().settingsGet().catch(() => DEFAULT_SETTINGS), b().appVersion().catch(() => '')]);
         set({ settings, appVersion, booted: true, firstRun: 'checking' });
+        b()
+          .snippetsList()
+          .then((snippets) => set({ snippets }))
+          .catch(() => {});
         // macOS draws the window buttons after the first paint, so measure once more a moment later.
         const measure = () =>
           b()

@@ -6,6 +6,7 @@
 import type { AppUpdate, CliInfo, Ran, Settings, WindowButtons } from './types';
 import type { Cell } from './soql';
 import type { Exported, OpenedFile, TransferConnection } from './transfer';
+import type { Snippet, SnippetDraft } from './snippets';
 
 export type SaveKind = 'csv' | 'json' | 'log';
 
@@ -97,6 +98,13 @@ export interface Backend {
 
   settingsGet(): Promise<Settings>;
   settingsSet(settings: Settings): Promise<Settings>;
+
+  /** Saved queries and scripts, kept in the app's config folder. */
+  snippetsList(): Promise<Snippet[]>;
+  /** Saves a new item, or replaces the one with `id`. The core makes the ids. */
+  snippetSave(draft: SnippetDraft): Promise<Snippet>;
+  snippetRename(id: string, name: string): Promise<Snippet>;
+  snippetDelete(id: string): Promise<void>;
 }
 
 export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -211,6 +219,11 @@ async function tauriBackend(): Promise<Backend> {
 
     settingsGet: () => invoke('settings_get'),
     settingsSet: (settings) => invoke('settings_set', { settings }),
+
+    snippetsList: () => invoke('snippets_list'),
+    snippetSave: (d) => invoke('snippets_save', { id: d.id ?? null, kind: d.kind, name: d.name, text: d.text, tooling: d.tooling }),
+    snippetRename: (id, name) => invoke('snippets_rename', { id, name }),
+    snippetDelete: (id) => invoke('snippets_delete', { id }),
   };
 }
 
