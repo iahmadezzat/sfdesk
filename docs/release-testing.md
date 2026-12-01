@@ -107,6 +107,15 @@ Needs two published releases, N and N+1.
       before saving. Open in Salesforce opens the right record.
 - [ ] Schema: an object with many fields, a custom object, a Tooling API object,
       and Query this object.
+- [ ] Import: in a sandbox, insert Contacts from a CSV file (with a lookup found
+      by an external ID) and from an Excel sheet; update, upsert by an external
+      ID, delete and hard delete. Rows with problems are left out and can be
+      saved; failed rows show Salesforce's reason and save as CSV and Excel. A
+      Windows-1252 CSV file and one with semicolons read correctly. Stop a big
+      job halfway. A production org asks before loading.
+- [ ] Export: an object with picked fields and a filter, and a query with
+      Account.Name, as CSV, Excel and JSON, with and without deleted records. A
+      query with no records says so. The files open from Downloads.
 - [ ] Pools: fill a pool of two from a Dev Hub, take one, replace one that
       expires tomorrow, and delete one. A Dev Hub at its daily limit says so
       before creating anything.

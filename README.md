@@ -40,15 +40,16 @@ sfDesk shows every Salesforce org your computer is signed in to, and gives you a
 | **Connections** | See, add and tidy up your orgs, and create scratch orgs | ⌘1 |
 | **Schema** | Browse objects, fields, relationships and record types | ⌘2 |
 | **Query** | Run SOQL, then sort, search, copy, save or delete the results | ⌘3 |
-| **GraphQL** | Run read-only GraphQL queries | ⌘4 |
-| **Anonymous Apex** | Run Apex scripts in tabs and read their debug log | ⌘5 |
-| **Apex Tests** | Run tests, follow them live and check code coverage | ⌘6 |
-| **Debug Logs** | Read and clean up logs, and turn logging on for a user | ⌘7 |
-| **Code Analyzer** | Scan a project with PMD, ESLint, RetireJS and more | ⌘8 |
-| **Packages** | Build, release and install package versions | ⌘9 |
-| **Org Info** | Check limits, storage, licenses and installed packages | ⌘0 |
+| **Import & Export** | Load CSV or Excel files into an object, and export records | ⌘4 |
+| **GraphQL** | Run read-only GraphQL queries | ⌘5 |
+| **Anonymous Apex** | Run Apex scripts in tabs and read their debug log | ⌘6 |
+| **Apex Tests** | Run tests, follow them live and check code coverage | ⌘7 |
+| **Debug Logs** | Read and clean up logs, and turn logging on for a user | ⌘8 |
+| **Code Analyzer** | Scan a project with PMD, ESLint, RetireJS and more | ⌘9 |
+| **Packages** | Build, release and install package versions | ⌘0 |
+| **Org Info** | Check limits, storage, licenses and installed packages | |
 
-Shortcuts are shown for macOS. On Windows, use Ctrl for ⌘, Alt for ⌥ and Enter for ↵. Page shortcuts follow the pages you show, so hiding Packages makes Org Info ⌘9.
+Shortcuts are shown for macOS. On Windows, use Ctrl for ⌘, Alt for ⌥ and Enter for ↵. Page shortcuts follow the pages you show, so hiding Packages makes Org Info ⌘0.
 
 ### Connections
 
@@ -74,6 +75,8 @@ Don't use scratch orgs much? Hide pools in Settings.
 - **Reading is the default.** Anything other than `SELECT` is refused. To delete records, tick them in the results and confirm; sfDesk lists any Salesforce refused, with the reason.
 - **Tooling API** queries metadata such as Apex classes, flows and debug logs.
 - **GraphQL** (UI API) shows records in the same table, with the full JSON one click away. Mutations are refused.
+- **Import** a CSV file or a sheet of an Excel workbook to insert, update, upsert or delete records with the Bulk API. sfDesk matches columns to fields by name, finds related records by an external ID (`Account.ERP_Id__c`), and checks every row first: rows with a bad date, number, email or picklist value are left out and can be saved to fix. It then follows the job and lists the rows Salesforce refused, with the reason.
+- **Export** an object's records, or what a query selects, as CSV, Excel or JSON. The file goes to Downloads.
 - **Open any record** by clicking its Id: every field in a side panel, with lookups you can follow. **Edit** shows exactly what will change, and in which org, before it saves.
 
 ### Apex and tests
@@ -142,6 +145,14 @@ Pick the connection to work with at the top of the sidebar. Open **Query** (⌘3
 
 <p align="center">
   <img src="docs/screenshots/query-macos.webp" width="900" alt="The Query page in dark mode on macOS: a SOQL query on Account and 50 rows of results with name, industry, annual revenue and owner.">
+</p>
+
+### Import a spreadsheet
+
+Open **Import & Export** (⌘4), choose what to do and the object, and drop a CSV or Excel file on the window. sfDesk matches the columns to fields and checks every row before anything is sent, so you see which rows have a problem and why. Press the button to load the rest, and sfDesk follows the job until Salesforce is done.
+
+<p align="center">
+  <img src="docs/screenshots/import-macos.webp" width="900" alt="The Import tab on macOS: the columns of a Contacts file matched to Contact fields, accounts found by their ERP ID, and a check that leaves out 2 of 2,480 rows, one with a bad email and one with a bad date.">
 </p>
 
 ### Scan your code
@@ -237,6 +248,7 @@ cd src-tauri && cargo test
 | `src-tauri/src/packages.rs` | Packages, versions, builds, releases and installs from a Dev Hub |
 | `src-tauri/src/orginfo.rs` | Org details, limits, licenses, installed packages and Digital Wallet |
 | `src-tauri/src/records.rs` | Deleting the records picked in query results |
+| `src-tauri/src/dataio.rs` | Reading CSV and Excel files, checking their rows, and Bulk API loads and exports |
 | `src-tauri/src/guard.rs` | Checks with the org itself whether it is production before Apex runs |
 | `src-tauri/src/install.rs` | First-run download and signature check of the CLI installer |
 | `docs/` | The release test plan and the screenshots in this README |

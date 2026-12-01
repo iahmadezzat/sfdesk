@@ -12,6 +12,7 @@ import { PackagesView } from './components/Packages';
 import { OrgInfoView } from './components/OrgInfo';
 import { GraphqlView } from './components/GraphQL';
 import { QueryView } from './components/Query';
+import { DataIOView } from './components/DataIO';
 import { SchemaView } from './components/Schema';
 import { PoolsDialog, ReminderBanner } from './components/Pools';
 import { ActivePicker, BulkBar, LastCommand, SettingsPopover, Toast, UpdatesPopover } from './components/Overlays';
@@ -283,6 +284,7 @@ function Shell() {
                   </>
                 )}
                 {opened.current.has('query') && <QueryView visible={s.view === 'query'} />}
+                {opened.current.has('data') && <DataIOView visible={s.view === 'data'} />}
                 {opened.current.has('graphql') && <GraphqlView visible={s.view === 'graphql'} />}
                 {opened.current.has('schema') && <SchemaView visible={s.view === 'schema'} />}
                 {opened.current.has('apex') && <ApexView visible={s.view === 'apex'} />}

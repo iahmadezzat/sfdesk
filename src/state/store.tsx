@@ -13,8 +13,8 @@ import { SNIPPET_KINDS, withSnippet, type Snippet, type SnippetDraft } from '../
 export type FirstRun = 'checking' | 'missing' | 'locate' | 'installing' | 'done' | 'found';
 export type AddEnv = 'prod' | 'sandbox' | 'custom';
 export type Pop = 'picker' | 'upd' | 'settings' | 'recent' | 'saved' | null;
-export type View = 'connections' | 'schema' | 'query' | 'graphql' | 'apex' | 'logs' | 'tests' | 'analyzer' | 'packages' | 'org';
-const VIEWS: readonly View[] = ['connections', 'schema', 'query', 'graphql', 'apex', 'logs', 'tests', 'analyzer', 'packages', 'org'];
+export type View = 'connections' | 'schema' | 'query' | 'data' | 'graphql' | 'apex' | 'logs' | 'tests' | 'analyzer' | 'packages' | 'org';
+const VIEWS: readonly View[] = ['connections', 'schema', 'query', 'data', 'graphql', 'apex', 'logs', 'tests', 'analyzer', 'packages', 'org'];
 
 export interface AppUpdState {
   state: 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'restarting' | 'current' | 'error';
@@ -277,6 +277,14 @@ export const cmd = {
   orgLicenses: (target: string) => `sf data query --query "SELECT Id, Name, Status, TotalLicenses, UsedLicenses FROM UserLicense ORDER BY Name" --target-org ${target} --json`,
   orgPackages: (target: string) => `sf package installed list --target-org ${target} --json`,
   orgWallet: (target: string) => `sf api request rest services/data/v63.0/actions/standard/computeConsumption --method POST --body @inputs.json --target-org ${target} --json`,
+  dataLoad: (target: string, op: string, object: string, externalId: string | null) =>
+    `sf data ${op === 'insert' ? 'import' : op === 'hardDelete' ? 'delete' : op} bulk --file records.csv --sobject ${object} --wait 0 --line-ending LF${externalId ? ` --external-id ${externalId}` : ''}${op === 'hardDelete' ? ' --hard-delete' : ''} --target-org ${target} --json`,
+  dataJob: (target: string, id: string, query: boolean) => `sf api request rest services/data/v60.0/jobs/${query ? 'query' : 'ingest'}/${id} --target-org ${target} --json`,
+  dataAbort: (target: string, id: string, query: boolean) => `sf api request rest services/data/v60.0/jobs/${query ? 'query' : 'ingest'}/${id} --method PATCH --body @abort.json --target-org ${target} --json`,
+  dataResults: (target: string, id: string) => `sf data bulk results --job-id ${id} --target-org ${target} --json`,
+  dataExport: (target: string, json: boolean, allRows: boolean) =>
+    `sf data export bulk --query-file export.soql --output-file records.${json ? 'json' : 'csv'} --result-format ${json ? 'json' : 'csv'} --wait 0${allRows ? ' --all-rows' : ''} --target-org ${target} --json`,
+  dataExportResume: (id: string) => `sf data export resume --job-id ${id} --json`,
 };
 
 export interface Actions {

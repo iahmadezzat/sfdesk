@@ -30,7 +30,7 @@ const DATA_FIELDS: Record<string, F[]> = {
   Opportunity: [
     ['Name', 'string'], ['AccountId', 'reference', 'Account', 'Account'], ['Amount', 'currency'], ['CloseDate', 'date'], ['StageName', 'picklist'], ['Probability', 'percent'],
     ['Type', 'picklist'], ['LeadSource', 'picklist'], ['IsClosed', 'boolean'], ['IsWon', 'boolean'], ['ForecastCategoryName', 'picklist'], ['NextStep', 'string'],
-    ['Weighted_Amount__c', 'currency'], ...OWNED,
+    ['Weighted_Amount__c', 'currency'], ['Region_Code__c', 'string'], ...OWNED,
   ],
   Case: [
     ['CaseNumber', 'string'], ['Subject', 'string'], ['Status', 'picklist'], ['Priority', 'picklist'], ['Origin', 'picklist'], ['AccountId', 'reference', 'Account', 'Account'],
@@ -72,6 +72,9 @@ const EXTRA: Record<string, Partial<FieldInfo>> = {
   'Account.Notes__c': { extraTypeInfo: 'richtextarea', length: 32768 },
   'Account.Key_Account__c': { label: 'Key Account', defaultValue: true },
   'Account.BillingAddress': { label: 'Billing Address', createable: false, updateable: false },
+  'Opportunity.Region_Code__c': { label: 'Region Code', length: 5, inlineHelpText: 'Five digits, like 02134.' },
+  'Contact.Name': { createable: false, updateable: false, nillable: true },
+  'Lead.Name': { createable: false, updateable: false, nillable: true },
   'Opportunity.Weighted_Amount__c': { label: 'Weighted Amount', calculated: true, calculatedFormula: 'Amount * Probability / 100', createable: false, updateable: false, nillable: true },
   'Case.CaseNumber': { label: 'Case Number', autoNumber: true, length: 30, createable: false, updateable: false, nillable: false, defaultedOnCreate: true },
   'Invoice__c.Name': { label: 'Invoice Number', autoNumber: true, length: 80, createable: false, updateable: false, defaultedOnCreate: true },

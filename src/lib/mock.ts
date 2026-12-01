@@ -18,8 +18,9 @@ import { mockPools, poolSeedOrgs } from './mock-pools';
 import { runLine } from './analyzer';
 import { mockBuildList, mockBuildReport, mockInstallReport, mockPackageList, mockPromote, mockStartBuild, mockStartInstall, mockVersions } from './mock-packages';
 import { MOCK_HOME, MOCK_PROJECT, mockProject, mockRules, mockRunResults, mockSource as mockAnalyzerSource } from './mock-analyzer';
+import { MOCK_CONTACTS, MOCK_PICKED, mockAbort, mockCheck, mockCloseFile, mockFinishExport, mockJob, mockOpenFile, mockResults, mockStartExport, mockStartImport } from './mock-dataio';
 import { DAY, type RawOrg } from './orgs';
-import { oneLine } from './soql';
+import { oneLine, parseSelect } from './soql';
 import type { ImportItem } from './transfer';
 import { DEFAULT_SETTINGS, type CliInfo, type Ran, type SfError, type Settings } from './types';
 
@@ -27,6 +28,10 @@ const LATEST_CLI = '2.159.7';
 const APP_VERSION = '0.1.0';
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** How many times the file picker opened, so it can offer a different file each time. */
+let picks = 0;
+
 const params = () => new URLSearchParams(window.location.search);
 
 function day(offset: number): string {
@@ -868,6 +873,59 @@ export function mockBackend(): Backend {
       await wait(150);
       const p = mockProject(project).sfdx!;
       return { packageDirectories: p.packageDirectories, packageAliases: p.packageAliases };
+    },
+
+    async dataFilePick() {
+      await wait(300);
+      // The sample workbook, then the bigger CSV file, in turn.
+      return picks++ % 2 ? MOCK_CONTACTS : MOCK_PICKED;
+    },
+    async dataFileOpen(path) {
+      await wait(350);
+      return mockOpenFile(path);
+    },
+    async dataFileClose() {
+      mockCloseFile();
+    },
+    async dataImportCheck(plan) {
+      await wait(180);
+      return mockCheck(plan);
+    },
+    async dataImportStart(target, confirmed) {
+      const o = find(target);
+      await productionCheck(o, confirmed, 'This is a production org. Loading changes real data there.');
+      await wait(1200);
+      const started = mockStartImport();
+      const job = mockJob(started.jobId);
+      const cmd = job.operation === 'insert' ? 'import' : job.operation === 'hardDelete' ? 'delete' : job.operation;
+      return { command: `sf data ${cmd} bulk --file records.csv --sobject ${job.object} --wait 0 --line-ending LF --target-org ${target} --json`, ms: 1200, result: started };
+    },
+    async dataJob(target, id, query) {
+      await wait(250);
+      return { command: `sf api request rest services/data/v60.0/jobs/${query ? 'query' : 'ingest'}/${id} --target-org ${target} --json`, ms: 250, result: mockJob(id) };
+    },
+    async dataJobAbort(target, id, query) {
+      await wait(400);
+      return { command: `sf api request rest services/data/v60.0/jobs/${query ? 'query' : 'ingest'}/${id} --method PATCH --body @abort.json --target-org ${target} --json`, ms: 400, result: mockAbort(id) };
+    },
+    async dataImportResults(target, id) {
+      await wait(700);
+      return { command: `sf data bulk results --job-id ${id} --target-org ${target} --json`, ms: 700, result: mockResults(id) };
+    },
+    async dataResultsSave(_which, format, name) {
+      await wait(250);
+      return `${name}.${format}`;
+    },
+    async dataExportStart(input) {
+      await wait(900);
+      const object = parseSelect(input.query)?.object ?? 'Account';
+      const ext = input.format;
+      const jobId = mockStartExport(object, input.name, ext);
+      return { command: `sf data export bulk --query-file export.soql --output-file "${input.name}.${ext === 'json' ? 'json' : 'csv'}" --result-format ${ext === 'json' ? 'json' : 'csv'} --wait 0${input.allRows ? ' --all-rows' : ''} --target-org ${input.target} --json`, ms: 900, result: { jobId } };
+    },
+    async dataExportFinish(id) {
+      await wait(1100);
+      return { command: `sf data export resume --job-id ${id} --json`, ms: 1100, result: mockFinishExport(id) };
     },
   };
 }

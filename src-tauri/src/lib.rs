@@ -1,6 +1,7 @@
 mod analyzer;
 mod chrome;
 mod commands;
+mod dataio;
 mod devtools;
 mod guard;
 mod icon;
@@ -49,6 +50,7 @@ pub fn run() {
                 analyzer_cancel: std::sync::Mutex::new(None),
                 analyzer_rules_cancel: std::sync::Mutex::new(None),
                 analyzer_reports: std::sync::Mutex::new(Vec::new()),
+                data: std::sync::Mutex::new(Default::default()),
             });
             Ok(())
         })
@@ -146,6 +148,17 @@ pub fn run() {
             analyzer::analyzer_source,
             analyzer::analyzer_open_file,
             analyzer::analyzer_open_report,
+            dataio::data_file_pick,
+            dataio::data_file_open,
+            dataio::data_file_close,
+            dataio::data_import_check,
+            dataio::data_import_start,
+            dataio::data_job,
+            dataio::data_job_abort,
+            dataio::data_import_results,
+            dataio::data_results_save,
+            dataio::data_export_start,
+            dataio::data_export_finish,
             commands::settings_get,
             commands::settings_set,
         ])

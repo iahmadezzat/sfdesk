@@ -9,6 +9,7 @@ import type { Exported, OpenedFile, TransferConnection } from './transfer';
 import type { Snippet, SnippetDraft } from './snippets';
 import type { Pool, PoolInput } from './pools';
 import type { ConfigInput, Project, ReportKind } from './analyzer';
+import type { CheckResult, ExportInput, FileInfo, Plan, SaveWhich } from './dataio';
 
 export type SaveKind = 'csv' | 'json' | 'log';
 
@@ -177,6 +178,29 @@ export interface Backend {
   packageInstallReport(target: string, id: string): Promise<Ran>;
   /** The project's package folders and aliases, read again. */
   packageProject(project: string): Promise<{ packageDirectories: unknown; packageAliases: unknown }>;
+
+  /** The system's file picker, for a CSV file or a workbook. Null when cancelled. */
+  dataFilePick(): Promise<string | null>;
+  /** Reads a CSV file, or one sheet of a workbook (the first with cells unless `sheet` names one), and keeps it for the load. */
+  dataFileOpen(path: string, sheet: string | null): Promise<FileInfo>;
+  /** Forgets the opened file. */
+  dataFileClose(): Promise<void>;
+  /** Checks every row against the plan and keeps the file the Bulk API gets. */
+  dataImportCheck(plan: Plan): Promise<CheckResult>;
+  /** Starts the checked load without waiting. Result: {jobId, records}. Production needs `confirmed` (see apexRun). */
+  dataImportStart(target: string, confirmed: string | null): Promise<Ran>;
+  /** Where a load (`query` false) or export job is. Result: a JobInfo. */
+  dataJob(target: string, id: string, query: boolean): Promise<Ran>;
+  /** Stops a job. Records already saved stay saved. */
+  dataJobAbort(target: string, id: string, query: boolean): Promise<Ran>;
+  /** A finished load's counts, errors and first failed rows. Result: ImportResults. */
+  dataImportResults(target: string, id: string): Promise<Ran>;
+  /** Saves the rows the check set aside, or a finished load's failed, successful or unprocessed rows, in Downloads. Returns the file name. */
+  dataResultsSave(which: SaveWhich, format: 'csv' | 'xlsx', name: string): Promise<string>;
+  /** Starts a Bulk API export. Result: {jobId}. */
+  dataExportStart(input: ExportInput): Promise<Ran>;
+  /** Downloads a finished export and saves it in Downloads. Result: ExportSaved. */
+  dataExportFinish(id: string): Promise<Ran>;
 }
 
 export interface BuildInput {
@@ -414,6 +438,17 @@ async function tauriBackend(): Promise<Backend> {
     packageInstall: (input) => invoke('package_install', { input }),
     packageInstallReport: (target, id) => invoke('package_install_report', { target, id }),
     packageProject: (project) => invoke('package_project', { project }),
+    dataFilePick: () => invoke('data_file_pick'),
+    dataFileOpen: (path, sheet) => invoke('data_file_open', { path, sheet }),
+    dataFileClose: () => invoke('data_file_close'),
+    dataImportCheck: (plan) => invoke('data_import_check', { plan }),
+    dataImportStart: (target, confirmed) => invoke('data_import_start', { target, confirmed }),
+    dataJob: (target, id, query) => invoke('data_job', { target, id, query }),
+    dataJobAbort: (target, id, query) => invoke('data_job_abort', { target, id, query }),
+    dataImportResults: (target, id) => invoke('data_import_results', { target, id }),
+    dataResultsSave: (which, format, name) => invoke('data_results_save', { which, format, name }),
+    dataExportStart: (input) => invoke('data_export_start', { input }),
+    dataExportFinish: (id) => invoke('data_export_finish', { id }),
   };
 }
 

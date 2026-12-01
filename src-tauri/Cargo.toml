@@ -37,6 +37,10 @@ tauri-plugin-notification = "2"
 # Folder pickers. On Linux through the desktop portal: rfd's GTK backend needs a
 # different gtk-sys than Tauri links.
 rfd = { version = "0.16", default-features = false, features = ["xdg-portal", "tokio", "common-controls-v6"] }
+calamine = "0.39"
+csv = "1"
+encoding_rs = "0.8"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"

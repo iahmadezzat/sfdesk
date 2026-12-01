@@ -184,7 +184,7 @@ fn item_error(item: &Value) -> String {
 }
 
 /// The message and error code of a failed request, like an expired session.
-fn http_error(body: &Value, status: u64) -> (String, Option<String>) {
+pub(crate) fn http_error(body: &Value, status: u64) -> (String, Option<String>) {
     let first = body.as_array().and_then(|a| a.first()).unwrap_or(body);
     let message = first
         .get("message")

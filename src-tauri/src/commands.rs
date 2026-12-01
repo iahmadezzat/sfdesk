@@ -44,6 +44,8 @@ pub struct AppState {
     pub analyzer_rules_cancel: Cancel,
     /// Code Analyzer reports saved in Downloads this session, which the page may open.
     pub analyzer_reports: std::sync::Mutex<Vec<PathBuf>>,
+    /// The Import & Export page's file, checked upload, job results and exports.
+    pub data: std::sync::Mutex<crate::dataio::DataState>,
 }
 
 pub type Cancel = std::sync::Mutex<Option<tokio::sync::oneshot::Sender<()>>>;
