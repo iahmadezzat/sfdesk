@@ -1,6 +1,7 @@
 // Turns `sf org list --all --json` output into the rows sfDesk shows.
 // Pure functions only, so they are easy to test.
 
+import { rankEntries } from './palette';
 import type { Kind, Org, Settings, StatusKey } from './types';
 
 export const DAY = 24 * 60 * 60 * 1000;
@@ -337,4 +338,22 @@ export function statusFromDisplay(result: unknown): { status: StatusKey; label?:
   const r = (result ?? {}) as { connectedStatus?: string; status?: string };
   if (/expired|deleted/i.test(String(r.status ?? ''))) return { status: 'expired' };
   return connectionStatus(r.connectedStatus ?? (r.status && /active/i.test(r.status) ? 'Connected' : r.status));
+}
+
+/**
+ * The connections that match what was typed in the connection picker, best first,
+ * with the letters of the name that matched. It matches like ⌘K: the name, or
+ * its letters in order ("apt" finds "ApexphiTest"), or the username, type and
+ * status as whole words. Nothing typed keeps every connection in its order.
+ */
+export function searchOrgs(orgs: readonly Org[], query: string): { org: Org; hits: number[] }[] {
+  const entries = orgs.map((org) => ({
+    id: org.username,
+    group: '',
+    title: org.name,
+    subtitle: org.alias ? org.username : undefined,
+    keywords: `${KINDS[org.kind].label} ${org.statusLabel} ${org.sub}`,
+    org,
+  }));
+  return rankEntries(entries, query).map((r) => ({ org: r.entry.org, hits: r.hits }));
 }

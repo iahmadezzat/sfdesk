@@ -1,11 +1,12 @@
-import { Check, CircleAlert, KeyRound, SquareTerminal, Trash2, Upload, X } from 'lucide-react';
-import { useEffect, useState, type ReactNode } from 'react';
-import { canSignInAgain, KINDS, relTime } from '../lib/orgs';
+import { Check, CircleAlert, KeyRound, Search, SquareTerminal, Trash2, Upload, X } from 'lucide-react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { canSignInAgain, KINDS, relTime, searchOrgs } from '../lib/orgs';
+import { highlightParts } from '../lib/palette';
 import { useStore } from '../state/store';
 import { ACCENTS, type AccentKey } from '../theme/tokens';
 import { useUi } from '../theme/theme';
 import { sidebarPopLeft } from './Sidebar';
-import { APP_ICONS, AppIcon, KindAvatar, PopHeader, Popover, Spinner, StatusDot, Switch } from './ui';
+import { APP_ICONS, AppIcon, KindAvatar, PopHeader, Popover, Spinner, srOnly, StatusDot, Switch } from './ui';
 import { REMINDER_CHOICES } from '../lib/reminders';
 
 /** Re-renders every 30 seconds so "2 min ago" style text stays true. */
@@ -141,43 +142,181 @@ export function Toast() {
 }
 
 export function ActivePicker({ top, left }: { top: number; left: number }) {
-  const { s, act } = useStore();
-  const { t, a, dark } = useUi();
+  const { s } = useStore();
   if (s.pop !== 'picker') return null;
+  return <PickerList top={top} left={left} />;
+}
+
+/**
+ * The connections to pick from. The search box has the focus as soon as it opens,
+ * so typing narrows the list, ↑ and ↓ move, Return picks and Escape clears the
+ * search, then closes.
+ */
+function PickerList({ top, left }: { top: number; left: number }) {
+  const { s, act } = useStore();
+  const { t, a, dark, mac } = useUi();
+  const [query, setQuery] = useState('');
+  const shown = useMemo(() => searchOrgs(s.orgs, query), [s.orgs, query]);
+  // An expired scratch org can't be picked, so the keys skip it.
+  const usable = (i: number) => !!shown[i] && shown[i].org.status !== 'expired';
+  /** Where the highlight starts: on the active connection, or once something is typed, on the best match. */
+  const startFor = (q: string) => {
+    const rows = searchOrgs(s.orgs, q);
+    const ok = (i: number) => rows[i].org.status !== 'expired';
+    const on = q.trim() ? -1 : rows.findIndex((r, i) => r.org.username === s.settings.activeUsername && ok(i));
+    return on >= 0 ? on : rows.findIndex((_, i) => ok(i));
+  };
+  const [cursor, setCursor] = useState(() => startFor(''));
+  const search = (q: string) => {
+    setQuery(q);
+    setCursor(startFor(q));
+  };
+  const list = useRef<HTMLDivElement | null>(null);
+
+  useLayoutEffect(() => {
+    list.current?.querySelector(`[data-i="${cursor}"]`)?.scrollIntoView({ block: 'nearest' });
+  }, [cursor, shown]);
+
+  // The focus goes back to the connection card when the picker closes.
+  useEffect(
+    () => () => {
+      const now = document.activeElement;
+      if (!now || now === document.body) document.getElementById('active-picker')?.focus();
+    },
+    [],
+  );
+
+  const at = cursor >= 0 && cursor < shown.length ? cursor : -1;
+  const move = (step: number) => {
+    const n = shown.length;
+    for (let k = 1, i = at < 0 ? (step > 0 ? -1 : 0) : at; k <= n; k++) {
+      i = (i + step + n) % n;
+      if (usable(i)) return setCursor(i);
+    }
+  };
+  const edge = (fromEnd: boolean) => {
+    const order = shown.map((_, i) => i);
+    const i = (fromEnd ? order.reverse() : order).find(usable);
+    if (i !== undefined) setCursor(i);
+  };
+  const pick = (i: number) => {
+    if (!usable(i)) return;
+    const o = shown[i].org;
+    if (o.username === s.settings.activeUsername) act.set({ pop: null });
+    else act.setActive(o.username);
+  };
+
+  const typedText = query.trim();
   return (
-    <Popover label="Choose the active connection" style={{ left, top, width: 320, maxHeight: `calc(100% - ${top + 24}px)`, overflow: 'auto', gap: 10, padding: 14 }}>
+    <Popover label="Choose the active connection" style={{ left, top, width: 320, maxHeight: `calc(100% - ${top + 24}px)`, overflow: 'hidden', gap: 10, padding: 14 }}>
       <PopHeader title="Active connection" onClose={() => act.set({ pop: null })} />
       <span style={{ fontSize: 12, lineHeight: 1.4, color: t.text2 }}>Queries and the other tools run against this org. It's separate from the sf CLI default.</span>
-      <div role="radiogroup" aria-label="Active connection" style={{ display: 'flex', flexDirection: 'column', gap: 1, margin: '0 -6px' }}>
-        {s.orgs.map((o) => {
+      <label style={{ flex: '0 0 auto', display: 'flex', alignItems: 'center', gap: 6, height: 30, padding: '0 9px', boxSizing: 'border-box', borderRadius: t.searchRadius, background: t.fieldBg, border: t.fieldBorder, color: t.text2 }}>
+        <Search size={13} strokeWidth={2} aria-hidden />
+        <span style={srOnly}>Search connections</span>
+        <input
+          autoFocus
+          role="combobox"
+          aria-expanded
+          aria-controls="od-picker-list"
+          aria-autocomplete="list"
+          aria-activedescendant={at >= 0 ? `od-pick-${at}` : undefined}
+          value={query}
+          onChange={(e) => search(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowDown' || (mac && e.ctrlKey && e.key === 'n')) {
+              e.preventDefault();
+              move(1);
+            } else if (e.key === 'ArrowUp' || (mac && e.ctrlKey && e.key === 'p')) {
+              e.preventDefault();
+              move(-1);
+            } else if (e.key === 'PageDown' || e.key === 'PageUp') {
+              e.preventDefault();
+              const down = e.key === 'PageDown';
+              let i = at;
+              for (let k = 0; k < 8; k++) {
+                const next = i + (down ? 1 : -1);
+                if (next < 0 || next >= shown.length) break;
+                i = next;
+              }
+              while (i >= 0 && i < shown.length && !usable(i)) i += down ? -1 : 1;
+              if (usable(i)) setCursor(i);
+            } else if ((e.key === 'Home' || e.key === 'End') && (e.metaKey || e.ctrlKey || !query)) {
+              e.preventDefault();
+              edge(e.key === 'End');
+            } else if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              pick(at);
+            } else if (e.key === 'Escape' && query) {
+              // The first Escape clears the search; the next one closes the picker.
+              e.preventDefault();
+              e.stopPropagation();
+              search('');
+            } else if (e.key === 'Tab') {
+              // The list is driven from here, so the focus stays in the box.
+              e.preventDefault();
+            }
+          }}
+          placeholder="Search connections"
+          spellCheck={false}
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="off"
+          style={{ flex: 1, minWidth: 0, height: 26, padding: 0, border: 0, outline: 'none', background: 'transparent', color: t.text, fontSize: 13 }}
+        />
+      </label>
+      <div ref={list} id="od-picker-list" role="listbox" aria-label="Connections" style={{ flex: '1 1 auto', minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 1, margin: '0 -6px', padding: '0 0 2px' }}>
+        {shown.map(({ org: o, hits }, i) => {
           const on = s.settings.activeUsername === o.username;
+          const here = i === at;
+          const off = o.status === 'expired';
+          const tint = here ? (on ? rgbaOf(a.rgb, dark ? 0.3 : 0.16) : 'rgba(127, 127, 127, 0.13)') : on ? rgbaOf(a.rgb, dark ? 0.22 : 0.1) : 'transparent';
           return (
-            <button
+            <div
               key={o.username}
-              type="button"
-              role="radio"
-              className="od-act"
-              aria-checked={on}
-              onClick={() => act.setActive(o.username)}
-              disabled={o.status === 'expired'}
-              style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '6px 8px', border: 0, borderRadius: t.fieldRadius, background: on ? `rgba(${a.rgb},${dark ? 0.22 : 0.1})` : 'transparent', color: t.text, textAlign: 'left' }}
+              id={`od-pick-${i}`}
+              data-i={i}
+              role="option"
+              aria-selected={here}
+              aria-disabled={off || undefined}
+              onMouseMove={() => !here && !off && setCursor(i)}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => pick(i)}
+              style={{ flex: '0 0 auto', display: 'flex', alignItems: 'center', gap: 10, padding: '6px 8px', borderRadius: t.fieldRadius, background: tint, color: t.text, opacity: off ? 0.5 : 1, cursor: off ? 'default' : 'pointer' }}
             >
               <KindAvatar kind={o.kind} size={26} letter />
               <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 1 }}>
-                <span style={{ fontSize: 13, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{o.name}</span>
-                <span style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11.5, color: t.text2 }}>
+                <span style={{ fontSize: 13, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {highlightParts(o.name, hits).map((p, k) =>
+                    p.hit ? (
+                      <mark key={k} style={{ background: 'transparent', color: t.accentText, fontWeight: 700 }}>
+                        {p.text}
+                      </mark>
+                    ) : (
+                      <span key={k}>{p.text}</span>
+                    ),
+                  )}
+                </span>
+                <span style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11.5, color: t.text2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                   <StatusDot status={o.status} size={6} />
                   {KINDS[o.kind].label} · {o.statusLabel}
                 </span>
               </span>
-              {on && <Check size={15} strokeWidth={2.6} aria-hidden style={{ color: t.accentText }} />}
-            </button>
+              {on && <Check size={15} strokeWidth={2.6} aria-label="Active" style={{ flex: '0 0 auto', color: t.accentText }} />}
+            </div>
           );
         })}
+        {!shown.length && (
+          <div style={{ padding: '18px 12px', textAlign: 'center', fontSize: 12.5, color: t.text2, overflowWrap: 'anywhere' }}>
+            {s.orgs.length ? `No connections match “${typedText}”.` : 'No connections yet.'}
+          </div>
+        )}
       </div>
     </Popover>
   );
 }
+
+const rgbaOf = (rgb: string, alpha: number) => `rgba(${rgb},${alpha})`;
 
 export function UpdatesPopover() {
   const { s, act } = useStore();

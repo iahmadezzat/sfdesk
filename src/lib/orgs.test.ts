@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { canSignInAgain, connectionStatus, mergeKnownStatus, nameBreaks, nameList, normalizeOrgs, relTime, slug, sortOrgs, DAY } from './orgs';
+import { canSignInAgain, connectionStatus, mergeKnownStatus, nameBreaks, nameList, normalizeOrgs, relTime, searchOrgs, slug, sortOrgs, DAY } from './orgs';
+import type { Org } from './types';
 
 const NOW = new Date(2026, 10, 30, 12, 0, 0).getTime(); // Nov 30, 2026, local time
 const settings = { categories: {}, lastUsed: {} };
@@ -155,5 +156,68 @@ describe('nameBreaks', () => {
     expect(nameBreaks('UAT')).toEqual(['UAT']);
     expect(nameBreaks('trailing-')).toEqual(['trailing-']);
     expect(nameBreaks('')).toEqual(['']);
+  });
+});
+
+describe('searchOrgs', () => {
+  const org = (username: string, alias: string | null, kind: Org['kind'], statusLabel = 'Connected'): Org => ({
+    username,
+    alias,
+    name: alias ?? username,
+    target: alias ?? username,
+    orgId: '00D',
+    instanceUrl: 'https://x.my.salesforce.com',
+    instanceHost: 'x.my.salesforce.com',
+    kind,
+    detectedKind: kind,
+    sub: '',
+    status: 'connected',
+    statusLabel,
+    signedIn: true,
+    lastUsedMs: null,
+    isDefault: false,
+    isDevHubDefault: false,
+    isDevHub: false,
+    auth: 'web',
+    expirationDate: null,
+    devHubUsername: null,
+  });
+  const orgs = [
+    org('admin@albaik.dev', 'ALBAIK Dev', 'sandbox'),
+    org('admin@amwaj.com', 'Amwaj', 'prod'),
+    org('admin@apexphi.com', 'Apexphi', 'prod'),
+    org('admin@apexphi.com.test', 'ApexphiTest', 'sandbox'),
+    org('me@devops.example', 'DevOpsCenter', 'dev', 'Needs sign-in'),
+    org('lh@lh.example', null, 'prod'),
+  ];
+  const names = (q: string) => searchOrgs(orgs, q).map((r) => r.org.name);
+
+  it('keeps every connection in order when nothing is typed', () => {
+    expect(names('')).toEqual(orgs.map((o) => o.name));
+    expect(names('   ')).toHaveLength(orgs.length);
+  });
+
+  it('finds names as typed, best match first, ignoring case', () => {
+    expect(names('apexphi')).toEqual(['Apexphi', 'ApexphiTest']);
+    expect(names('AMW')).toEqual(['Amwaj']);
+    expect(names('dev')[0]).toBe('DevOpsCenter');
+  });
+
+  it('finds letters in order at word starts, like ⌘K', () => {
+    expect(names('apt')).toEqual(['ApexphiTest']);
+    expect(names('doc')).toEqual(['DevOpsCenter']);
+  });
+
+  it('finds the username, type and status as words', () => {
+    expect(names('amwaj.com')).toEqual(['Amwaj']);
+    expect(names('sandbox')).toEqual(['ALBAIK Dev', 'ApexphiTest']);
+    expect(names('sign-in')).toEqual(['DevOpsCenter']);
+    expect(names('lh@lh')).toEqual(['lh@lh.example']);
+  });
+
+  it('needs every word to match, and marks the letters of the name that did', () => {
+    expect(names('apexphi sandbox')).toEqual(['ApexphiTest']);
+    expect(names('zzz')).toEqual([]);
+    expect(searchOrgs(orgs, 'apt')[0].hits).toEqual([0, 1, 7]);
   });
 });

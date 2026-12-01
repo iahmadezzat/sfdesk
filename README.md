@@ -55,7 +55,7 @@ Shortcuts are shown for macOS. On Windows, use Ctrl for ⌘, Alt for ⌥ and Ent
 - **Every org in one list**, grouped into Production, Developer orgs, Sandboxes and Scratch orgs. Each shows whether it's connected, needs sign-in, expires soon, expired, can't be reached or hasn't been used in a while.
 - **Add a connection** with the **+** button. You sign in on Salesforce's own page in your browser, so your password never touches sfDesk.
 - **Open an org**, its Setup or a private window with one click. Rename, sign out of several orgs at once, and clear out expired scratch orgs.
-- **Choose the active connection** for sfDesk's pages. It's separate from the sf CLI's default org, which you can also set with a switch.
+- **Choose the active connection** for sfDesk's pages from the top of the sidebar: type a few letters to find it and press ↵. It's separate from the sf CLI's default org, which you can also set with a switch.
 - **Export and import.** A plain list of your connections is safe to share, since your team signs in with their own accounts. To move to another computer, include the sign-ins, locked with a password you choose.
 
 ### Scratch orgs
