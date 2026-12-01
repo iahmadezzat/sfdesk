@@ -800,7 +800,7 @@ export function mockBackend(): Backend {
       if (input.selectors.some((x) => /Nope/.test(x))) fail("Rule selector 'Nope' didn't match any rules.");
       const stamp = new Date().toISOString().slice(0, 16).replace('T', ' ').replace(':', '');
       const name = input.workspace.split(/[\\/]/).filter(Boolean).pop();
-      return { command, ms: 3000, result: { results: mockRunResults(engines, input.includeFixes, input.includeSuggestions), reports: input.reports.map((r) => `Code Analyzer ${name} ${stamp}.${r}`), workspace: input.workspace } };
+      return { command, ms: 3000, result: { results: mockRunResults(engines, input.includeFixes, input.includeSuggestions), reports: input.reports.map((r) => `Code Analyzer ${name} ${stamp}.${r}`), workspace: input.workspace, skipped: params().get('analyzer') === 'skipped' ? [{ path: 'output/import-regression/fixtures/stale-link.json', why: 'missing' }] : [] } };
     },
     analyzerCancel: async () => {
       analyzerStop = true;

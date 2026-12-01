@@ -45,7 +45,7 @@ import { errorText, isSfError } from '../lib/types';
 import { useStore } from '../state/store';
 import { useUi } from '../theme/theme';
 import { EngineOptionsDialog, RulesDialog } from './AnalyzerDialogs';
-import { EmptyIcon, ResultsPanel, useWidth, type Finished } from './AnalyzerResults';
+import { EmptyIcon, ResultsPanel, useWidth, type Finished, type LeftOut } from './AnalyzerResults';
 import { ErrorAlert, RunButton, useHeaderPad, useRemembered } from './Page';
 import { Badge, Tabs } from './Panels';
 import { IconButton, PrimaryButton, SecondaryButton, Spinner, Switch, fieldStyle } from './ui';
@@ -223,10 +223,11 @@ export function AnalyzerView({ visible }: { visible: boolean }) {
     setTab('results');
     try {
       const r = await act.track(runLine(input), (b) => b.analyzerRun(input));
-      const out = (r.result ?? {}) as { results?: unknown; reports?: unknown; workspace?: unknown };
+      const out = (r.result ?? {}) as { results?: unknown; reports?: unknown; workspace?: unknown; skipped?: unknown };
       const results: Results = normalizeResults(out.results);
       const reports = Array.isArray(out.reports) ? out.reports.filter((x): x is string => typeof x === 'string') : [];
-      setRun({ state: 'done', done: { results, reports, ms: r.ms, at: Date.now(), workspace: typeof out.workspace === 'string' ? out.workspace : input.workspace, project: name, engines } });
+      const skipped = (Array.isArray(out.skipped) ? out.skipped : []).filter((x): x is LeftOut => !!x && typeof x.path === 'string' && typeof x.why === 'string');
+      setRun({ state: 'done', done: { results, reports, skipped, ms: r.ms, at: Date.now(), workspace: typeof out.workspace === 'string' ? out.workspace : input.workspace, project: name, engines } });
     } catch (e) {
       if (isSfError(e) && e.kind === 'cancelled') {
         setRun(prev ? { state: 'done', done: prev } : { state: 'idle' });

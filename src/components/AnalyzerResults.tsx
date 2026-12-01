@@ -1,7 +1,7 @@
 // The results side of the Code Analyzer page: ready to scan, scanning, and the
 // violations, grouped, filtered and each with the code around it.
 
-import { ArrowLeft, ChevronDown, ChevronRight, CircleCheck, Copy, ExternalLink, FileCode2, FileText, FolderOpen, Lightbulb, ScanSearch, SlidersHorizontal, TriangleAlert, Wrench } from 'lucide-react';
+import { ArrowLeft, ChevronDown, ChevronRight, CircleCheck, Copy, ExternalLink, FileCode2, FileText, FolderOpen, Info, Lightbulb, ScanSearch, SlidersHorizontal, TriangleAlert, Wrench } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import {
   ENGINES,
@@ -33,9 +33,17 @@ import { CmdLine, IconButton, PrimaryButton, SecondaryButton, Spinner } from './
 import type { RunState } from './Analyzer';
 
 /** A finished scan. */
+/** Something in the project Code Analyzer couldn't be given, and why. */
+export interface LeftOut {
+  path: string;
+  why: 'missing' | 'unreadable' | 'loop' | 'name' | string;
+}
+
 export interface Finished {
   results: Results;
   reports: string[];
+  /** Parts of the project sfDesk left out because Code Analyzer would stop on them. */
+  skipped: LeftOut[];
   ms: number;
   at: number;
   workspace: string;
@@ -256,6 +264,8 @@ function Done({ done, group, onGroup, onOptions }: { done: Finished; group: Grou
         ))}
       </div>
 
+      {done.skipped.length > 0 && <LeftOutBanner items={done.skipped} />}
+
       {r.problems.map((p, i) => (
         <ProblemBanner key={`${p.engine}-${i}`} p={p} onOptions={ENGINES.some((e) => e.key === p.engine) && p.engine !== 'retire-js' && p.engine !== 'uibundle' ? () => onOptions(p.engine as EngineKey) : null} />
       ))}
@@ -431,6 +441,45 @@ function ProblemBanner({ p, onOptions }: { p: EngineProblem; onOptions: (() => v
         )}
       </div>
       {open && <code style={{ display: 'block', padding: '6px 9px', borderRadius: 6, background: t.codeBg, color: t.text, fontFamily: t.mono, fontSize: 11.5, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', userSelect: 'text' }}>{p.detail}</code>}
+    </div>
+  );
+}
+
+const WHY: Record<string, string> = {
+  missing: 'a link to something that isn’t there',
+  unreadable: 'can’t be read',
+  loop: 'a link to a folder it’s inside',
+  name: 'a name the sf command line can’t take',
+};
+
+function LeftOutBanner({ items }: { items: LeftOut[] }) {
+  const { t } = useUi();
+  const [open, setOpen] = useState(false);
+  const n = items.length;
+  return (
+    <div role="status" style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '9px 12px', borderRadius: t.bannerRadius, background: t.chipBg, color: t.text, fontSize: 13, lineHeight: 1.45 }}>
+      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+        <Info size={15} strokeWidth={2} aria-hidden style={{ flex: '0 0 auto', marginTop: 2, color: t.text2 }} />
+        <span style={{ flex: 1, minWidth: 0 }}>
+          <strong style={{ fontWeight: 600 }}>Left out {n === 1 ? items[0].path : `${n.toLocaleString()} items`}</strong>
+          <span style={{ color: t.text2 }}>{n === 1 ? `, ${WHY[items[0].why] ?? 'it can’t be read'}. Code Analyzer stops on it, so sfDesk scanned the rest.` : ' that Code Analyzer would stop on, like broken links. sfDesk scanned the rest.'}</span>
+        </span>
+        {n > 1 && (
+          <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} style={{ flex: '0 0 auto', padding: 0, border: 0, background: 'transparent', color: t.accentText, fontSize: 12.5 }}>
+            {open ? 'Hide' : 'Show them'}
+          </button>
+        )}
+      </div>
+      {open && (
+        <ul style={{ margin: 0, paddingLeft: 23, display: 'flex', flexDirection: 'column', gap: 2, fontSize: 12.5, color: t.text2, userSelect: 'text', WebkitUserSelect: 'text' }}>
+          {items.slice(0, 50).map((x) => (
+            <li key={x.path} style={{ overflowWrap: 'anywhere' }}>
+              <code style={{ fontFamily: t.mono, fontSize: 11.5, color: t.text }}>{x.path}</code> · {WHY[x.why] ?? 'can’t be read'}
+            </li>
+          ))}
+          {n > 50 && <li>and {(n - 50).toLocaleString()} more</li>}
+        </ul>
+      )}
     </div>
   );
 }

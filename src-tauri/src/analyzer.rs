@@ -1,9 +1,11 @@
 //! Code Analyzer: runs Salesforce Code Analyzer (`sf code-analyzer`, a plugin sf
 //! installs on first use) on a project folder on this computer.
 //!
-//! sf gets the folder as its working directory and `--workspace .`, so the path
-//! never goes on a command line. Settings chosen in sfDesk reach sf as a JSON
-//! configuration file that the core writes from checked values; results come
+//! sf gets the folder as its working directory, so its path never goes on a
+//! command line. `--workspace` is `.`, or the parts of the project to scan when
+//! a node_modules folder or a broken link would stop Code Analyzer (`Workspace`).
+//! Settings chosen in sfDesk reach sf as a JSON configuration file that the core
+//! writes from checked values; results come
 //! back as a JSON file the core reads. Reports the person asks for are written
 //! by sf to a private temporary folder, then copied to Downloads without
 //! replacing anything. Nothing here touches an org, except ApexGuru, which
@@ -126,6 +128,224 @@ pub fn check_workspace(p: &str) -> R<PathBuf> {
         return Err(bad("That's a file. Choose the folder it's in."));
     }
     Ok(real)
+}
+
+/// What Code Analyzer gets as `--workspace`: the whole project when it can
+/// read all of it, or else the parts it can.
+///
+/// Code Analyzer lists every file under the workspace, node_modules included,
+/// before it leaves out node_modules and dot folders, and the first broken link
+/// stops the whole scan with ENOENT. Stale node_modules links are common. So
+/// when the project has a node_modules folder, or something that can't be read,
+/// sfDesk names the parts to scan instead: everything except node_modules, dot
+/// files and folders (Code Analyzer skips their files anyway) and what can't be
+/// read.
+#[derive(Debug, Default, PartialEq)]
+pub struct Workspace {
+    /// Paths relative to the project, with `/`, or `.` for all of it.
+    pub entries: Vec<String>,
+    /// What was left out that Code Analyzer would have scanned.
+    pub skipped: Vec<Skipped>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Skipped {
+    pub path: String,
+    /// `missing` (a link to something that isn't there), `unreadable`, `loop`
+    /// (a link to a folder it's inside) or `name` (sf can't take the name).
+    pub why: &'static str,
+}
+
+/// Files Code Analyzer leaves out by name.
+const SKIP_FILES: &[&str] = &["code_analyzer_config.yml", "code_analyzer_config.yaml"];
+/// Past this many entries sfDesk stops looking and lets Code Analyzer walk the project.
+const MAX_WORKSPACE_WALK: usize = 200_000;
+
+enum Dir {
+    Whole,
+    Parts(Vec<String>),
+    Unreadable,
+}
+
+#[derive(Default)]
+struct Walker {
+    seen: usize,
+    skipped: Vec<Skipped>,
+}
+
+/// Code Analyzer leaves these out by itself.
+fn left_out(name: &str) -> bool {
+    name.starts_with('.') || name == "node_modules" || SKIP_FILES.contains(&name)
+}
+
+impl Walker {
+    /// `None` when the project is too big to check.
+    fn dir(&mut self, abs: &Path, rel: &str, chain: &mut Vec<PathBuf>) -> Option<Dir> {
+        let Ok(rd) = std::fs::read_dir(abs) else {
+            return Some(Dir::Unreadable);
+        };
+        let mut names: Vec<std::ffi::OsString> =
+            rd.filter_map(|e| e.ok().map(|e| e.file_name())).collect();
+        names.sort();
+        let mut whole = true;
+        let mut parts = Vec::new();
+        for name in names {
+            self.seen += 1;
+            if self.seen > MAX_WORKSPACE_WALK {
+                return None;
+            }
+            let child = abs.join(&name);
+            let n = name.to_string_lossy().into_owned();
+            let r = if rel.is_empty() {
+                n.clone()
+            } else {
+                format!("{rel}/{n}")
+            };
+            let meta = match std::fs::metadata(&child) {
+                Ok(m) => m,
+                Err(_) => {
+                    whole = false;
+                    if !left_out(&n) {
+                        let link = std::fs::symlink_metadata(&child)
+                            .map(|m| m.file_type().is_symlink())
+                            .unwrap_or(false);
+                        self.skip(r, if link { "missing" } else { "unreadable" });
+                    }
+                    continue;
+                }
+            };
+            if n == "node_modules" && meta.is_dir() {
+                whole = false;
+                continue;
+            }
+            if left_out(&n) {
+                continue;
+            }
+            if meta.is_dir() {
+                let real = std::fs::canonicalize(&child).unwrap_or_else(|_| child.clone());
+                if chain.contains(&real) {
+                    self.skip(r, "loop");
+                    whole = false;
+                    continue;
+                }
+                chain.push(real);
+                let d = self.dir(&child, &r, chain);
+                chain.pop();
+                match d? {
+                    Dir::Whole => parts.push(r),
+                    Dir::Parts(p) => {
+                        whole = false;
+                        parts.extend(p);
+                    }
+                    Dir::Unreadable => {
+                        self.skip(r, "unreadable");
+                        whole = false;
+                    }
+                }
+            } else {
+                parts.push(r);
+            }
+        }
+        Some(if whole { Dir::Whole } else { Dir::Parts(parts) })
+    }
+
+    fn skip(&mut self, path: String, why: &'static str) {
+        self.skipped.push(Skipped { path, why });
+    }
+}
+
+/// A path part sf can take as a `--workspace` value: no `,` (it splits values
+/// there), `*` or `?` (globs), `!`, and nothing Windows' batch files mangle.
+fn nameable(part: &str) -> bool {
+    !part
+        .chars()
+        .any(|c| c.is_control() || matches!(c, ',' | '*' | '?' | '!' | '"' | '%'))
+}
+
+/// The workspace for a project folder. It reads the folder, so call it off the main thread.
+pub fn workspace_for(root: &Path) -> Workspace {
+    let all = || Workspace {
+        entries: vec![".".into()],
+        skipped: Vec::new(),
+    };
+    let mut w = Walker::default();
+    let real = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    let parts = match w.dir(root, "", &mut vec![real]) {
+        Some(Dir::Parts(p)) => p,
+        _ => return all(),
+    };
+    let mut entries = Vec::new();
+    for p in parts {
+        if p.split('/').all(nameable) {
+            entries.push(p);
+        } else {
+            w.skip(p, "name");
+        }
+    }
+    // Windows runs sf through a batch file, whose command line can't be longer than 8,191 characters.
+    if cfg!(windows) && entries.iter().map(|e| e.len() + 16).sum::<usize>() > 6000 {
+        return all();
+    }
+    Workspace {
+        entries,
+        skipped: w.skipped,
+    }
+}
+
+/// A relative path as an argument: one starting with a dash gets `./`, so it isn't read as a flag.
+fn path_arg(e: &str) -> String {
+    if e.starts_with('-') {
+        format!("./{e}")
+    } else {
+        e.to_owned()
+    }
+}
+
+impl Workspace {
+    /// `--workspace` arguments.
+    pub fn args(&self) -> Vec<String> {
+        self.entries
+            .iter()
+            .flat_map(|e| ["--workspace".to_owned(), path_arg(e)])
+            .collect()
+    }
+
+    /// Targets that fit the workspace: Code Analyzer refuses a target outside every
+    /// workspace entry, so a folder that sfDesk split into parts becomes those parts.
+    pub fn fit(&self, targets: &[String]) -> Vec<String> {
+        if self.entries == ["."] {
+            return targets.to_vec();
+        }
+        let mut out = Vec::new();
+        for t in targets {
+            if t.contains(['*', '?']) {
+                out.push(t.clone());
+                continue;
+            }
+            let norm = t.replace('\\', "/");
+            let norm = norm.trim_start_matches("./").trim_end_matches('/');
+            let inside = self
+                .entries
+                .iter()
+                .any(|e| norm == e || norm.starts_with(&format!("{e}/")));
+            let parts: Vec<String> = if norm.is_empty() || norm == "." {
+                self.entries.clone()
+            } else {
+                self.entries
+                    .iter()
+                    .filter(|e| e.starts_with(&format!("{norm}/")))
+                    .cloned()
+                    .collect()
+            };
+            if inside || parts.is_empty() {
+                out.push(t.clone());
+            } else {
+                out.extend(parts.iter().map(|e| path_arg(e)));
+            }
+        }
+        out.dedup();
+        out
+    }
 }
 
 fn severity(v: u8) -> R<u8> {
@@ -651,6 +871,9 @@ pub struct Plan {
     pub targets: Vec<String>,
     pub target_org: Option<String>,
     pub reports: Vec<String>,
+    pub fixes: bool,
+    pub suggestions: bool,
+    pub no_suppressions: bool,
 }
 
 pub fn plan(input: &RunInput) -> R<Plan> {
@@ -693,6 +916,9 @@ pub fn plan(input: &RunInput) -> R<Plan> {
         targets,
         target_org,
         reports,
+        fixes: input.include_fixes,
+        suggestions: input.include_suggestions,
+        no_suppressions: input.no_suppressions,
     })
 }
 
@@ -700,16 +926,15 @@ pub fn plan(input: &RunInput) -> R<Plan> {
 /// `config` the configuration file, if sfDesk passes one.
 pub fn run_args(
     p: &Plan,
+    ws: &Workspace,
     results: &str,
     reports: &[String],
     config: Option<&str>,
-    fixes: bool,
-    suggestions: bool,
-    no_suppressions: bool,
 ) -> Vec<String> {
-    let mut a = args(&["code-analyzer", "run", "--workspace", "."]);
-    for t in &p.targets {
-        a.extend(["--target".into(), t.clone()]);
+    let mut a = args(&["code-analyzer", "run"]);
+    a.extend(ws.args());
+    for t in ws.fit(&p.targets) {
+        a.extend(["--target".into(), t]);
     }
     for s in &p.selectors {
         a.extend(["--rule-selector".into(), s.clone()]);
@@ -720,13 +945,13 @@ pub fn run_args(
     if let Some(o) = &p.target_org {
         a.extend(["--target-org".into(), o.clone()]);
     }
-    if fixes {
+    if p.fixes {
         a.push("--include-fixes".into());
     }
-    if suggestions {
+    if p.suggestions {
         a.push("--include-suggestions".into());
     }
-    if no_suppressions {
+    if p.no_suppressions {
         a.push("--no-suppressions".into());
     }
     a.extend(["--output-file".into(), results.to_owned()]);
@@ -753,6 +978,20 @@ pub fn shown_command(workspace: &Path, a: &[String], names: &[(String, String)])
         sf::display_command("", &[workspace.to_string_lossy().into_owned()]).trim_start(),
         sf::display_command("sf", &shown)
     )
+}
+
+/// The project's workspace, read off the main thread.
+async fn project_workspace(root: &Path) -> R<Workspace> {
+    let r = root.to_path_buf();
+    let ws = tauri::async_runtime::spawn_blocking(move || workspace_for(&r))
+        .await
+        .map_err(join_err)?;
+    if ws.entries.is_empty() {
+        return Err(bad(
+            "sfDesk couldn't read anything to scan in this folder. Check that it's your project folder.",
+        ));
+    }
+    Ok(ws)
 }
 
 /// A private folder for one run's files, removed afterwards.
@@ -1200,6 +1439,7 @@ pub async fn analyzer_run(app: AppHandle, state: State<'_, AppState>, input: Run
         None => None,
     };
     let s = get_sf(&state).await?;
+    let ws = project_workspace(&root).await?;
     let work = WorkDir::new()?;
     let results = work.file("results.json");
     let mut names = vec![(
@@ -1232,12 +1472,10 @@ pub async fn analyzer_run(app: AppHandle, state: State<'_, AppState>, input: Run
     };
     let a = run_args(
         &p,
+        &ws,
         &results.to_string_lossy(),
         &report_files,
         config_path.as_deref(),
-        input.include_fixes,
-        input.include_suggestions,
-        input.no_suppressions,
     );
     let command = shown_command(&root, &a, &names);
     let out = cancellable(
@@ -1284,7 +1522,7 @@ pub async fn analyzer_run(app: AppHandle, state: State<'_, AppState>, input: Run
     Ok(Ran {
         command,
         ms: out.ms,
-        result: json!({ "results": data, "reports": saved, "workspace": root.to_string_lossy() }),
+        result: json!({ "results": data, "reports": saved, "workspace": root.to_string_lossy(), "skipped": ws.skipped }),
     })
 }
 
@@ -1333,16 +1571,12 @@ pub async fn analyzer_rules(
         None => None,
     };
     let s = get_sf(&state).await?;
+    let ws = project_workspace(&root).await?;
     let work = WorkDir::new()?;
     let out_file = work.file("rules.json");
-    let mut a = args(&[
-        "code-analyzer",
-        "rules",
-        "--workspace",
-        ".",
-        "--rule-selector",
-        "all",
-    ]);
+    let mut a = args(&["code-analyzer", "rules"]);
+    a.extend(ws.args());
+    a.extend(["--rule-selector".into(), "all".into()]);
     let mut names = vec![(
         out_file.to_string_lossy().into_owned(),
         "rules.json".to_owned(),
@@ -1514,16 +1748,18 @@ mod tests {
 
     #[test]
     fn plans_and_builds_arguments() {
-        let p = plan(&input()).unwrap();
+        let mut p = plan(&input()).unwrap();
         assert_eq!(p.reports, vec!["html", "sarif"]);
+        (p.fixes, p.suggestions, p.no_suppressions) = (true, false, true);
         let a = run_args(
             &p,
+            &Workspace {
+                entries: vec![".".into()],
+                skipped: vec![],
+            },
             "/t/results.json",
             &["/t/r.html".into()],
             Some("/t/c.json"),
-            true,
-            false,
-            true,
         );
         assert_eq!(
             a.join(" "),
@@ -1742,5 +1978,85 @@ mod tests {
     fn dates_report_names() {
         assert_eq!(civil(0), (1970, 1, 1, 0, 0));
         assert_eq!(civil(1_796_115_600), (2026, 12, 1, 9, 0));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn workspace_leaves_out_what_code_analyzer_cant_read() {
+        use std::os::unix::fs::symlink;
+        let root = std::env::temp_dir().join(format!("sfdesk-ws-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let mk = |p: &str| std::fs::create_dir_all(root.join(p)).unwrap();
+        let touch = |p: &str| std::fs::write(root.join(p), "x").unwrap();
+        mk("force-app/main/default/classes");
+        touch("force-app/main/default/classes/A.cls");
+        touch("sfdx-project.json");
+        mk(".sfdx/tools");
+        mk("output/import-regression/src");
+        touch("output/import-regression/src/a.js");
+        touch("output/import-regression/package.json");
+        symlink(
+            root.join("gone"),
+            root.join("output/import-regression/node_modules"),
+        )
+        .unwrap();
+        symlink(root.join("nowhere.txt"), root.join("output/stale.txt")).unwrap();
+        mk("output/weird,name");
+        mk("scripts/back");
+        symlink(root.join("scripts"), root.join("scripts/back/up")).unwrap();
+        touch("scripts/run.sh");
+
+        let ws = workspace_for(&root);
+        assert_eq!(
+            ws.entries,
+            [
+                "force-app",
+                "output/import-regression/package.json",
+                "output/import-regression/src",
+                "scripts/run.sh",
+                "sfdx-project.json"
+            ]
+        );
+        assert_eq!(
+            ws.skipped,
+            [
+                Skipped {
+                    path: "output/stale.txt".into(),
+                    why: "missing"
+                },
+                Skipped {
+                    path: "scripts/back/up".into(),
+                    why: "loop"
+                },
+                Skipped {
+                    path: "output/weird,name".into(),
+                    why: "name"
+                },
+            ]
+        );
+        assert_eq!(
+            ws.fit(&[
+                "output".into(),
+                "force-app/main/default/classes".into(),
+                "scripts/**/*.sh".into()
+            ]),
+            [
+                "output/import-regression/package.json",
+                "output/import-regression/src",
+                "force-app/main/default/classes",
+                "scripts/**/*.sh"
+            ]
+        );
+        assert!(ws
+            .args()
+            .starts_with(&["--workspace".into(), "force-app".into()]));
+
+        // Nothing to leave out: Code Analyzer gets the whole project.
+        std::fs::remove_dir_all(root.join("output")).unwrap();
+        std::fs::remove_dir_all(root.join("scripts")).unwrap();
+        let ws = workspace_for(&root);
+        assert_eq!(ws.entries, ["."]);
+        assert!(ws.skipped.is_empty());
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }
