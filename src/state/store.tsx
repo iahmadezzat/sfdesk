@@ -12,8 +12,8 @@ import { DEFAULT_BUTTONS, DEFAULT_SETTINGS, errorText, isSfError, type AppUpdate
 export type FirstRun = 'checking' | 'missing' | 'locate' | 'installing' | 'done' | 'found';
 export type AddEnv = 'prod' | 'sandbox' | 'custom';
 export type Pop = 'picker' | 'upd' | 'settings' | 'recent' | null;
-export type View = 'connections' | 'query' | 'graphql' | 'apex' | 'logs' | 'tests' | 'org';
-const VIEWS: readonly View[] = ['connections', 'query', 'graphql', 'apex', 'logs', 'tests', 'org'];
+export type View = 'connections' | 'query' | 'graphql' | 'schema' | 'apex' | 'logs' | 'tests' | 'org';
+const VIEWS: readonly View[] = ['connections', 'query', 'graphql', 'schema', 'apex', 'logs', 'tests', 'org'];
 
 export interface AppUpdState {
   state: 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'restarting' | 'current' | 'error';
@@ -129,6 +129,8 @@ export interface State {
   view: View;
   /** Where the macOS window buttons are, so the sidebar and page titles line up with them. */
   buttons: WindowButtons;
+  /** A query another page (the schema browser) handed to the Query page, to fill in without running. */
+  queryRequest: { text: string; tooling: boolean } | null;
 }
 
 const initial: State = {
@@ -173,6 +175,7 @@ const initial: State = {
   last: null,
   view: savedView(),
   buttons: DEFAULT_BUTTONS,
+  queryRequest: null,
 };
 
 const UPDATE_CHECK_KEY = 'sfdesk.lastUpdateCheck';
@@ -292,6 +295,8 @@ export interface Actions {
   toggleSelect(username: string): void;
   selectMany(usernames: string[], on: boolean): void;
   showView(view: View): void;
+  /** Opens the Query page with this query in the editor, without running it. */
+  openQuery(text: string, tooling: boolean): void;
   /** Runs a query on a connection. Throws the sf error so the Query page can show it. */
   runQuery(o: Org, query: string, tooling: boolean, allRows: boolean): Promise<Ran>;
   cancelQuery(): void;
@@ -948,6 +953,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         }
       },
 
+      openQuery(text, tooling) {
+        set({ queryRequest: { text, tooling }, view: 'query', pop: null });
+        try {
+          localStorage.setItem(VIEW_KEY, 'query');
+        } catch {
+          /* storage can be unavailable */
+        }
+      },
+
       async runQuery(o, query, tooling, allRows) {
         const line = cmd.query(o.target, query, tooling, allRows);
         started(line);
@@ -1000,6 +1014,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             deletable: info?.deletable,
             fields: Array.isArray(info?.fields) ? info.fields : [],
             childRelationships: Array.isArray(info?.childRelationships) ? info.childRelationships : [],
+            customSetting: info?.customSetting === true,
+            recordTypeInfos: Array.isArray(info?.recordTypeInfos) ? info.recordTypeInfos : [],
           };
         } catch (e) {
           failed(line, e);

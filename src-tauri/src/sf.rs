@@ -567,6 +567,7 @@ pub fn slim_describe(v: &Value) -> Value {
             "createable",
             "updateable",
             "deletable",
+            "customSetting",
         ],
     );
     let fields: Vec<Value> = list("fields")
@@ -598,10 +599,28 @@ pub fn slim_describe(v: &Value) -> Value {
                     "dependentPicklist",
                     "cascadeDelete",
                     "relationshipOrder",
+                    "autoNumber",
+                    "extraTypeInfo",
+                    "controllerName",
+                    "digits",
+                    "defaultValueFormula",
                 ],
             );
-            // Drop what's empty, to keep the payload small.
-            m.retain(|_, x| !(x.is_null() || x == &Value::Bool(false) || x.as_str() == Some("")));
+            // A plain default, like a checkbox that starts checked. Picklist defaults are below.
+            if let Some(d) = f
+                .get("defaultValue")
+                .filter(|d| d.is_string() || d.is_number() || d.is_boolean())
+            {
+                m.insert("defaultValue".into(), d.clone());
+            }
+            // Drop what's empty, to keep the payload small. A relationship order of 0 is
+            // the first master of a master-detail field, so it stays.
+            m.retain(|k, x| {
+                !(x.is_null()
+                    || x == &Value::Bool(false)
+                    || x.as_str() == Some("")
+                    || (x.as_f64() == Some(0.0) && k != "relationshipOrder"))
+            });
             // Active picklist values, for autocomplete in WHERE clauses.
             let values: Vec<Value> = f
                 .get("picklistValues")
@@ -636,6 +655,21 @@ pub fn slim_describe(v: &Value) -> Value {
             if !labels.is_empty() {
                 m.insert("picklistLabels".into(), Value::Object(labels));
             }
+            // The value a new record starts with, for the schema browser.
+            let default = f
+                .get("picklistValues")
+                .and_then(Value::as_array)
+                .and_then(|vals| {
+                    vals.iter().find(|p| {
+                        p.get("defaultValue").and_then(Value::as_bool) == Some(true)
+                            && p.get("active").and_then(Value::as_bool).unwrap_or(true)
+                    })
+                })
+                .and_then(|p| p.get("value"))
+                .filter(|x| x.is_string());
+            if let Some(d) = default {
+                m.insert("picklistDefault".into(), d.clone());
+            }
             Value::Object(m)
         })
         .collect();
@@ -661,6 +695,30 @@ pub fn slim_describe(v: &Value) -> Value {
         .collect();
     if !children.is_empty() {
         out.insert("childRelationships".into(), Value::Array(children));
+    }
+    // Record types, without the Master one every object has, for the schema browser.
+    let types: Vec<Value> = list("recordTypeInfos")
+        .iter()
+        .filter(|r| r.get("master").and_then(Value::as_bool) != Some(true))
+        .filter(|r| r.get("developerName").is_some_and(Value::is_string))
+        .take(500)
+        .map(|r| {
+            let mut m = pick(
+                r,
+                &[
+                    "name",
+                    "developerName",
+                    "recordTypeId",
+                    "active",
+                    "defaultRecordTypeMapping",
+                ],
+            );
+            m.retain(|_, x| !(x.is_null() || x == &Value::Bool(false)));
+            Value::Object(m)
+        })
+        .collect();
+    if !types.is_empty() {
+        out.insert("recordTypeInfos".into(), Value::Array(types));
     }
     Value::Object(out)
 }
@@ -1045,22 +1103,41 @@ mod tests {
 
     #[test]
     fn slims_describes() {
-        let v = json!({"name": "Account", "label": "Account", "queryable": true, "keyPrefix": "001", "urls": {"x": "/y"}, "fields": [
-            {"name": "OwnerId", "label": "Owner ID", "type": "reference", "relationshipName": "Owner", "referenceTo": ["User"], "custom": false, "picklistValues": [], "updateable": true, "inlineHelpText": null, "length": 18},
+        let v = json!({"name": "Account", "label": "Account", "queryable": true, "keyPrefix": "001", "customSetting": false, "urls": {"x": "/y"}, "fields": [
+            {"name": "OwnerId", "label": "Owner ID", "type": "reference", "relationshipName": "Owner", "referenceTo": ["User"], "custom": false, "picklistValues": [], "updateable": true, "inlineHelpText": null, "length": 18, "digits": 0, "precision": 0, "defaultValue": null},
             {"name": "Rating", "label": "Rating", "type": "picklist", "picklistValues": [
-                {"value": "Hot", "label": "Hot", "active": true}, {"value": "Old", "label": "Old", "active": false}, {"value": "W", "label": "Warm", "active": true}
-            ]}
+                {"value": "Hot", "label": "Hot", "active": true, "defaultValue": false}, {"value": "Old", "label": "Old", "active": false, "defaultValue": true}, {"value": "W", "label": "Warm", "active": true, "defaultValue": true}
+            ]},
+            {"name": "Invoice__c", "label": "Invoice", "type": "reference", "referenceTo": ["Invoice__c"], "cascadeDelete": true, "relationshipOrder": 0, "length": 18},
+            {"name": "Number__c", "label": "Number", "type": "string", "autoNumber": true, "calculated": false, "defaultValue": {"x": 1}, "defaultValueFormula": null},
+            {"name": "Active__c", "label": "Active", "type": "boolean", "defaultValue": true, "defaultedOnCreate": true},
+            {"name": "Due__c", "label": "Due", "type": "date", "defaultValueFormula": "TODAY() + 30"},
+            {"name": "Notes__c", "label": "Notes", "type": "textarea", "extraTypeInfo": "richtextarea", "length": 32768},
+            {"name": "Sub__c", "label": "Sub", "type": "picklist", "dependentPicklist": true, "controllerName": "Rating"}
         ], "childRelationships": [
             {"relationshipName": "Contacts", "childSObject": "Contact", "field": "AccountId", "cascadeDelete": false},
             {"relationshipName": null, "childSObject": "AccountShare", "field": "AccountId"}
+        ], "recordTypeInfos": [
+            {"name": "Customer", "developerName": "Customer", "recordTypeId": "012000000000001AAA", "active": true, "available": true, "defaultRecordTypeMapping": true, "master": false, "urls": {"layout": "/x"}},
+            {"name": "Old", "developerName": "Old", "recordTypeId": "012000000000002AAA", "active": false, "defaultRecordTypeMapping": false, "master": false},
+            {"name": "Master", "developerName": "Master", "recordTypeId": "012000000000000AAA", "active": true, "master": true}
         ]});
         assert_eq!(
             slim_describe(&v),
-            json!({"name": "Account", "label": "Account", "queryable": true, "keyPrefix": "001", "fields": [
+            json!({"name": "Account", "label": "Account", "queryable": true, "keyPrefix": "001", "customSetting": false, "fields": [
                 {"name": "OwnerId", "label": "Owner ID", "type": "reference", "relationshipName": "Owner", "referenceTo": ["User"], "length": 18, "updateable": true},
-                {"name": "Rating", "label": "Rating", "type": "picklist", "picklistValues": ["Hot", "W"], "picklistLabels": {"W": "Warm"}}
+                {"name": "Rating", "label": "Rating", "type": "picklist", "picklistValues": ["Hot", "W"], "picklistLabels": {"W": "Warm"}, "picklistDefault": "W"},
+                {"name": "Invoice__c", "label": "Invoice", "type": "reference", "referenceTo": ["Invoice__c"], "cascadeDelete": true, "relationshipOrder": 0, "length": 18},
+                {"name": "Number__c", "label": "Number", "type": "string", "autoNumber": true},
+                {"name": "Active__c", "label": "Active", "type": "boolean", "defaultValue": true, "defaultedOnCreate": true},
+                {"name": "Due__c", "label": "Due", "type": "date", "defaultValueFormula": "TODAY() + 30"},
+                {"name": "Notes__c", "label": "Notes", "type": "textarea", "extraTypeInfo": "richtextarea", "length": 32768},
+                {"name": "Sub__c", "label": "Sub", "type": "picklist", "dependentPicklist": true, "controllerName": "Rating"}
             ], "childRelationships": [
                 {"relationshipName": "Contacts", "childSObject": "Contact", "field": "AccountId"}
+            ], "recordTypeInfos": [
+                {"name": "Customer", "developerName": "Customer", "recordTypeId": "012000000000001AAA", "active": true, "defaultRecordTypeMapping": true},
+                {"name": "Old", "developerName": "Old", "recordTypeId": "012000000000002AAA"}
             ]})
         );
     }

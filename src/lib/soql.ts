@@ -35,6 +35,29 @@ export interface FieldInfo {
   cascadeDelete?: boolean;
   /** 0 or 1 on master-detail fields. */
   relationshipOrder?: number;
+  /** An Auto Number field (type string). */
+  autoNumber?: boolean;
+  /** Finer type: richtextarea, plaintextarea, personname, imageurl… */
+  extraTypeInfo?: string;
+  /** The field a dependent picklist depends on. */
+  controllerName?: string;
+  /** Digits of an integer field. */
+  digits?: number;
+  /** A plain default, like true for a checkbox that starts checked. */
+  defaultValue?: string | number | boolean;
+  defaultValueFormula?: string;
+  /** The picklist value a new record starts with. */
+  picklistDefault?: string;
+}
+
+/** A record type, other than the Master one every object has. */
+export interface RecordTypeInfo {
+  name: string;
+  developerName: string;
+  recordTypeId?: string;
+  active?: boolean;
+  /** The default for the person signed in. */
+  defaultRecordTypeMapping?: boolean;
 }
 
 export interface ChildRelationship {
@@ -58,6 +81,8 @@ export interface ObjectInfo {
   deletable?: boolean;
   fields: FieldInfo[];
   childRelationships?: ChildRelationship[];
+  customSetting?: boolean;
+  recordTypeInfos?: RecordTypeInfo[];
 }
 
 /** What `sf data query --json` returns. */
