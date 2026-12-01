@@ -32,6 +32,8 @@ jobs:
         with:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
+          # Releases come from main, whichever branch is the repository's default.
+          target-branch: main
 
   build:
     name: Build (${{ matrix.name }})
