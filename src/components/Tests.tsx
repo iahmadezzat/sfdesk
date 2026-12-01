@@ -462,6 +462,15 @@ function PastRuns({ runs, onOpen }: { runs: PastRun[] | null; onOpen: (p: PastRu
   );
 }
 
+/** Back to the recent runs, at the top left like other back buttons. */
+function BackToRuns({ onClick }: { onClick: () => void }) {
+  return (
+    <IconButton label="Back to recent runs" onClick={onClick} style={{ flex: '0 0 auto', width: 28, height: 28 }}>
+      <ArrowLeft size={15} strokeWidth={2} />
+    </IconButton>
+  );
+}
+
 function Progress({ run, onAbort, onClear }: { run: Run; onAbort: () => void; onClear: () => void }) {
   const { t, tone } = useUi();
   useTick(1000);
@@ -476,6 +485,7 @@ function Progress({ run, onAbort, onClear }: { run: Run; onAbort: () => void; on
     <div style={{ flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column' }}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: 14, borderBottom: `1px solid ${t.divider}` }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          {run.past && <BackToRuns onClick={onClear} />}
           <Spinner size={14} />
           <strong role="status" style={{ flex: 1, fontSize: 14 }}>
             {run.phase === 'starting' ? `Starting ${what}…` : run.phase === 'finishing' ? 'Collecting results and coverage…' : run.stopping ? 'Stopping…' : `Running ${what}`}
@@ -485,12 +495,6 @@ function Progress({ run, onAbort, onClear }: { run: Run; onAbort: () => void; on
             <SecondaryButton onClick={onAbort} disabled={run.stopping} style={{ height: 28, fontSize: 12.5 }}>
               <Square size={11} strokeWidth={2.4} fill="currentColor" aria-hidden />
               Stop run
-            </SecondaryButton>
-          )}
-          {run.past && (
-            <SecondaryButton onClick={onClear} style={{ height: 28, fontSize: 12.5 }}>
-              <ArrowLeft size={13} strokeWidth={2} aria-hidden />
-              Back
             </SecondaryButton>
           )}
         </div>
@@ -576,7 +580,9 @@ function Results({ org, run, result, prefs, savePrefs, onRunAgain, onClear }: { 
   return (
     <div style={{ flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column' }}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: 14, borderBottom: `1px solid ${t.divider}` }}>
-        <div role="status" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px 10px', padding: '9px 12px', borderRadius: t.bannerRadius, background: bg, color: fg, fontSize: 13 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        <BackToRuns onClick={onClear} />
+        <div role="status" style={{ flex: '1 1 auto', minWidth: 0, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px 10px', padding: '9px 12px', borderRadius: t.bannerRadius, background: bg, color: fg, fontSize: 13 }}>
           {!ok ? <CircleX size={16} strokeWidth={2.2} aria-hidden /> : aborted ? <CircleSlash size={16} strokeWidth={2.2} aria-hidden /> : <CircleCheck size={16} strokeWidth={2.2} aria-hidden />}
           <span title={s.start ? stamp(s.start) : undefined} style={{ flex: '1 1 auto', minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
             <strong>{aborted ? 'Run stopped' : ok ? (result.tests.length ? `All ${n} tests passed` : 'No tests ran') : `${failures.length.toLocaleString()} of ${n} tests failed`}</strong>
@@ -600,11 +606,8 @@ function Results({ org, run, result, prefs, savePrefs, onRunAgain, onClear }: { 
                 Run again
               </SecondaryButton>
             )}
-            <SecondaryButton onClick={onClear} title="Back to recent runs" style={{ height: 28, fontSize: 12.5 }}>
-              <ListChecks size={13} strokeWidth={2} aria-hidden />
-              Runs
-            </SecondaryButton>
           </span>
+        </div>
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(130px, 1fr))', gap: 10 }}>
           <StatCard label="Tests" value={s.testsRan.toLocaleString()} sub={`${groups.length} ${groups.length === 1 ? 'class' : 'classes'}`} />
