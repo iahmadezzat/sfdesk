@@ -43,11 +43,16 @@ pub fn download() -> Result<PathBuf, SfError> {
 }
 
 /// The names Salesforce signs its installers with, compared without case or
-/// punctuation: the company was "salesforce.com, inc." until 2022 and is
-/// "Salesforce, Inc." now.
+/// punctuation. The macOS installer is signed "salesforce.com" (checked on the
+/// real sf-arm64.pkg, 2026-12-01); the company was "salesforce.com, inc." until
+/// 2022 and is "Salesforce, Inc." now.
 // Only macOS and Windows have installers; Linux builds use these in tests alone.
 #[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
-const SIGNERS: [&str; 2] = ["salesforce inc", "salesforcecom inc"];
+const SIGNERS: [&str; 3] = ["salesforcecom", "salesforce inc", "salesforcecom inc"];
+
+/// Salesforce's Apple Developer team, which signs its macOS installers.
+#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
+const APPLE_TEAM: &str = "62J96EUJ9N";
 
 #[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
 fn is_salesforce(name: &str) -> bool {
@@ -64,7 +69,7 @@ fn is_salesforce(name: &str) -> bool {
 
 /// Reads `pkgutil --check-signature`: the package must carry an Apple Developer
 /// ID signature, and the certificate it is signed with (the first in the chain)
-/// must be Salesforce's own "Developer ID Installer: <name> (<team ID>)". A
+/// must be Salesforce's own "Developer ID Installer: <name> (62J96EUJ9N)". A
 /// certificate further up the chain, or a name that only contains "Salesforce",
 /// isn't enough. Returns the signer, for the error, when it isn't Salesforce.
 #[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
@@ -81,13 +86,7 @@ pub fn mac_signer(text: &str) -> Result<(), String> {
         .strip_prefix("Developer ID Installer: ")
         .and_then(|rest| rest.strip_suffix(')'))
         .and_then(|rest| rest.rsplit_once(" ("))
-        .is_some_and(|(name, team)| {
-            is_salesforce(name)
-                && team.len() == 10
-                && team
-                    .chars()
-                    .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
-        });
+        .is_some_and(|(name, team)| is_salesforce(name) && team == APPLE_TEAM);
     if ok {
         Ok(())
     } else {
@@ -217,25 +216,25 @@ mod tests {
                 "Package \"sf-arm64.pkg\":\n   Status: signed by a developer certificate issued by Apple for distribution\n   Notarization: trusted by the Apple notary service\n   Certificate Chain:\n    1. {leaf}\n       Expires: 2030-01-01\n    2. Developer ID Certification Authority\n    3. Apple Root CA\n"
             )
         };
+        // The real line, from pkgutil on sf-arm64.pkg (2026-12-01).
+        assert!(mac_signer(&out("Developer ID Installer: salesforce.com (62J96EUJ9N)")).is_ok());
         assert!(mac_signer(&out(
-            "Developer ID Installer: Salesforce, Inc. (AB12CD34EF)"
-        ))
-        .is_ok());
-        assert!(mac_signer(&out(
-            "Developer ID Installer: salesforce.com, inc. (AB12CD34EF)"
+            "Developer ID Installer: Salesforce, Inc. (62J96EUJ9N)"
         ))
         .is_ok());
         for leaf in [
-            "Developer ID Installer: Salesforce Fans LLC (AB12CD34EF)",
-            "Developer ID Installer: Not Salesforce, Inc. (AB12CD34EF)",
-            "Developer ID Application: Salesforce, Inc. (AB12CD34EF)",
+            "Developer ID Installer: Salesforce Fans LLC (62J96EUJ9N)",
+            "Developer ID Installer: Not Salesforce, Inc. (62J96EUJ9N)",
+            "Developer ID Application: salesforce.com (62J96EUJ9N)",
+            // Salesforce's name, another team.
+            "Developer ID Installer: salesforce.com (AB12CD34EF)",
             "Developer ID Installer: Salesforce, Inc. (short)",
             "Developer ID Installer: Salesforce, Inc.",
         ] {
             assert_eq!(mac_signer(&out(leaf)), Err(leaf.to_owned()), "{leaf}");
         }
         // Self-signed: pkgutil names it, but Apple didn't issue it.
-        let own = out("Developer ID Installer: Salesforce, Inc. (AB12CD34EF)").replace(
+        let own = out("Developer ID Installer: salesforce.com (62J96EUJ9N)").replace(
             "a developer certificate issued by Apple for distribution",
             "a certificate trusted by Mac OS X",
         );
