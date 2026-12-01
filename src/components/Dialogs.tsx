@@ -1,7 +1,7 @@
 import { ArrowUpRight, Bug, FileJson, Lightbulb, Plus, TriangleAlert, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { KINDS, plural, slug } from '../lib/orgs';
-import { buildDefinition, chosen, EDITIONS, FEATURES, settingsCount, type EditionKey } from '../lib/scratch';
+import { buildDefinition, chosen, EDITIONS, FEATURES, settingsCount, type EditionKey, type ScratchFile } from '../lib/scratch';
 import type { Org } from '../lib/types';
 import { addInstanceUrl, cmd, devHubs, useStore, type AddEnv } from '../state/store';
 import { useUi } from '../theme/theme';
@@ -255,7 +255,7 @@ export function Field({ id, label, children, hint }: { id: string; label: string
 }
 
 /** A whole number that can be cleared and typed freely. It settles into range when you leave it. */
-function NumberField({ id, label, value, min, max, width = 70, height, onChange }: { id?: string; label?: string; value: number; min: number; max: number; width?: number; height?: number; onChange: (n: number) => void }) {
+export function NumberField({ id, label, value, min, max, width = 70, height, onChange }: { id?: string; label?: string; value: number; min: number; max: number; width?: number; height?: number; onChange: (n: number) => void }) {
   const { t } = useUi();
   const [draft, setDraft] = useState(String(value));
   useEffect(() => setDraft(String(value)), [value]);
@@ -290,30 +290,13 @@ export function ScratchDialog() {
   const { s, act } = useStore();
   const { t } = useUi();
   const f = s.sc;
-  const fileInput = useRef<HTMLInputElement>(null);
   const hubs = devHubs(s.orgs);
   const hub = hubs.find((o) => o.username === f.hub) ?? null;
   const alias = slug(f.alias) || null;
   const creating = f.phase === 'creating';
   const close = () => act.closeDialog();
   const flex = t.dlgBtnFlex;
-  const q = f.query.trim().toLowerCase();
-  const shown = FEATURES.filter((x) => !q || x.name.toLowerCase().includes(q) || x.desc.toLowerCase().includes(q));
-  const sections = [
-    { key: 'common', label: 'Most used', items: shown.filter((x) => x.common) },
-    { key: 'all', label: 'All other features, A to Z', items: shown.filter((x) => !x.common) },
-  ].filter((g) => g.items.length);
-  const nSettings = settingsCount(f.file);
   const line = cmd.scratch(hub?.target ?? '<dev-hub>', alias, f.days, f.setDefault, f.file?.name ?? null);
-
-  const readFile = (file: File | undefined) => {
-    if (!file) return;
-    if (file.size > 64 * 1024) {
-      act.setScratch({ error: `${file.name} is too large to be a scratch org definition.` });
-      return;
-    }
-    file.text().then((text) => act.importScratchFile(text, file.name)).catch(() => act.setScratch({ error: `Couldn't read ${file.name}.` }));
-  };
 
   return (
     <Modal onClose={close} labelledBy="od-dlg-title" width={640}>
@@ -369,121 +352,15 @@ export function ScratchDialog() {
                 </Field>
               </div>
 
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                <span style={{ fontSize: 12.5, fontWeight: 600 }}>Definition file</span>
-                <input
-                  ref={fileInput}
-                  id="od-sc-file"
-                  type="file"
-                  accept=".json,application/json"
-                  aria-label="Definition file"
-                  onChange={(e) => {
-                    readFile(e.target.files?.[0]);
-                    e.target.value = '';
-                  }}
-                  style={srOnly}
-                  tabIndex={-1}
-                />
-                {f.file ? (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 8px 8px 12px', borderRadius: t.cardRadius, background: t.fieldBg, border: t.fieldBorder }}>
-                    <FileJson size={18} strokeWidth={1.8} aria-hidden style={{ color: t.accentText, flex: '0 0 auto' }} />
-                    <span style={{ display: 'flex', flexDirection: 'column', minWidth: 0, flex: 1 }}>
-                      <span style={{ fontSize: 13, fontWeight: 600, overflowWrap: 'anywhere' }}>{f.file.name}</span>
-                      <span style={{ fontSize: 12, color: t.text2 }}>
-                        Edition and features below come from the file. {nSettings ? `It also sets ${plural(nSettings, 'org setting', 'org settings')}.` : ''}
-                      </span>
-                    </span>
-                    <SecondaryButton onClick={() => fileInput.current?.click()} style={{ height: 28, fontSize: 12.5 }}>
-                      Replace
-                    </SecondaryButton>
-                    <IconButton label={`Stop using ${f.file.name}`} onClick={() => act.setScratch({ file: null, features: [], edition: 'developer' })} style={{ width: 28, height: 28 }}>
-                      <X size={13} strokeWidth={2.2} aria-hidden />
-                    </IconButton>
-                  </div>
-                ) : (
-                  <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
-                    <SecondaryButton onClick={() => fileInput.current?.click()}>
-                      <FileJson size={15} strokeWidth={1.9} aria-hidden />
-                      Import a definition file…
-                    </SecondaryButton>
-                    <span style={{ fontSize: 12, color: t.text2 }}>Optional. For example config/project-scratch-def.json from your project.</span>
-                  </div>
-                )}
-              </div>
-
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <span style={{ fontSize: 12.5, fontWeight: 600, flex: 1 }}>
-                    Features <span style={{ fontWeight: 500, color: t.text2 }}>{f.features.length ? `· ${f.features.length} chosen` : '· optional'}</span>
-                  </span>
-                  <label style={{ display: 'flex', alignItems: 'center', ...fieldStyle(t), width: 220, height: 28 }}>
-                    <span style={srOnly}>Search features</span>
-                    <input type="search" value={f.query} onChange={(e) => act.setScratch({ query: e.target.value })} placeholder={`Search ${FEATURES.length} features`} spellCheck={false} style={{ flex: 1, minWidth: 0, border: 0, padding: 0, background: 'transparent', color: t.text, fontSize: 12.5, outline: 'none' }} />
-                  </label>
-                </div>
-                {f.features.length > 0 && (
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                    {f.features.map((n) => (
-                      <span key={n} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, height: 26, padding: '0 4px 0 10px', borderRadius: 999, background: t.chipBg, color: t.accentText, fontSize: 12, fontWeight: 600 }}>
-                        {n}
-                        <button type="button" onClick={() => act.toggleFeature(n)} aria-label={`Remove ${n}`} style={{ width: 20, height: 20, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', border: 0, borderRadius: 999, background: 'transparent', color: 'inherit' }}>
-                          <X size={12} strokeWidth={2.4} aria-hidden />
-                        </button>
-                      </span>
-                    ))}
-                  </div>
-                )}
-                <div role="group" aria-label="Features" style={{ maxHeight: 260, overflowY: 'auto', padding: '2px 10px', borderRadius: t.cardRadius, background: t.fieldBg, border: t.fieldBorder }}>
-                  {sections.map((g) => (
-                    <div key={g.key}>
-                      <div style={{ padding: '10px 2px 4px', fontSize: 11.5, fontWeight: 600, color: t.text2 }}>{g.label}</div>
-                      {g.items.map((x) => {
-                        const entry = chosen(f.features, x.name);
-                        return (
-                          <div key={x.name} style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 30, padding: '2px 2px' }}>
-                            <label title={x.desc || undefined} style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 10, padding: '4px 0', fontSize: 13 }}>
-                              <input type="checkbox" checked={!!entry} onChange={() => act.toggleFeature(x.name)} style={{ width: 15, height: 15, margin: 0, accentColor: t.accent, flex: '0 0 auto' }} />
-                              <span style={{ flex: '0 1 auto', minWidth: 0, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                                {x.name}
-                                {x.number && !entry && <span style={{ fontWeight: 400, color: t.text2 }}>:number</span>}
-                              </span>
-                              {x.desc && <span style={{ flex: '1 1 0', minWidth: 0, color: t.text2, fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{x.desc}</span>}
-                            </label>
-                            {x.number && entry && (
-                              <NumberField label={`${x.name} number`} value={Number(entry.split(':')[1]) || 1} min={1} max={999_999_999} width={86} height={28} onChange={(n) => act.setFeatureNumber(x.name, n)} />
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  ))}
-                  {!shown.length && <div style={{ padding: '14px 2px', fontSize: 12.5, color: t.text2 }}>No listed feature matches. You can add it by name below.</div>}
-                </div>
-                <div style={{ display: 'flex', gap: 8 }}>
-                  <label htmlFor="od-sc-custom" style={srOnly}>
-                    Add a feature by name
-                  </label>
-                  <input
-                    id="od-sc-custom"
-                    type="text"
-                    value={f.custom}
-                    spellCheck={false}
-                    onChange={(e) => act.setScratch({ custom: e.target.value, error: null })}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        act.addCustomFeature();
-                      }
-                    }}
-                    placeholder="Another feature by name, like MaxCustomLabels:5"
-                    style={{ ...fieldStyle(t), flex: 1 }}
-                  />
-                  <SecondaryButton onClick={() => act.addCustomFeature()} disabled={!f.custom.trim()}>
-                    <Plus size={14} strokeWidth={2.2} aria-hidden />
-                    Add
-                  </SecondaryButton>
-                </div>
-              </div>
+              <DefinitionFields
+                id="od-sc"
+                form={f}
+                onPatch={(patch) => act.setScratch(patch)}
+                onToggle={(name) => act.toggleFeature(name)}
+                onNumber={(name, n) => act.setFeatureNumber(name, n)}
+                onAddCustom={() => act.addCustomFeature()}
+                onFile={(text, name) => act.importScratchFile(text, name)}
+              />
 
               <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
                 <input type="checkbox" checked={f.setDefault} onChange={() => act.setScratch({ setDefault: !f.setDefault })} style={{ width: 15, height: 15, margin: 0, accentColor: t.accent }} />
@@ -527,6 +404,178 @@ export function ScratchDialog() {
         </Footer>
       </form>
     </Modal>
+  );
+}
+
+/** What a scratch org definition is made from: the edition, a definition file and features. */
+export interface DefinitionForm {
+  edition: EditionKey;
+  features: string[];
+  file: ScratchFile | null;
+  /** The feature search. */
+  query: string;
+  /** A feature typed by name. */
+  custom: string;
+}
+
+/**
+ * The definition file and features of a scratch org form, shared by New scratch org
+ * and the pool editor. `onPatch` also sets or clears the form's error.
+ */
+export function DefinitionFields({
+  id,
+  form: f,
+  onPatch,
+  onToggle,
+  onNumber,
+  onAddCustom,
+  onFile,
+}: {
+  id: string;
+  form: DefinitionForm;
+  onPatch: (patch: Partial<DefinitionForm> & { error?: string | null }) => void;
+  onToggle: (name: string) => void;
+  onNumber: (name: string, n: number) => void;
+  onAddCustom: () => void;
+  onFile: (text: string, name: string) => void;
+}) {
+  const { t } = useUi();
+  const fileInput = useRef<HTMLInputElement>(null);
+  const q = f.query.trim().toLowerCase();
+  const shown = FEATURES.filter((x) => !q || x.name.toLowerCase().includes(q) || x.desc.toLowerCase().includes(q));
+  const sections = [
+    { key: 'common', label: 'Most used', items: shown.filter((x) => x.common) },
+    { key: 'all', label: 'All other features, A to Z', items: shown.filter((x) => !x.common) },
+  ].filter((g) => g.items.length);
+  const nSettings = settingsCount(f.file);
+
+  const readFile = (file: File | undefined) => {
+    if (!file) return;
+    if (file.size > 64 * 1024) {
+      onPatch({ error: `${file.name} is too large to be a scratch org definition.` });
+      return;
+    }
+    file.text().then((text) => onFile(text, file.name)).catch(() => onPatch({ error: `Couldn't read ${file.name}.` }));
+  };
+
+  return (
+    <>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <span style={{ fontSize: 12.5, fontWeight: 600 }}>Definition file</span>
+        <input
+          ref={fileInput}
+          id={`${id}-file`}
+          type="file"
+          accept=".json,application/json"
+          aria-label="Definition file"
+          onChange={(e) => {
+            readFile(e.target.files?.[0]);
+            e.target.value = '';
+          }}
+          style={srOnly}
+          tabIndex={-1}
+        />
+        {f.file ? (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 8px 8px 12px', borderRadius: t.cardRadius, background: t.fieldBg, border: t.fieldBorder }}>
+            <FileJson size={18} strokeWidth={1.8} aria-hidden style={{ color: t.accentText, flex: '0 0 auto' }} />
+            <span style={{ display: 'flex', flexDirection: 'column', minWidth: 0, flex: 1 }}>
+              <span style={{ fontSize: 13, fontWeight: 600, overflowWrap: 'anywhere' }}>{f.file.name}</span>
+              <span style={{ fontSize: 12, color: t.text2 }}>
+                Edition and features below come from the file. {nSettings ? `It also sets ${plural(nSettings, 'org setting', 'org settings')}.` : ''}
+              </span>
+            </span>
+            <SecondaryButton onClick={() => fileInput.current?.click()} style={{ height: 28, fontSize: 12.5 }}>
+              Replace
+            </SecondaryButton>
+            <IconButton label={`Stop using ${f.file.name}`} onClick={() => onPatch({ file: null, features: [], edition: 'developer' })} style={{ width: 28, height: 28 }}>
+              <X size={13} strokeWidth={2.2} aria-hidden />
+            </IconButton>
+          </div>
+        ) : (
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
+            <SecondaryButton onClick={() => fileInput.current?.click()}>
+              <FileJson size={15} strokeWidth={1.9} aria-hidden />
+              Import a definition file…
+            </SecondaryButton>
+            <span style={{ fontSize: 12, color: t.text2 }}>Optional. For example config/project-scratch-def.json from your project.</span>
+          </div>
+        )}
+      </div>
+
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <span style={{ fontSize: 12.5, fontWeight: 600, flex: 1 }}>
+            Features <span style={{ fontWeight: 500, color: t.text2 }}>{f.features.length ? `· ${f.features.length} chosen` : '· optional'}</span>
+          </span>
+          <label style={{ display: 'flex', alignItems: 'center', ...fieldStyle(t), width: 220, height: 28 }}>
+            <span style={srOnly}>Search features</span>
+            <input type="search" value={f.query} onChange={(e) => onPatch({ query: e.target.value })} placeholder={`Search ${FEATURES.length} features`} spellCheck={false} style={{ flex: 1, minWidth: 0, border: 0, padding: 0, background: 'transparent', color: t.text, fontSize: 12.5, outline: 'none' }} />
+          </label>
+        </div>
+        {f.features.length > 0 && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {f.features.map((n) => (
+              <span key={n} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, height: 26, padding: '0 4px 0 10px', borderRadius: 999, background: t.chipBg, color: t.accentText, fontSize: 12, fontWeight: 600 }}>
+                {n}
+                <button type="button" onClick={() => onToggle(n)} aria-label={`Remove ${n}`} style={{ width: 20, height: 20, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', border: 0, borderRadius: 999, background: 'transparent', color: 'inherit' }}>
+                  <X size={12} strokeWidth={2.4} aria-hidden />
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+        <div role="group" aria-label="Features" style={{ maxHeight: 260, overflowY: 'auto', padding: '2px 10px', borderRadius: t.cardRadius, background: t.fieldBg, border: t.fieldBorder }}>
+          {sections.map((g) => (
+            <div key={g.key}>
+              <div style={{ padding: '10px 2px 4px', fontSize: 11.5, fontWeight: 600, color: t.text2 }}>{g.label}</div>
+              {g.items.map((x) => {
+                const entry = chosen(f.features, x.name);
+                return (
+                  <div key={x.name} style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 30, padding: '2px 2px' }}>
+                    <label title={x.desc || undefined} style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 10, padding: '4px 0', fontSize: 13 }}>
+                      <input type="checkbox" checked={!!entry} onChange={() => onToggle(x.name)} style={{ width: 15, height: 15, margin: 0, accentColor: t.accent, flex: '0 0 auto' }} />
+                      <span style={{ flex: '0 1 auto', minWidth: 0, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        {x.name}
+                        {x.number && !entry && <span style={{ fontWeight: 400, color: t.text2 }}>:number</span>}
+                      </span>
+                      {x.desc && <span style={{ flex: '1 1 0', minWidth: 0, color: t.text2, fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{x.desc}</span>}
+                    </label>
+                    {x.number && entry && (
+                      <NumberField label={`${x.name} number`} value={Number(entry.split(':')[1]) || 1} min={1} max={999_999_999} width={86} height={28} onChange={(n) => onNumber(x.name, n)} />
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          ))}
+          {!shown.length && <div style={{ padding: '14px 2px', fontSize: 12.5, color: t.text2 }}>No listed feature matches. You can add it by name below.</div>}
+        </div>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <label htmlFor={`${id}-custom`} style={srOnly}>
+            Add a feature by name
+          </label>
+          <input
+            id={`${id}-custom`}
+            type="text"
+            value={f.custom}
+            spellCheck={false}
+            onChange={(e) => onPatch({ custom: e.target.value, error: null })}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                onAddCustom();
+              }
+            }}
+            placeholder="Another feature by name, like MaxCustomLabels:5"
+            style={{ ...fieldStyle(t), flex: 1 }}
+          />
+          <SecondaryButton onClick={onAddCustom} disabled={!f.custom.trim()}>
+            <Plus size={14} strokeWidth={2.2} aria-hidden />
+            Add
+          </SecondaryButton>
+        </div>
+      </div>
+    </>
   );
 }
 

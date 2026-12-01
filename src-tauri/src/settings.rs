@@ -30,6 +30,11 @@ pub struct Settings {
     pub app_icon: String,
     /// Show the sidebar as a slim column of icons.
     pub sidebar_collapsed: bool,
+    /// How many days before a scratch org expires to remind about it: 0 (off), 1, 3 or 7.
+    pub expiry_reminder_days: u8,
+    /// Expiry reminders the person dismissed, by username: the org's expiry date and
+    /// the reminder ("soon", or "last" for its last day), like "2026-12-03/soon".
+    pub expiry_dismissed: BTreeMap<String, String>,
 }
 
 impl Default for Settings {
@@ -46,8 +51,30 @@ impl Default for Settings {
             group_by_type: true,
             app_icon: crate::icon::DEFAULT.into(),
             sidebar_collapsed: false,
+            expiry_reminder_days: 3,
+            expiry_dismissed: BTreeMap::new(),
         }
     }
+}
+
+/// The reminder choices: off, or 1, 3 or 7 days before a scratch org expires.
+pub const REMINDER_DAYS: &[u8] = &[0, 1, 3, 7];
+
+/// A dismissed reminder: "YYYY-MM-DD/soon" or "YYYY-MM-DD/last".
+fn dismissal_ok(user: &str, v: &str) -> bool {
+    let Some((date, stage)) = v.split_once('/') else {
+        return false;
+    };
+    let b = date.as_bytes();
+    let date_ok = b.len() == 10
+        && b.iter().enumerate().all(|(i, c)| {
+            if i == 4 || i == 7 {
+                *c == b'-'
+            } else {
+                c.is_ascii_digit()
+            }
+        });
+    date_ok && (stage == "soon" || stage == "last") && crate::sf::check_target(user).is_ok()
 }
 
 impl Settings {
@@ -86,6 +113,13 @@ impl Settings {
             self.app_icon = crate::icon::DEFAULT.into();
         }
         self.categories.retain(|_, v| v == "prod" || v == "dev");
+        if !REMINDER_DAYS.contains(&self.expiry_reminder_days) {
+            self.expiry_reminder_days = 3;
+        }
+        self.expiry_dismissed.retain(|u, v| dismissal_ok(u, v));
+        if self.expiry_dismissed.len() > 500 {
+            self.expiry_dismissed = self.expiry_dismissed.into_iter().take(500).collect();
+        }
         self
     }
 }
@@ -120,5 +154,35 @@ mod tests {
         assert!(s.group_by_type);
         assert_eq!(s.app_icon, "orgs");
         assert!(!s.sidebar_collapsed);
+        assert_eq!(s.expiry_reminder_days, 3);
+        assert!(s.expiry_dismissed.is_empty());
+    }
+
+    #[test]
+    fn keeps_only_known_reminder_values() {
+        let mut s = Settings {
+            expiry_reminder_days: 5,
+            ..Settings::default()
+        };
+        for (u, v) in [
+            ("a@b.c", "2026-12-03/soon"),
+            ("d@e.f", "2026-12-03/last"),
+            ("g@h.i", "2026-12-03/later"),
+            ("j@k.l", "12-03-2026/soon"),
+            ("--bad", "2026-12-03/soon"),
+        ] {
+            s.expiry_dismissed.insert(u.into(), v.into());
+        }
+        let s = s.sanitized();
+        assert_eq!(s.expiry_reminder_days, 3);
+        assert_eq!(
+            s.expiry_dismissed.keys().collect::<Vec<_>>(),
+            vec!["a@b.c", "d@e.f"]
+        );
+        let off = Settings {
+            expiry_reminder_days: 0,
+            ..Settings::default()
+        };
+        assert_eq!(off.sanitized().expiry_reminder_days, 0);
     }
 }

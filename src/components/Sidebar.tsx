@@ -6,6 +6,7 @@ import { useUi } from '../theme/theme';
 import { nameBreaks } from '../lib/orgs';
 import type { WindowButtons } from '../lib/types';
 import { AppIcon, KindAvatar, StatusDot } from './ui';
+import { ReminderDot, useReminderNote } from './Pools';
 
 /** Every page, in sidebar order. Command-1 to Command-7 (Ctrl+1 to Ctrl+7 on Windows) open them. */
 export const PAGES: { view: View; label: string; Icon: typeof Table2 }[] = [
@@ -101,6 +102,7 @@ export function Sidebar() {
   const appLine = appUpdate ? 'Update available' : `Version ${s.appVersion || '…'}`;
   const cliLine = s.cliUpd.state === 'available' ? 'Update available' : s.cli?.version ? `Version ${s.cli.version}` : 'Not found';
   const anyUpdate = appUpdate || s.cliUpd.state === 'available';
+  const reminder = useReminderNote();
 
   /** Windows marks the current page with a short accent bar. */
   const pill = <span aria-hidden style={{ position: 'absolute', left: 0, top: '50%', width: 3, height: 16, marginTop: -8, borderRadius: 2, background: t.navPill }} />;
@@ -186,9 +188,10 @@ export function Sidebar() {
             </button>
             <span aria-hidden style={{ width: 28, height: 1, margin: '6px 0', background: t.sideDivider, opacity: 0.6 }} />
             {PAGES.map(({ view, label, Icon }, i) => (
-              <RailButton key={view} label={view === 'connections' ? `${label}, ${s.orgs.length}` : label} tip={`${label} (${pageShortcut(mac, i)})`} current={s.view === view} onClick={() => act.showView(view)}>
+              <RailButton key={view} label={view === 'connections' ? `${label}, ${s.orgs.length}${reminder ? `. ${reminder}` : ''}` : label} tip={`${label} (${pageShortcut(mac, i)})`} current={s.view === view} onClick={() => act.showView(view)}>
                 {!mac && s.view === view && pill}
                 <Icon size={RAIL_ICON} strokeWidth={1.8} aria-hidden />
+                {view === 'connections' && <ReminderDot corner />}
               </RailButton>
             ))}
             <div style={{ flex: '1 1 24px', alignSelf: 'stretch' }} />
@@ -246,6 +249,7 @@ export function Sidebar() {
               <NavItem key={view} current={s.view === view} onClick={() => act.showView(view)} pill={pill} title={`${label} (${pageShortcut(mac, i)})`}>
                 <Icon size={16} strokeWidth={1.8} aria-hidden />
                 <span style={{ flex: 1 }}>{label}</span>
+                {view === 'connections' && <ReminderDot />}
                 {view === 'connections' && <span style={{ fontSize: 12, fontWeight: 500, opacity: 0.85 }}>{s.orgs.length}</span>}
               </NavItem>
             ))}

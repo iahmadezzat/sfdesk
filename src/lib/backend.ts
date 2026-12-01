@@ -6,6 +6,7 @@
 import type { AppUpdate, CliInfo, Ran, Settings, WindowButtons } from './types';
 import type { Cell } from './soql';
 import type { Exported, OpenedFile, TransferConnection } from './transfer';
+import type { Pool, PoolInput } from './pools';
 
 export type SaveKind = 'csv' | 'json' | 'log';
 
@@ -97,6 +98,24 @@ export interface Backend {
 
   settingsGet(): Promise<Settings>;
   settingsSet(settings: Settings): Promise<Settings>;
+
+  /** Scratch org pools (src-tauri/src/pools.rs). Each call that changes them returns every pool. */
+  poolsList(): Promise<Pool[]>;
+  poolSave(pool: PoolInput): Promise<Pool[]>;
+  /** Forgets a pool. Its orgs stay as connections. */
+  poolDelete(id: string): Promise<Pool[]>;
+  /** Hands out one of a pool's orgs: it leaves the pool. */
+  poolTake(id: string, username: string): Promise<Pool[]>;
+  /** Drops orgs that expired or were deleted outside sfDesk from every pool. */
+  poolForget(usernames: string[]): Promise<Pool[]>;
+  /** Creates one org for a pool from its saved definition and adds it to the pool. `replacing` names a pool org about to expire. */
+  poolCreateOrg(id: string, alias: string, replacing: string | null): Promise<Ran>;
+  /** Stops waiting for the pool org being created. */
+  poolFillStop(): Promise<void>;
+  /** Deletes one of a pool's orgs for good (`sf org delete scratch`) and drops it from the pool. */
+  poolDeleteOrg(id: string, username: string): Promise<Ran>;
+  /** A system notification about scratch orgs that expire soon. The core writes the text. */
+  expiryNotify(orgs: { name: string; daysLeft: number }[]): Promise<void>;
 }
 
 export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -211,6 +230,16 @@ async function tauriBackend(): Promise<Backend> {
 
     settingsGet: () => invoke('settings_get'),
     settingsSet: (settings) => invoke('settings_set', { settings }),
+
+    poolsList: () => invoke('pools_list'),
+    poolSave: (pool) => invoke('pool_save', { pool }),
+    poolDelete: (id) => invoke('pool_delete', { id }),
+    poolTake: (id, username) => invoke('pool_take', { id, username }),
+    poolForget: (usernames) => invoke('pool_forget', { usernames }),
+    poolCreateOrg: (id, alias, replacing) => invoke('pool_create_org', { id, alias, replacing }),
+    poolFillStop: () => invoke('pool_fill_stop'),
+    poolDeleteOrg: (id, username) => invoke('pool_delete_org', { id, username }),
+    expiryNotify: (orgs) => invoke('expiry_notify', { orgs }),
   };
 }
 

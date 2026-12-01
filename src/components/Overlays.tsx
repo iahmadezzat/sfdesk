@@ -6,6 +6,7 @@ import { ACCENTS, type AccentKey } from '../theme/tokens';
 import { useUi } from '../theme/theme';
 import { sidebarPopLeft } from './Sidebar';
 import { APP_ICONS, AppIcon, KindAvatar, PopHeader, Popover, Spinner, StatusDot, Switch } from './ui';
+import { REMINDER_CHOICES } from '../lib/reminders';
 
 /** Re-renders every 30 seconds so "2 min ago" style text stays true. */
 export function useTick(ms = 30_000) {
@@ -321,6 +322,21 @@ export function SettingsPopover() {
           })}
         </div>
         <span style={{ fontSize: 11.5, lineHeight: 1.4, color: t.text2 }}>{mac ? 'Shows in the Dock while sfDesk is open.' : 'Shows in the taskbar while sfDesk is open.'}</span>
+      </div>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <span id="od-set-remind" style={{ fontSize: 12, fontWeight: 600, color: t.text2 }}>
+          Remind me before scratch orgs expire
+        </span>
+        <div role="group" aria-labelledby="od-set-remind" style={{ alignSelf: 'flex-start', display: 'flex', flexWrap: 'wrap', gap: 2, padding: t.segPad, borderRadius: t.segRadius, background: t.segTrack }}>
+          {REMINDER_CHOICES.map((c) => {
+            const on = s.settings.expiryReminderDays === c.days;
+            return (
+              <button key={c.days} type="button" onClick={() => act.updateSettings({ expiryReminderDays: c.days })} aria-pressed={on} style={{ height: 28, padding: '0 10px', border: 0, borderRadius: t.segItemRadius, fontSize: 12.5, ...seg(on) }}>
+                {c.label}
+              </button>
+            );
+          })}
+        </div>
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', borderTop: `1px solid ${t.divider}`, paddingTop: 2 }}>
         <Switch

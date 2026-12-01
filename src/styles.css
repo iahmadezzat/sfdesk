@@ -129,9 +129,18 @@ input[type='search']::-webkit-search-cancel-button {
   text-box: trim-both cap alphabetic;
 }
 /* The Connections toolbar stays on one line. As it narrows, the search field shrinks
-   first, then New scratch org and then Add connection keep only their icons. */
+   first, then Pools, New scratch org and Add connection keep only their icons. */
 .od-toolbar {
   container-type: inline-size;
+}
+@container (max-width: 960px) {
+  .od-tb-pools {
+    width: 32px;
+    padding: 0 !important;
+  }
+  .od-tb-pools .od-tb-text {
+    display: none;
+  }
 }
 @container (max-width: 860px) {
   .od-tb-scratch {

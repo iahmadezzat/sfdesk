@@ -10,12 +10,14 @@ import { TestsView } from './components/Tests';
 import { OrgInfoView } from './components/OrgInfo';
 import { GraphqlView } from './components/GraphQL';
 import { QueryView } from './components/Query';
+import { PoolsDialog, ReminderBanner } from './components/Pools';
 import { ActivePicker, BulkBar, LastCommand, SettingsPopover, Toast, UpdatesPopover } from './components/Overlays';
 import { Sidebar, SidebarToggle, isSidebarShortcut, pageForShortcut, sidebarWidth } from './components/Sidebar';
 import { AppIcon } from './components/ui';
 import { getBackend } from './lib/backend';
 import { installScrollbars } from './lib/scrollbars';
 import { StoreProvider, useStore } from './state/store';
+import { PoolsProvider } from './state/pools';
 import { detectPlatform, type Platform } from './theme/tokens';
 import { UiProvider, makeUi, useResolvedTheme } from './theme/theme';
 
@@ -232,6 +234,7 @@ function Shell() {
                   <>
                     <Filters />
                     <ExpiredBanner />
+                    <ReminderBanner />
                     {/* Room at the bottom only while the floating selection bar is showing. */}
                     <div style={{ flex: '1 1 auto', minHeight: 0, overflow: 'auto', padding: `0 10px ${hasSelection ? 72 : 12}px` }}>
                       <OrgTable />
@@ -263,6 +266,7 @@ function Shell() {
       {s.dialog === 'about' && <AboutDialog />}
       {s.dialog === 'export' && <ExportDialog />}
       {s.dialog === 'import' && <ImportDialog />}
+      <PoolsDialog />
       {s.firstRun && <Toast />}
     </div>
   );
@@ -300,7 +304,9 @@ function FakeLights() {
 export function App() {
   return (
     <StoreProvider>
-      <Shell />
+      <PoolsProvider>
+        <Shell />
+      </PoolsProvider>
     </StoreProvider>
   );
 }

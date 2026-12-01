@@ -106,6 +106,10 @@ export interface Settings {
   groupByType: boolean;
   appIcon: 'orgs' | 'sf';
   sidebarCollapsed: boolean;
+  /** Days before a scratch org expires to remind about it: 0 (off), 1, 3 or 7. */
+  expiryReminderDays: 0 | 1 | 3 | 7;
+  /** Dismissed expiry reminders by username, like "2026-12-03/soon" (see lib/reminders.ts). */
+  expiryDismissed: Record<string, string>;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -120,6 +124,8 @@ export const DEFAULT_SETTINGS: Settings = {
   groupByType: true,
   appIcon: 'orgs',
   sidebarCollapsed: false,
+  expiryReminderDays: 3,
+  expiryDismissed: {},
 };
 
 /** A downloadable new version of sfDesk itself. */
