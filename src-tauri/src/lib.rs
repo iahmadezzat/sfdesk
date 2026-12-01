@@ -5,6 +5,7 @@ mod devtools;
 mod guard;
 mod icon;
 mod install;
+mod net;
 mod orginfo;
 mod packages;
 mod pools;

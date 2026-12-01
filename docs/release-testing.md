@@ -70,6 +70,9 @@ machine, for the first-run steps.
 - [ ] Installed with npm (`npm install -g @salesforce/cli` at an older version):
       Update runs `npm install --global @salesforce/cli@latest`.
 - [ ] Both: the version shown afterwards is the new one.
+- [ ] On a network that inspects HTTPS (company proxy, VPN or antivirus web
+      protection, with its certificate trusted by the computer), the check still
+      finds the CLI version instead of "invalid peer certificate: UnknownIssuer".
 
 ### 4. Updating sfDesk
 

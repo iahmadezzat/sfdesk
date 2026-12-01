@@ -257,7 +257,15 @@ async function tauriBackend(): Promise<Backend> {
     native: true,
     appVersion: () => getVersion(),
     async appCheckUpdate() {
-      const u = await check();
+      let u: Awaited<ReturnType<typeof check>>;
+      try {
+        u = await check();
+      } catch (e) {
+        // GitHub answered, but there is no update file: no release is published yet
+        // (or one is still being published). Either way there is nothing newer.
+        if (String(e).includes('Could not fetch a valid release JSON')) return null;
+        throw e;
+      }
       if (!u) return null;
       return {
         version: u.version,

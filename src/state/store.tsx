@@ -27,6 +27,8 @@ export interface CliUpdState {
   state: 'idle' | 'checking' | 'available' | 'updating' | 'current' | 'error';
   latest?: string;
   error?: string;
+  /** Whether the error came from checking for a version or from updating. */
+  failed?: 'check' | 'update';
 }
 
 export interface ScratchForm {
@@ -892,7 +894,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             }
             set({ cliUpd: info.version && newer(latest, info.version) ? { state: 'available', latest } : { state: 'current', latest } });
           } catch (e) {
-            set({ cliUpd: { state: 'error', error: errorText(e) } });
+            set({ cliUpd: { state: 'error', error: errorText(e), failed: 'check' } });
           }
         }
         try {
@@ -940,7 +942,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           toast(`Salesforce CLI is now version ${info.version ?? latest}`);
         } catch (e) {
           failed(line, e);
-          set({ cliUpd: { state: 'error', latest, error: errorText(e) } });
+          set({ cliUpd: { state: 'error', latest, error: errorText(e), failed: 'update' } });
         }
       },
 

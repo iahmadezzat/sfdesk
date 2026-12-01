@@ -341,7 +341,7 @@ export function UpdatesPopover() {
   if (cli.state === 'checking' || cli.state === 'idle') Object.assign(cliRow, { detail: 'Checking…', spin: true, cmd: 'sf version --json' });
   else if (cli.state === 'available') Object.assign(cliRow, { detail: `Version ${cli.latest} is available · you have ${s.cli?.version}`, btn: 'Update', act: () => act.runCliUpdate(), cmd: cliCmd });
   else if (cli.state === 'updating') Object.assign(cliRow, { detail: `Updating to ${cli.latest}, about a minute…`, bar: 'indet', cmd: cliCmd });
-  else if (cli.state === 'error') Object.assign(cliRow, { detail: `Couldn't update: ${cli.error}`, btn: 'Try again', act: () => act.checkUpdates(), err: true, cmd: cliCmd });
+  else if (cli.state === 'error') Object.assign(cliRow, { detail: cli.failed === 'check' ? (cli.error ?? "Couldn't check for a new version.") : `Couldn't update: ${cli.error}`, btn: 'Try again', act: () => act.checkUpdates(), err: true, cmd: cli.failed === 'check' ? undefined : cliCmd });
   else Object.assign(cliRow, { detail: `Up to date · version ${s.cli?.version ?? '?'}`, ok: true });
 
   return (

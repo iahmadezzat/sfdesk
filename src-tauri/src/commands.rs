@@ -182,9 +182,15 @@ pub async fn cli_locate(state: State<'_, AppState>, path: String) -> R<CliInfo> 
 #[tauri::command]
 pub async fn cli_latest() -> R<String> {
     tauri::async_runtime::spawn_blocking(|| {
-        let mut resp = ureq::get("https://registry.npmjs.org/@salesforce/cli/latest")
+        let mut resp = crate::net::agent(Some(std::time::Duration::from_secs(20)))
+            .get("https://registry.npmjs.org/@salesforce/cli/latest")
             .call()
-            .map_err(|e| SfError::Invalid(format!("Couldn't check for a new version: {e}")))?;
+            .map_err(|e| {
+                SfError::Invalid(format!(
+                    "Couldn't check npm for a new version: {}.",
+                    crate::net::why(&e)
+                ))
+            })?;
         let text = resp
             .body_mut()
             .read_to_string()

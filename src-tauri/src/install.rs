@@ -27,9 +27,10 @@ pub fn download() -> Result<PathBuf, SfError> {
     let dir = std::env::temp_dir().join(format!("sfdesk-install-{}", std::process::id()));
     std::fs::create_dir_all(&dir)?;
     let dest = dir.join(file);
-    let mut resp = ureq::get(&format!("{BASE}{file}"))
+    let mut resp = crate::net::agent(None)
+        .get(&format!("{BASE}{file}"))
         .call()
-        .map_err(|e| SfError::Invalid(format!("Download failed: {e}")))?;
+        .map_err(|e| SfError::Invalid(format!("Download failed: {}.", crate::net::why(&e))))?;
     let mut reader = resp
         .body_mut()
         .with_config()
