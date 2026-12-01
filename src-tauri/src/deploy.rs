@@ -704,6 +704,159 @@ pub fn deploy_ignore_file(project: String, file: String) -> R<Value> {
     Ok(json!({ "added": true, "line": line }))
 }
 
+// ---------------------------------------------------------------------------
+// Editing Apex in the project
+// ---------------------------------------------------------------------------
+
+/// What can be opened to edit: the type, its folder and its file's extension.
+const EDITABLE: &[(&str, &str, &str)] = &[
+    ("ApexClass", "classes", "cls"),
+    ("ApexTrigger", "triggers", "trigger"),
+];
+/// Apex code is at most 1,000,000 characters a class or trigger.
+const MAX_SOURCE: u64 = 4 * 1024 * 1024;
+
+fn editable_kind(kind: &str) -> R<(&'static str, &'static str)> {
+    EDITABLE
+        .iter()
+        .find(|(k, _, _)| *k == kind)
+        .map(|(_, folder, ext)| (*folder, *ext))
+        .ok_or_else(|| bad("sfDesk edits Apex classes and triggers."))
+}
+
+/// An Apex name: a letter, then letters, digits and underscores.
+fn check_apex_name(name: &str) -> R<String> {
+    let ok = !name.is_empty()
+        && name.len() <= 255
+        && name.starts_with(|c: char| c.is_ascii_alphabetic())
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+    if ok {
+        Ok(name.to_owned())
+    } else {
+        Err(bad(format!(
+            "\"{name}\" isn't an Apex class or trigger name."
+        )))
+    }
+}
+
+/// The file of one Apex class or trigger in the project's package folders,
+/// leaving out what .forceignore leaves out, as sf would.
+fn source_path(root: &Path, kind: &str, name: &str) -> R<PathBuf> {
+    let (folder, ext) = editable_kind(kind)?;
+    let name = check_apex_name(name)?;
+    let want = format!("{name}.{ext}").to_ascii_lowercase();
+    let ignore = Ignore::load(root);
+    for dir in package_dirs(root)? {
+        for f in walk(&root.join(&dir), true) {
+            let in_folder = f
+                .parent()
+                .and_then(Path::file_name)
+                .is_some_and(|n| n.to_string_lossy() == folder);
+            let named = f
+                .file_name()
+                .is_some_and(|n| n.to_string_lossy().to_ascii_lowercase() == want);
+            if in_folder && named && rel_to(root, &f).is_some_and(|r| !ignore.denies(&r)) {
+                return Ok(f);
+            }
+        }
+    }
+    Err(bad(format!(
+        "{name} isn't in the project. Retrieve it first to edit it here."
+    )))
+}
+
+/// An Apex file given by its path in the project, checked to be one.
+fn source_file(root: &Path, file: &str) -> R<PathBuf> {
+    let p = project_rel_path(root, file)?;
+    let real = crate::sf::real_path(&p).map_err(|_| bad("That file isn't there any more."))?;
+    let ok = real.starts_with(root)
+        && real.is_file()
+        && EDITABLE.iter().any(|(_, folder, ext)| {
+            real.extension().is_some_and(|x| x == *ext)
+                && real
+                    .parent()
+                    .and_then(Path::file_name)
+                    .is_some_and(|n| n == *folder)
+        });
+    if ok {
+        Ok(real)
+    } else {
+        Err(bad("That isn't an Apex class or trigger in the project."))
+    }
+}
+
+/// A relative path inside the project, without `..` or a drive.
+fn project_rel_path(root: &Path, file: &str) -> R<PathBuf> {
+    let f = file.trim().replace('\\', "/");
+    let ok = !f.is_empty()
+        && f.len() <= 1000
+        && !f.starts_with('/')
+        && !f.contains(':')
+        && !f.split('/').any(|s| s == ".." || s.is_empty())
+        && !f.chars().any(char::is_control);
+    if ok {
+        Ok(root.join(f))
+    } else {
+        Err(bad("That isn't a file in the project."))
+    }
+}
+
+fn read_source(p: &Path) -> R<String> {
+    if std::fs::metadata(p)?.len() > MAX_SOURCE {
+        return Err(bad("That file is too large to edit here."));
+    }
+    String::from_utf8(std::fs::read(p)?).map_err(|_| bad("That file isn't UTF-8 text."))
+}
+
+/// One Apex class or trigger from the project, to edit: `{path, text}`, the
+/// path relative to the project.
+#[tauri::command]
+pub fn deploy_source_read(project: String, kind: String, name: String) -> R<Value> {
+    let root = project_root(&project)?;
+    let p = source_path(&root, &kind, &name)?;
+    let text = read_source(&p)?;
+    Ok(json!({ "path": rel_to(&root, &p), "text": text }))
+}
+
+/// What to write: the edited text with the line endings the file had, since a
+/// text box gives back \n only.
+pub fn with_endings(text: &str, base: &str) -> String {
+    let lf = text.replace("\r\n", "\n");
+    if base.contains("\r\n") {
+        lf.replace('\n', "\r\n")
+    } else {
+        lf
+    }
+}
+
+/// Saves an edited Apex file. `base` is the text it had when opened: if the file
+/// changed since (in another editor, or a retrieve), nothing is written and the
+/// answer carries the file's text now, so nothing is lost on either side.
+#[tauri::command]
+pub fn deploy_source_save(project: String, file: String, text: String, base: String) -> R<Value> {
+    let root = project_root(&project)?;
+    let p = source_file(&root, &file)?;
+    if text.len() as u64 > MAX_SOURCE {
+        return Err(bad("That's too much text for one Apex file."));
+    }
+    let now = read_source(&p)?;
+    if now != base {
+        return Ok(json!({ "saved": false, "changed": true, "text": now }));
+    }
+    let out = with_endings(&text, &base);
+    if out == now {
+        return Ok(json!({ "saved": true, "changed": false, "text": now }));
+    }
+    let dir = p.parent().ok_or_else(|| bad("That file has no folder."))?;
+    // Written beside it first, so a failed write never leaves half a file.
+    let tmp = dir.join(format!(".sfdesk-{}.tmp", std::process::id()));
+    std::fs::write(&tmp, &out)?;
+    std::fs::rename(&tmp, &p).inspect_err(|_| {
+        let _ = std::fs::remove_file(&tmp);
+    })?;
+    Ok(json!({ "saved": true, "changed": false, "text": out }))
+}
+
 /// package.xml files in the project: in its root and its manifest folder.
 #[tauri::command]
 pub fn manifest_list(project: String) -> R<Vec<String>> {
@@ -2731,6 +2884,71 @@ mod tests {
         .is_err());
         assert!(deploy_ignore_file(project.clone(), "force-app".into()).is_err());
         assert!(deploy_ignore_file(project.clone(), "missing.xml".into()).is_err());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn edits_apex_in_the_project() {
+        let base = std::env::temp_dir().join(format!("sfdesk-edit-{}", std::process::id()));
+        let root = base.join("proj");
+        let classes = root.join("force-app/main/default/classes");
+        let skipped = root.join("force-app/main/default/old/classes");
+        std::fs::create_dir_all(&classes).unwrap();
+        std::fs::create_dir_all(&skipped).unwrap();
+        std::fs::create_dir_all(root.join("force-app/main/default/triggers")).unwrap();
+        std::fs::write(
+            root.join("sfdx-project.json"),
+            r#"{"packageDirectories":[{"path":"force-app","default":true}]}"#,
+        )
+        .unwrap();
+        std::fs::write(root.join(".forceignore"), "**/old/**\n").unwrap();
+        std::fs::write(classes.join("Foo.cls"), "public class Foo {\r\n}\r\n").unwrap();
+        std::fs::write(skipped.join("Bar.cls"), "public class Bar {}").unwrap();
+        let project = root.to_string_lossy().to_string();
+
+        let r = deploy_source_read(project.clone(), "ApexClass".into(), "foo".into()).unwrap();
+        let path = "force-app/main/default/classes/Foo.cls";
+        assert_eq!(r["path"], json!(path));
+        let base_text = r["text"].as_str().unwrap().to_owned();
+        assert!(deploy_source_read(project.clone(), "ApexClass".into(), "Bar".into()).is_err());
+        assert!(deploy_source_read(project.clone(), "ApexPage".into(), "Foo".into()).is_err());
+        assert!(deploy_source_read(project.clone(), "ApexClass".into(), "../Foo".into()).is_err());
+
+        // Saved with the file's own line endings.
+        let edited = "public class Foo {\n    // hi\n}\n".to_string();
+        let saved =
+            deploy_source_save(project.clone(), path.into(), edited, base_text.clone()).unwrap();
+        assert_eq!(saved["saved"], json!(true));
+        let on_disk = std::fs::read_to_string(classes.join("Foo.cls")).unwrap();
+        assert_eq!(on_disk, "public class Foo {\r\n    // hi\r\n}\r\n");
+
+        // Changed since it was opened: nothing is written.
+        let stale =
+            deploy_source_save(project.clone(), path.into(), "x".into(), base_text).unwrap();
+        assert_eq!(
+            stale,
+            json!({ "saved": false, "changed": true, "text": on_disk })
+        );
+        assert_eq!(
+            std::fs::read_to_string(classes.join("Foo.cls")).unwrap(),
+            on_disk
+        );
+
+        // Only Apex files inside the project.
+        assert!(deploy_source_save(
+            project.clone(),
+            "sfdx-project.json".into(),
+            "x".into(),
+            "".into()
+        )
+        .is_err());
+        assert!(deploy_source_save(
+            project.clone(),
+            "../proj/force-app/main/default/classes/Foo.cls".into(),
+            "x".into(),
+            on_disk.clone()
+        )
+        .is_err());
         let _ = std::fs::remove_dir_all(&base);
     }
 

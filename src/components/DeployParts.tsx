@@ -2,7 +2,7 @@
 // files and their diff, and a deploy's progress and results, which the
 // Deployment status tab shows too.
 
-import { ChevronDown, ChevronRight, CircleCheck, CircleSlash, CircleX, FileDiff, FilePlus2, FileMinus2, FileText, TriangleAlert } from 'lucide-react';
+import { ChevronDown, ChevronRight, CircleCheck, CircleSlash, CircleX, FileDiff, FilePlus2, FileMinus2, FileText, Pencil, TriangleAlert } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import {
   fileProblem,
@@ -35,7 +35,8 @@ import { useUi } from '../theme/theme';
 import { getBackend } from '../lib/backend';
 import { ErrorAlert, Placeholder, RunError } from './Page';
 import { Badge, Meter, SearchField, Section, ago, stamp } from './Panels';
-import { SecondaryButton, Spinner } from './ui';
+import { EDITABLE } from './DeployEdit';
+import { IconButton, SecondaryButton, Spinner } from './ui';
 import { errorText, type Org } from '../lib/types';
 import { useStore } from '../state/store';
 
@@ -75,6 +76,8 @@ export function Picker({
   org,
   emptyText,
   sortCommon,
+  onEdit,
+  editing,
 }: {
   nodes: TypeNode[];
   picked: Picked;
@@ -84,6 +87,10 @@ export function Picker({
   org: Org | null;
   emptyText: ReactNode;
   sortCommon: boolean;
+  /** Opens an Apex class or trigger to edit; left out where files can't be edited. */
+  onEdit?: (type: string, name: string) => void;
+  /** The file being read to edit. */
+  editing?: string | null;
 }) {
   const { t } = useUi();
   const [open, setOpen] = useState<Set<string>>(new Set());
@@ -196,6 +203,11 @@ export function Picker({
                                 </Badge>
                               )}
                               {m.modified && <span style={{ flex: '0 0 auto', fontSize: 11.5, color: t.text2 }}>{ago(m.modified)}</span>}
+                              {onEdit && EDITABLE.includes(n.name) && (
+                                <IconButton label={`Edit ${m.name}`} onClick={() => onEdit(n.name, m.name)} disabled={!!editing} style={{ width: 24, height: 24, margin: '-2px -4px -2px 0' }}>
+                                  {editing === m.name ? <Spinner size={11} /> : <Pencil size={13} strokeWidth={2} />}
+                                </IconButton>
+                              )}
                             </label>
                           );
                         })}

@@ -20,7 +20,7 @@ import { runLine } from './analyzer';
 import { mockBuildList, mockBuildReport, mockInstallReport, mockPackageList, mockPromote, mockStartBuild, mockStartInstall, mockVersions } from './mock-packages';
 import { MOCK_HOME, MOCK_PROJECT, mockProject, mockRules, mockRunResults, mockSource as mockAnalyzerSource } from './mock-analyzer';
 import { MOCK_CONTACTS, MOCK_PICKED, mockAbort, mockCheck, mockCloseFile, mockFinishExport, mockJob, mockOpenFile, mockResults, mockStartExport, mockStartImport } from './mock-dataio';
-import { mockCancelDeploy, mockCancelSeeded, mockCompare, mockCompareClose, mockCompareFile, mockDeployStatus, mockHistory, mockInventory, mockManifestList, mockManifestRead, mockMembers, mockQuickDeploy, mockRetrieve, mockStartDeploy, mockTypes } from './mock-deploy';
+import { mockCancelDeploy, mockCancelSeeded, mockCompare, mockCompareClose, mockCompareFile, mockDeployStatus, mockHistory, mockInventory, mockManifestList, mockManifestRead, mockMembers, mockQuickDeploy, mockRetrieve, mockSourceRead, mockSourceSave, mockStartDeploy, mockTypes } from './mock-deploy';
 import { DAY, type RawOrg } from './orgs';
 import { oneLine, parseSelect } from './soql';
 import type { ImportItem } from './transfer';
@@ -962,6 +962,14 @@ export function mockBackend(): Backend {
         fail(`Unexpected child metadata [${stray}] found for parent type [CustomObjectTranslation]`, 'TypeInferenceError');
       }
       return ran(`cd ${project} && sf project generate manifest --source-dir force-app --source-dir utils --output-dir "<temporary folder>" --name inventory.xml --json`, 900, mockInventory());
+    },
+    async deploySourceRead(_project, kind, name) {
+      await wait(200);
+      return mockSourceRead(kind, name) ?? fail(`${name} isn't in the project. Retrieve it first to edit it here.`);
+    },
+    async deploySourceSave(_project, file, text, base) {
+      await wait(250);
+      return mockSourceSave(file, text, base) ?? fail('That isn’t an Apex class or trigger in the project.');
     },
     async deployIgnoreFile(project, file) {
       await wait(150);

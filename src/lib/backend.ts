@@ -213,6 +213,10 @@ export interface Backend {
 
   /** Every component in the project's package folders. Result: {items, packageDirs}. */
   deployInventory(project: string): Promise<Ran>;
+  /** One Apex class or trigger from the project, to edit: its path in the project and its text. */
+  deploySourceRead(project: string, kind: string, name: string): Promise<{ path: string; text: string }>;
+  /** Saves an edited Apex file, unless it changed since it was opened as `base`: then `changed` and its text now. */
+  deploySourceSave(project: string, file: string, text: string, base: string): Promise<{ saved: boolean; changed: boolean; text: string }>;
   /** Adds a project file sf can't read to the project's .forceignore, so sf skips it. */
   deployIgnoreFile(project: string, file: string): Promise<{ added: boolean; line: string }>;
   /** The package.xml files in the project: in manifest/ and at its root. */
@@ -526,6 +530,8 @@ async function tauriBackend(): Promise<Backend> {
     dataExportFinish: (id) => invoke('data_export_finish', { id }),
     deployInventory: (project) => invoke('deploy_inventory', { project }),
     deployIgnoreFile: (project, file) => invoke('deploy_ignore_file', { project, file }),
+    deploySourceRead: (project, kind, name) => invoke('deploy_source_read', { project, kind, name }),
+    deploySourceSave: (project, file, text, base) => invoke('deploy_source_save', { project, file, text, base }),
     manifestList: (project) => invoke('manifest_list', { project }),
     manifestRead: (project, file) => invoke('manifest_read', { project, file }),
     manifestSave: (project, file, items, version, replace) => invoke('manifest_save', { project, file, items, version, replace }),

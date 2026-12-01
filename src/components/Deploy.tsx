@@ -48,6 +48,7 @@ import { useWidth } from './AnalyzerResults';
 import { tilde } from './Analyzer';
 import { Footer, Modal, Note } from './Dialogs';
 import { CompareSummary, DeployDetails, DeployHeadline, DiffView, FileList, Picker, ProjectError, RetrieveDetails, membersFrom, type TypeNode } from './DeployParts';
+import { EDITABLE, EditPanel, asTyped, fileName, isDirty, type EditableKind, type OpenFile } from './DeployEdit';
 import { DeployStatusView, QuickDeploy, useCancelDeploy } from './DeployStatus';
 import { savedProject, useProject } from './Packages';
 import { ErrorAlert, MenuButton, NoConnection, PageShell, Placeholder, RunError, useCopy, useRemembered } from './Page';
@@ -58,7 +59,7 @@ import { CloseButton, CmdLine, IconButton, PrimaryButton, SecondaryButton, Spinn
 const POLL_MS = 3000;
 
 type Tab = 'deploy' | 'retrieve' | 'status';
-type Panel = 'picked' | 'compare' | 'result';
+type Panel = 'picked' | 'compare' | 'result' | 'edit';
 
 interface Prefs {
   tab: Tab;
@@ -117,7 +118,11 @@ export function DeployView({ visible }: { visible: boolean }) {
   const [picked, setPicked] = useState<Picked>({});
   const [panel, setPanel] = useState<Panel>('picked');
   const [pickerHidden, setPickerHidden] = useState(false);
-  const [dialog, setDialog] = useState<'deploy' | 'retrieve' | 'save' | null>(null);
+  const [dialog, setDialog] = useState<'deploy' | 'retrieve' | 'save' | 'deployFile' | null>(null);
+  // An Apex file open to edit, and what to do once unsaved edits may be dropped.
+  const [editing, setEditing] = useState<OpenFile | null>(null);
+  const [readingFile, setReadingFile] = useState<string | null>(null);
+  const [askDiscard, setAskDiscard] = useState<(() => void) | null>(null);
   const [statusRefresh, setStatusRefresh] = useState(0);
   const [statusFocus, setStatusFocus] = useState<{ id: string; n: number } | null>(null);
   const [runningCount, setRunningCount] = useState(0);
@@ -206,6 +211,51 @@ export function DeployView({ visible }: { visible: boolean }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [active?.username],
   );
+
+  // ---- editing Apex ------------------------------------------------------------------
+
+  /** Runs `then` now, or after asking when the open file has unsaved edits. */
+  const leaveEdits = (then: () => void) => {
+    if (editing && isDirty(editing)) setAskDiscard(() => then);
+    else then();
+  };
+
+  const editFile = (kind: string, name: string) => {
+    if (!projectPath || !EDITABLE.includes(kind)) return;
+    if (editing && editing.kind === kind && editing.name.toLowerCase() === name.toLowerCase()) {
+      setPanel('edit');
+      return;
+    }
+    const path = projectPath;
+    leaveEdits(async () => {
+      setReadingFile(name);
+      try {
+        const b = await getBackend();
+        const r = await b.deploySourceRead(path, kind, name);
+        setEditing({ kind: kind as EditableKind, name, path: r.path, base: r.text, text: asTyped(r.text) });
+        setPanel('edit');
+      } catch (e) {
+        act.toast(errorText(e), 'error');
+      } finally {
+        setReadingFile(null);
+      }
+    });
+  };
+
+  const closeFile = () =>
+    leaveEdits(() => {
+      setEditing(null);
+      setPanel((p) => (p === 'edit' ? 'picked' : p));
+    });
+
+  // Another project: its files aren't this one's.
+  useEffect(() => {
+    if (editing && !isDirty(editing)) {
+      setEditing(null);
+      setPanel((p) => (p === 'edit' ? 'picked' : p));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectPath]);
 
   useEffect(() => {
     if (visible && tab !== 'status' && projectPath && inventory?.path !== projectPath && !loadingInventory) loadInventory();
@@ -432,7 +482,20 @@ export function DeployView({ visible }: { visible: boolean }) {
         {source === 'project' ? `Listing the components in ${project?.name ?? 'the project'}…` : `Reading ${active.name}’s metadata types…`}
       </span>
     );
-  else pickerBody = <Picker nodes={nodes} picked={picked} onChange={(f) => setPicked((p) => f(p))} onOpen={loadMembers} org={active} sortCommon={source === 'org'} emptyText={source === 'project' ? 'The project’s package folders have no components yet.' : 'The org listed no metadata types.'} />;
+  else
+    pickerBody = (
+      <Picker
+        nodes={nodes}
+        picked={picked}
+        onChange={(f) => setPicked((p) => f(p))}
+        onOpen={loadMembers}
+        org={active}
+        sortCommon={source === 'org'}
+        emptyText={source === 'project' ? 'The project’s package folders have no components yet.' : 'The org listed no metadata types.'}
+        onEdit={source === 'project' ? editFile : undefined}
+        editing={readingFile}
+      />
+    );
 
   const pickerPane = (
     <div style={{ flex: wide ? '0 1 340px' : '1 1 auto', minWidth: wide ? 280 : 0, minHeight: 0, display: 'flex', flexDirection: 'column', borderRadius: t.cardRadius, border: `1px solid ${t.divider}`, overflow: 'hidden' }}>
@@ -456,12 +519,26 @@ export function DeployView({ visible }: { visible: boolean }) {
         { key: 'picked', label: 'Picked', count },
         { key: 'compare', label: 'Compare' },
         ...(job ? [{ key: 'result' as const, label: job.kind === 'deploy' ? (job.info?.checkOnly ? 'Validation' : 'Deploy') : 'Retrieve' }] : []),
+        ...(editing ? [{ key: 'edit' as const, label: `${fileName(editing)}${isDirty(editing) ? ' •' : ''}` }] : []),
       ]}
     />
   );
 
   let panelBody: ReactNode;
-  if (panel === 'picked') panelBody = <PickedPanel picked={picked} onChange={setPicked} version={version} dir={dir} />;
+  if (panel === 'edit' && editing && projectPath)
+    panelBody = (
+      <EditPanel
+        org={active}
+        project={projectPath}
+        file={editing}
+        onChange={(text) => setEditing((f) => (f ? { ...f, text } : f))}
+        onRead={(disk, keep) => setEditing((f) => (f ? { ...f, base: disk, text: keep ? f.text : asTyped(disk) } : f))}
+        onDeploy={() => setDialog('deployFile')}
+        onClose={closeFile}
+        canDeploy={busy ? 'Wait for the compare, deploy or retrieve that’s running' : null}
+      />
+    );
+  else if (panel === 'picked') panelBody = <PickedPanel picked={picked} onChange={setPicked} version={version} dir={dir} />;
   else if (panel === 'compare') {
     if (comparing)
       panelBody = (
@@ -641,6 +718,50 @@ export function DeployView({ visible }: { visible: boolean }) {
             startedDeploy(id, active.username);
           }}
         />
+      )}
+      {dialog === 'deployFile' && projectPath && editing && (
+        <DeployDialog
+          org={active}
+          project={projectPath}
+          items={[{ type: editing.kind, members: [editing.name] }]}
+          count={1}
+          version={version}
+          prefs={prefs}
+          savePrefs={savePrefs}
+          compared
+          onClose={() => setDialog(null)}
+          onStarted={(id) => {
+            setDialog(null);
+            startedDeploy(id, active.username);
+          }}
+        />
+      )}
+      {askDiscard && editing && (
+        <Modal onClose={() => setAskDiscard(null)} labelledBy="od-discard" width={420}>
+          <div style={{ padding: '22px 24px 4px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <h2 id="od-discard" style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>
+              Discard your edits to {fileName(editing)}?
+            </h2>
+            <p style={{ margin: 0, fontSize: 13, lineHeight: 1.5, color: t.text2 }}>They aren’t saved to the file yet.</p>
+          </div>
+          <Footer>
+            <SecondaryButton onClick={() => setAskDiscard(null)} style={{ flex: t.dlgBtnFlex }}>
+              Keep editing
+            </SecondaryButton>
+            <PrimaryButton
+              danger
+              onClick={() => {
+                const then = askDiscard;
+                setAskDiscard(null);
+                setEditing(null);
+                then();
+              }}
+              style={{ flex: t.dlgBtnFlex }}
+            >
+              Discard edits
+            </PrimaryButton>
+          </Footer>
+        </Modal>
       )}
       {dialog === 'retrieve' && projectPath && <RetrieveDialog org={active} project={projectPath} items={items} count={count} compared={!!compared && !stale && compared.dir === 'retrieve'} onClose={() => setDialog(null)} onRetrieve={retrieve} />}
       {dialog === 'save' && projectPath && (

@@ -103,6 +103,7 @@ Production orgs ask before the first Apex run and before saving a record edit.
 - **Compare before anything changes.** sfDesk fetches the org's copy of what you picked and lists every file that is new, changed or only on one side, with a line-by-line diff. Nothing changes in the org or in your project.
 - **Deploy or validate** with the tests you need: none, the ones you name, the relevant tests Salesforce picks (beta), local tests or all tests. Follow components and tests as they run, then see errors at their file and line, test failures and coverage warnings.
 - **Retrieve** writes the org's versions into your project and lists what was created and what changed.
+- **Edit an Apex class or trigger** from the project list, with completion for your org's objects and fields. Save writes the file; Save and deploy sends that file alone, with the same test choices. If the file changed on disk since you opened it, sfDesk asks before writing over it.
 - **A file sf can't read** (say, a field translation outside its object's folder) stops every deploy and retrieve in a project. sfDesk names it, says what's wrong, and can add it to the project's `.forceignore`.
 - **Deployment status** lists the org's recent and running deployments, from sfDesk, the CLI, change sets or any other tool, with who started each one, how long it took and what failed. Cancel one that's running, or quick deploy a validation that passed with tests in the last 10 days.
 

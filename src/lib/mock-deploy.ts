@@ -780,3 +780,31 @@ export function mockRetrieve(org: string, items: Item[]) {
   }
   return { status: 'Succeeded', success: true, files, missing, notes: [] };
 }
+
+// ---------------------------------------------------------------------------
+// Editing Apex in the project
+// ---------------------------------------------------------------------------
+
+/** Project files as last saved here, by path, and as they were before. */
+const saved = new Map<string, string>();
+const original = new Map<string, string>();
+
+/** An Apex class or trigger's file in the project, or null when the project has none. */
+export function mockSourceRead(type: string, name: string): { path: string; text: string } | null {
+  if (type !== 'ApexClass' && type !== 'ApexTrigger') return null;
+  const actual = (PROJECT[type] ?? []).find((n) => n.toLowerCase() === name.toLowerCase());
+  if (!actual) return null;
+  const f = componentFiles('', type, actual)[0];
+  if (f.project === null) return null;
+  if (!original.has(f.path)) original.set(f.path, f.project);
+  return { path: f.path, text: saved.get(f.path) ?? f.project };
+}
+
+export function mockSourceSave(path: string, text: string, base: string): { saved: boolean; changed: boolean; text: string } | null {
+  const before = original.get(path);
+  if (before === undefined) return null;
+  const now = saved.get(path) ?? before;
+  if (now !== base) return { saved: false, changed: true, text: now };
+  saved.set(path, text);
+  return { saved: true, changed: false, text };
+}

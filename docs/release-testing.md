@@ -145,6 +145,10 @@ Needs two published releases, N and N+1.
   Validate with Relevant tests (beta) and check the tests Salesforce ran. Put
   a field translation directly in `objectTranslations/`: the project list
   names it, Ignore this file adds it to `.forceignore`, and the list loads.
+  Edit a class from the project list, Save, and check the file (a CRLF file
+  keeps CRLF). Change it in another editor, then Save in sfDesk: it asks, and
+  both choices do what they say. Save and deploy a class with a compile error
+  and check the error's line; on production it asks first.
 - [ ] Project folder per connection: set one in a connection's details. With it
   active, Deploy & Retrieve, Code Analyzer and Packages open that folder;
   switching to another connection with a folder opens its folder, and one

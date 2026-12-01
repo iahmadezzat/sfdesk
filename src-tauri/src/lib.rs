@@ -167,6 +167,8 @@ pub fn run() {
             dataio::data_export_finish,
             deploy::deploy_inventory,
             deploy::deploy_ignore_file,
+            deploy::deploy_source_read,
+            deploy::deploy_source_save,
             deploy::manifest_list,
             deploy::manifest_read,
             deploy::manifest_save,
