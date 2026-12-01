@@ -105,6 +105,17 @@ Needs two published releases, N and N+1.
 - [ ] Expiry reminders: a scratch org that expires within the chosen window shows
       the banner, and a system notification while sfDesk is in the background,
       on macOS and on Windows.
+- [ ] Code Analyzer: on a machine without the plugin, Install adds it. Scan a real
+  project with each engine, with Java and Python found and missing, with and
+  without its `code-analyzer.yml`. Every report kind opens from Downloads.
+  Choose folder… opens the system picker on macOS and Windows.
+- [ ] Packages: with a Dev Hub that has an unlocked package, build a version with
+  and without code coverage, with a key, and one that fails. Release a version
+  that's ready. Install one in a scratch org, and in a production org (it asks
+  once more). Create a package for a new folder and check `sfdx-project.json`.
+- [ ] Settings: hiding Packages removes it from the sidebar and ⌘K, and the page
+  shortcuts still match the sidebar. Hiding pools removes Pools and the "In pool"
+  label from Connections.
 - [ ] Saved queries, scripts and the ⌘K palette (Ctrl+K on Windows) work after
       a restart.
 

@@ -1,14 +1,14 @@
 import { Fragment, type CSSProperties, type ReactNode } from 'react';
-import { ChevronsUpDown, Cloud, Download, Gauge, Info, Menu, Network, PanelLeft, ScrollText, Settings as Gear, SquareCode, SquareTerminal, Table2, TestTubes } from 'lucide-react';
+import { ChevronsUpDown, Cloud, Download, Gauge, Info, Menu, Network, Package, PanelLeft, ScanSearch, ScrollText, Settings as Gear, SquareCode, SquareTerminal, Table2, TestTubes } from 'lucide-react';
 import { GraphqlIcon } from './icons';
 import { useStore, type View } from '../state/store';
 import { useUi } from '../theme/theme';
 import { nameBreaks } from '../lib/orgs';
-import type { WindowButtons } from '../lib/types';
+import type { Settings, WindowButtons } from '../lib/types';
 import { AppIcon, KindAvatar, StatusDot } from './ui';
 import { ReminderDot, useReminderNote } from './Pools';
 
-/** Every page, in sidebar order. Command-1 to Command-8 (Ctrl+1 to Ctrl+8 on Windows) open them. */
+/** Every page, in sidebar order. Command-1 to Command-9, then Command-0 (Ctrl on Windows), open the ones shown. */
 export const PAGES: { view: View; label: string; Icon: typeof Table2 }[] = [
   { view: 'connections', label: 'Connections', Icon: Cloud },
   { view: 'schema', label: 'Schema', Icon: Network },
@@ -17,8 +17,15 @@ export const PAGES: { view: View; label: string; Icon: typeof Table2 }[] = [
   { view: 'apex', label: 'Anonymous Apex', Icon: SquareCode },
   { view: 'tests', label: 'Apex Tests', Icon: TestTubes },
   { view: 'logs', label: 'Debug Logs', Icon: ScrollText },
+  { view: 'analyzer', label: 'Code Analyzer', Icon: ScanSearch },
+  { view: 'packages', label: 'Packages', Icon: Package },
   { view: 'org', label: 'Org Info', Icon: Gauge },
 ];
+
+/** The pages the sidebar shows: Packages can be turned off in Settings. */
+export function shownPages(settings: Pick<Settings, 'showPackages'>): typeof PAGES {
+  return PAGES.filter((p) => p.view !== 'packages' || settings.showPackages);
+}
 
 /**
  * Width of the sidebar, including its outer padding. Collapsed, it becomes a rail
@@ -37,7 +44,11 @@ export function sidebarPopLeft(mac: boolean, collapsed: boolean, b: WindowButton
 }
 
 export const sidebarShortcut = (mac: boolean) => (mac ? '⌃⌘S' : 'Ctrl+B');
-export const pageShortcut = (mac: boolean, i: number) => (mac ? `⌘${i + 1}` : `Ctrl+${i + 1}`);
+/** The shortcut for the page at position `i`: 1 to 9, then 0 for the tenth. */
+export const pageShortcut = (mac: boolean, i: number) => {
+  const key = i === 9 ? '0' : String(i + 1);
+  return mac ? `⌘${key}` : `Ctrl+${key}`;
+};
 
 /** The keyboard shortcut that collapses or expands the sidebar: Control-Command-S on macOS, Ctrl+B on Windows. */
 export function isSidebarShortcut(e: KeyboardEvent, mac: boolean): boolean {
@@ -45,11 +56,13 @@ export function isSidebarShortcut(e: KeyboardEvent, mac: boolean): boolean {
   return mac ? e.metaKey && e.ctrlKey && e.code === 'KeyS' : e.ctrlKey && !e.metaKey && e.code === 'KeyB';
 }
 
-/** The page a Command-1…8 (Ctrl+1…8) press opens, if it is one. */
-export function pageForShortcut(e: KeyboardEvent, mac: boolean): View | null {
+/** The page a Command-1…9 or Command-0 (Ctrl on Windows) press opens, among those shown. */
+export function pageForShortcut(e: KeyboardEvent, mac: boolean, pages: typeof PAGES = PAGES): View | null {
   if (e.altKey || e.shiftKey || (mac ? !e.metaKey || e.ctrlKey : !e.ctrlKey || e.metaKey)) return null;
-  const n = /^Digit([1-9])$/.exec(e.code);
-  return n ? PAGES[Number(n[1]) - 1]?.view ?? null : null;
+  const n = /^Digit([0-9])$/.exec(e.code);
+  if (!n) return null;
+  const i = n[1] === '0' ? 9 : Number(n[1]) - 1;
+  return pages[i]?.view ?? null;
 }
 
 /** Height of the sidebar's top row on macOS, so its middle is level with the window buttons. */
@@ -188,7 +201,7 @@ export function Sidebar() {
               )}
             </button>
             <span aria-hidden style={{ width: 28, height: 1, margin: '6px 0', background: t.sideDivider, opacity: 0.6 }} />
-            {PAGES.map(({ view, label, Icon }, i) => (
+            {shownPages(s.settings).map(({ view, label, Icon }, i) => (
               <RailButton key={view} label={view === 'connections' ? `${label}, ${s.orgs.length}${reminder ? `. ${reminder}` : ''}` : label} tip={`${label} (${pageShortcut(mac, i)})`} current={s.view === view} onClick={() => act.showView(view)}>
                 {!mac && s.view === view && pill}
                 <Icon size={RAIL_ICON} strokeWidth={1.8} aria-hidden />
@@ -246,7 +259,7 @@ export function Sidebar() {
               </button>
             </div>
 
-            {PAGES.map(({ view, label, Icon }, i) => (
+            {shownPages(s.settings).map(({ view, label, Icon }, i) => (
               <NavItem key={view} current={s.view === view} onClick={() => act.showView(view)} pill={pill} title={`${label} (${pageShortcut(mac, i)})`}>
                 <Icon size={16} strokeWidth={1.8} aria-hidden />
                 <span style={{ flex: 1 }}>{label}</span>

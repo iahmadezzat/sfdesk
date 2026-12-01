@@ -11,7 +11,7 @@ import type { Settings } from '../lib/types';
 import { devHubs, useStore } from '../state/store';
 import { useUi } from '../theme/theme';
 import { useRemembered } from './Page';
-import { PAGES, pageShortcut, sidebarShortcut } from './Sidebar';
+import { PAGES, pageShortcut, shownPages, sidebarShortcut } from './Sidebar';
 import { KindAvatar, srOnly } from './ui';
 
 interface Entry extends PaletteEntry {
@@ -66,7 +66,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
     const kbd = (keys: string) => <Keys keys={keys} />;
     const checkMark = <Check size={15} strokeWidth={2.4} aria-label="Current" />;
 
-    PAGES.forEach(({ view, label, Icon }, i) => {
+    shownPages(s.settings).forEach(({ view, label, Icon }, i) => {
       out.push({ id: `page:${view}`, group: 'Pages', title: label, keywords: 'page go to open', icon: icon(Icon), meta: kbd(pageShortcut(mac, i)), run: () => act.showView(view) });
     });
 

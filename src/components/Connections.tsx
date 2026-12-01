@@ -234,7 +234,7 @@ function Row({ o }: { o: Org }) {
             {s.settings.activeUsername === o.username && <Chip solid>Active</Chip>}
             {o.isDefault && s.settings.showCommands && <Chip>CLI default</Chip>}
             {o.isDevHubDefault && <Chip>Dev Hub</Chip>}
-            {members.has(o.username) && <Chip>In pool</Chip>}
+            {s.settings.showPools && members.has(o.username) && <Chip>In pool</Chip>}
           </span>
           <span style={{ fontSize: 12, color: t.text2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{o.username}</span>
         </span>

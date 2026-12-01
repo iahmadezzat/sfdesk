@@ -35,6 +35,10 @@ pub struct Settings {
     /// Expiry reminders the person dismissed, by username: the org's expiry date and
     /// the reminder ("soon", or "last" for its last day), like "2026-12-03/soon".
     pub expiry_dismissed: BTreeMap<String, String>,
+    /// Show the Packages page. Off for people who don't build packages.
+    pub show_packages: bool,
+    /// Show scratch org pools on Connections.
+    pub show_pools: bool,
 }
 
 impl Default for Settings {
@@ -53,6 +57,8 @@ impl Default for Settings {
             sidebar_collapsed: false,
             expiry_reminder_days: 3,
             expiry_dismissed: BTreeMap::new(),
+            show_packages: true,
+            show_pools: true,
         }
     }
 }

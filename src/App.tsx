@@ -7,6 +7,8 @@ import { Inspector } from './components/Inspector';
 import { ApexView } from './components/Apex';
 import { LogsView } from './components/Logs';
 import { TestsView } from './components/Tests';
+import { AnalyzerView } from './components/Analyzer';
+import { PackagesView } from './components/Packages';
 import { OrgInfoView } from './components/OrgInfo';
 import { GraphqlView } from './components/GraphQL';
 import { QueryView } from './components/Query';
@@ -15,7 +17,7 @@ import { PoolsDialog, ReminderBanner } from './components/Pools';
 import { ActivePicker, BulkBar, LastCommand, SettingsPopover, Toast, UpdatesPopover } from './components/Overlays';
 import { CommandPalette } from './components/Palette';
 import { isCommandsShortcut, isPaletteShortcut } from './lib/palette';
-import { Sidebar, SidebarToggle, isSidebarShortcut, pageForShortcut, sidebarWidth } from './components/Sidebar';
+import { Sidebar, SidebarToggle, isSidebarShortcut, pageForShortcut, shownPages, sidebarWidth } from './components/Sidebar';
 import { AppIcon } from './components/ui';
 import { getBackend } from './lib/backend';
 import { installScrollbars } from './lib/scrollbars';
@@ -75,17 +77,24 @@ function Shell() {
   // Slim scroll bars that show only while an area scrolls, on every platform.
   useEffect(() => installScrollbars(), []);
 
+  // A hidden page (Settings > Show) is never the one showing.
+  useEffect(() => {
+    if (!s.settings.showPackages && s.view === 'packages') act.showView('connections');
+  }, [s.settings.showPackages, s.view, act]);
+
   // Each page is kept once opened, so a query, its results and the Apex log survive a visit elsewhere.
   const opened = useRef(new Set<string>());
   opened.current.add(s.view);
 
   // Control-Command-S on macOS, Ctrl+B on Windows: collapse or expand the sidebar.
-  // Command-1 to 8 (Ctrl+1 to 8) open the pages, and Command-comma (Ctrl+comma) Settings.
+  // Command-1 to 9 and 0 (Ctrl+1 to 9 and 0) open the pages shown in the sidebar, in order,
+  // and Command-comma (Ctrl+comma) Settings.
   const collapsed = s.settings.sidebarCollapsed;
+  const showPackages = s.settings.showPackages;
   useEffect(() => {
     if (s.firstRun) return;
     const onKey = (e: KeyboardEvent) => {
-      const page = pageForShortcut(e, mac);
+      const page = pageForShortcut(e, mac, shownPages({ showPackages }));
       if (page) {
         e.preventDefault();
         act.showView(page);
@@ -102,7 +111,7 @@ function Shell() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [s.firstRun, mac, collapsed, act]);
+  }, [s.firstRun, mac, collapsed, showPackages, act]);
 
   // Command-K (Ctrl+K) opens or closes the command palette, from anywhere: also from a
   // code editor or a field that keeps its keys to itself, so it listens before them.
@@ -279,6 +288,8 @@ function Shell() {
                 {opened.current.has('apex') && <ApexView visible={s.view === 'apex'} />}
                 {opened.current.has('logs') && <LogsView visible={s.view === 'logs'} />}
                 {opened.current.has('tests') && <TestsView visible={s.view === 'tests'} />}
+                {opened.current.has('analyzer') && <AnalyzerView visible={s.view === 'analyzer'} />}
+                {opened.current.has('packages') && <PackagesView visible={s.view === 'packages'} />}
                 {opened.current.has('org') && <OrgInfoView visible={s.view === 'org'} />}
                 <LastCommand />
                 {onConnections && <BulkBar />}

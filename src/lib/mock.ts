@@ -15,6 +15,9 @@ import { mockSnippets } from './mock-snippets';
 import { classId, COVERED, FAILURES, mockLines, mockLogBody, mockCode, mockLogs, mockSource, mockSpecialUsers, mockUsers, ORG_ONLY, TEST_CLASSES, triggerId, type MockLog } from './mock-devtools';
 import { mockLicenses, mockLimits, mockOverview, mockPackages, mockWallet } from './mock-orginfo';
 import { mockPools, poolSeedOrgs } from './mock-pools';
+import { runLine } from './analyzer';
+import { mockBuildList, mockBuildReport, mockInstallReport, mockPackageList, mockPromote, mockStartBuild, mockStartInstall, mockVersions } from './mock-packages';
+import { MOCK_HOME, MOCK_PROJECT, mockProject, mockRules, mockRunResults, mockSource as mockAnalyzerSource } from './mock-analyzer';
 import { DAY, type RawOrg } from './orgs';
 import { oneLine } from './soql';
 import type { ImportItem } from './transfer';
@@ -104,6 +107,8 @@ export function mockBackend(): Backend {
     return deletedRecords.get(o.username) as Set<string>;
   };
   let deleteStopped = false;
+  let analyzerInstalled = false;
+  let analyzerStop = false;
   // Fields changed in the record viewer, per connection.
   const recordEdits = new Map<string, MockEdits>();
   const editsOf = (o: MockOrg) => {
@@ -757,5 +762,112 @@ export function mockBackend(): Backend {
 
     ...mockSnippets(),
     ...pools.calls,
+
+    homeDir: async () => MOCK_HOME,
+    async pickFolder() {
+      await wait(300);
+      return MOCK_PROJECT;
+    },
+    onFileDrop: async () => () => {},
+    async projectInspect(path) {
+      await wait(250);
+      if (!path.startsWith('/') && !/^[A-Za-z]:[\\/]/.test(path)) fail('Enter the full path of your project folder, like /Users/you/my-project.');
+      if (/missing|nope/i.test(path)) fail("That folder doesn't exist.");
+      return mockProject(path);
+    },
+    async analyzerTools() {
+      await wait(400);
+      const p = params().get('analyzer');
+      return { plugin: p === 'missing' && !analyzerInstalled ? null : '5.16.0', java: p === 'nojava' ? null : '21.0.2', python: p === 'nojava' ? '3.9.6' : '3.12.1' };
+    },
+    async analyzerInstall() {
+      await wait(2200);
+      analyzerInstalled = true;
+      return { command: 'sf plugins install @salesforce/plugin-code-analyzer', ms: 2200, result: null };
+    },
+    async analyzerRun(input) {
+      needCli();
+      analyzerStop = false;
+      const engines = new Set(input.selectors.map((x) => x.split(':')[0]));
+      const command = runLine(input);
+      for (let i = 0; i < 12; i++) {
+        await wait(250);
+        if (analyzerStop) {
+          const e: SfError = { kind: 'cancelled', message: 'Cancelled.', name: null };
+          throw e;
+        }
+      }
+      if (input.selectors.some((x) => /Nope/.test(x))) fail("Rule selector 'Nope' didn't match any rules.");
+      const stamp = new Date().toISOString().slice(0, 16).replace('T', ' ').replace(':', '');
+      const name = input.workspace.split(/[\\/]/).filter(Boolean).pop();
+      return { command, ms: 3000, result: { results: mockRunResults(engines, input.includeFixes, input.includeSuggestions), reports: input.reports.map((r) => `Code Analyzer ${name} ${stamp}.${r}`), workspace: input.workspace } };
+    },
+    analyzerCancel: async () => {
+      analyzerStop = true;
+    },
+    async analyzerRules(workspace) {
+      await wait(900);
+      return { command: `cd ${workspace} && sf code-analyzer rules --workspace . --rule-selector all --output-file rules.json`, ms: 900, result: mockRules() };
+    },
+    analyzerRulesCancel: async () => {},
+    async analyzerSource(_workspace, file, from, to) {
+      await wait(120);
+      return mockAnalyzerSource(file, from, to);
+    },
+    analyzerOpenFile: async () => {},
+    analyzerOpenReport: async () => {},
+
+    async packageList(hub) {
+      const h = find(hub);
+      await wait(600);
+      if (!h.isDevHub) fail(`${hub} is not a Dev Hub.`, 'NotADevHubError');
+      return { command: `sf package list --target-dev-hub ${hub} --verbose --json`, ms: 600, result: h.username === 'devhub@acme.example' ? mockPackageList() : [] };
+    },
+    async packageVersions(hub, packageId) {
+      await wait(700);
+      return { command: `sf package version list --target-dev-hub ${hub} --packages ${packageId} --verbose --json`, ms: 700, result: mockVersions(packageId) };
+    },
+    async packageBuilds(hub) {
+      await wait(300);
+      return { command: `sf package version create list --target-dev-hub ${hub} --created-last-days 7 --json`, ms: 300, result: mockBuildList() };
+    },
+    async packageBuildReport(hub, id) {
+      await wait(250);
+      return { command: `sf package version create report --package-create-request-id ${id} --target-dev-hub ${hub} --json`, ms: 250, result: mockBuildReport(id) };
+    },
+    async packageBuild(input) {
+      await wait(1200);
+      if (input.skipValidation && input.codeCoverage) fail('Code coverage needs validation. Turn one of them off.');
+      const flags = [input.key ? '--installation-key <installation key>' : '--installation-key-bypass', input.versionNumber && `--version-number ${input.versionNumber}`, input.tag && `--tag ${input.tag}`, input.codeCoverage && '--code-coverage', input.skipValidation && '--skip-validation', input.asyncValidation && '--async-validation'].filter(Boolean).join(' ');
+      return {
+        command: `cd ${input.project} && sf package version create --package ${input.packageId} ${flags} --target-dev-hub ${input.hub} --wait 0 --json`,
+        ms: 1200,
+        result: mockStartBuild(input.packageId, input.versionNumber, { tag: input.tag, branch: input.branch, coverage: input.codeCoverage, skip: input.skipValidation, name: input.versionName, description: input.versionDescription }),
+      };
+    },
+    async packagePromote(hub, versionId) {
+      await wait(1500);
+      if (!mockPromote(versionId)) fail('No package version found with that ID.');
+      return { command: `sf package version promote --package ${versionId} --target-dev-hub ${hub} --no-prompt --json`, ms: 1500, result: { id: versionId, success: true } };
+    },
+    async packageCreate(input) {
+      await wait(1400);
+      return { command: `cd ${input.project} && sf package create --name "${input.name}" --package-type ${input.kind} --path ${input.path} --target-dev-hub ${input.hub} --json`, ms: 1400, result: { Id: '0Ho5j000000CaZzCAK' } };
+    },
+    async packageInstall(input) {
+      const o = find(input.target);
+      await productionCheck(o, input.confirmed, 'This is a production org. Installing changes it for everyone.');
+      await wait(1500);
+      return { command: `sf package install --package ${input.version} --target-org ${input.target} --security-type ${input.security} --upgrade-type ${input.upgrade} --apex-compile ${input.compile} --wait 0 --no-prompt --json`, ms: 1500, result: mockStartInstall(input.version) };
+    },
+    async packageInstallReport(target, id) {
+      await wait(400);
+      return { command: `sf package install report --request-id ${id} --target-org ${target} --json`, ms: 400, result: mockInstallReport(id) };
+    },
+    async packageProject(project) {
+      await wait(150);
+      const p = mockProject(project).sfdx!;
+      return { packageDirectories: p.packageDirectories, packageAliases: p.packageAliases };
+    },
   };
 }

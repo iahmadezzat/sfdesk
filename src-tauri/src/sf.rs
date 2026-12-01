@@ -140,6 +140,17 @@ impl Sf {
         self.run_json(args, None, timeout, Output::Data).await
     }
 
+    /// `run_data` in a project folder, for commands that read its sfdx-project.json.
+    pub async fn run_data_in(
+        &self,
+        args: &[String],
+        cwd: &Path,
+        timeout: Duration,
+    ) -> Result<Ran, SfError> {
+        self.run_json_in(args, None, Some(cwd), timeout, Output::Data)
+            .await
+    }
+
     /// Runs sf and returns its parsed JSON whether or not the command succeeded,
     /// for commands that put useful results in a failure (a GraphQL error
     /// response, an Apex compile error). The JSON is not cleaned, so this is
@@ -167,7 +178,26 @@ impl Sf {
         timeout: Duration,
         output: Output,
     ) -> Result<Ran, SfError> {
-        let out = exec(&self.path, args, stdin, self.env_path.as_ref(), timeout).await?;
+        self.run_json_in(args, stdin, None, timeout, output).await
+    }
+
+    async fn run_json_in(
+        &self,
+        args: &[String],
+        stdin: Option<&str>,
+        cwd: Option<&Path>,
+        timeout: Duration,
+        output: Output,
+    ) -> Result<Ran, SfError> {
+        let out = exec_in(
+            &self.path,
+            args,
+            stdin,
+            cwd,
+            self.env_path.as_ref(),
+            timeout,
+        )
+        .await?;
         let mut command = display_command("sf", args);
         if stdin.is_some() {
             command.push_str("   (secret sent through stdin)");
@@ -239,7 +269,23 @@ pub async fn exec(
     env_path: Option<&OsString>,
     timeout: Duration,
 ) -> Result<ExecOut, SfError> {
+    exec_in(program, args, stdin, None, env_path, timeout).await
+}
+
+/// `exec` in a working folder, for commands that read the project they run in
+/// (Code Analyzer, packaging).
+pub async fn exec_in(
+    program: &Path,
+    args: &[String],
+    stdin: Option<&str>,
+    cwd: Option<&Path>,
+    env_path: Option<&OsString>,
+    timeout: Duration,
+) -> Result<ExecOut, SfError> {
     let mut cmd = Command::new(program);
+    if let Some(dir) = cwd {
+        cmd.current_dir(dir);
+    }
     cmd.args(args)
         .env("SF_DISABLE_AUTOUPDATE", "true")
         .env("SF_AUTOUPDATE_DISABLE", "true")
@@ -359,9 +405,11 @@ pub fn display_command(program: &str, args: &[String]) -> String {
     let mut s = program.to_owned();
     for a in args {
         s.push(' ');
+        // Quoted when a shell would split it or read it as syntax, like a rule
+        // selector's parentheses or a glob.
         if a.is_empty()
             || a.chars()
-                .any(|c| c.is_whitespace() || c == '"' || c == '\'')
+                .any(|c| c.is_whitespace() || "\"'()<>|&;*?$`!#{}[]".contains(c))
         {
             s.push('"');
             s.push_str(&a.replace('"', "\\\""));

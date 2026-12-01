@@ -24,7 +24,7 @@ import { CmdLine, IconButton, KindAvatar, PrimaryButton, SecondaryButton, Spinne
 export function PoolsButton() {
   const { s } = useStore();
   const { pools, fill, act } = usePools();
-  if (!devHubs(s.orgs).length && !pools.length) return null;
+  if (!s.settings.showPools || (!devHubs(s.orgs).length && !pools.length)) return null;
   const tip = fill ? 'Pools. Filling a pool' : 'Scratch org pools';
   return (
     <SecondaryButton className="od-tb-pools" onClick={() => act.openDialog()} aria-label={tip} title={tip} style={{ flex: '0 0 auto', padding: '0 12px 0 10px' }}>

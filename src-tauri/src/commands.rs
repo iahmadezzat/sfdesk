@@ -39,13 +39,21 @@ pub struct AppState {
     /// What each connection's org is, as the org itself reported it, for the
     /// production check before Apex runs. Kept for the session.
     pub org_classes: std::sync::Mutex<std::collections::HashMap<String, guard::OrgClass>>,
+    /// Stops a Code Analyzer run (or its install), and a rule listing.
+    pub analyzer_cancel: Cancel,
+    pub analyzer_rules_cancel: Cancel,
+    /// Code Analyzer reports saved in Downloads this session, which the page may open.
+    pub analyzer_reports: std::sync::Mutex<Vec<PathBuf>>,
 }
 
 pub type Cancel = std::sync::Mutex<Option<tokio::sync::oneshot::Sender<()>>>;
 
 /// Runs `fut` until it finishes or `slot` is told to cancel. Starting another run on
 /// the same slot cancels the earlier one. Dropping the future kills sf (kill_on_drop).
-async fn cancellable<T>(slot: &Cancel, fut: impl std::future::Future<Output = R<T>>) -> R<T> {
+pub(crate) async fn cancellable<T>(
+    slot: &Cancel,
+    fut: impl std::future::Future<Output = R<T>>,
+) -> R<T> {
     let (tx, rx) = tokio::sync::oneshot::channel();
     if let Some(old) = slot.lock().map_err(join_err)?.replace(tx) {
         let _ = old.send(());
@@ -56,14 +64,14 @@ async fn cancellable<T>(slot: &Cancel, fut: impl std::future::Future<Output = R<
     }
 }
 
-fn cancel(slot: &Cancel) -> R<()> {
+pub(crate) fn cancel(slot: &Cancel) -> R<()> {
     if let Some(tx) = slot.lock().map_err(join_err)?.take() {
         let _ = tx.send(());
     }
     Ok(())
 }
 
-fn join_err(e: impl std::fmt::Display) -> SfError {
+pub(crate) fn join_err(e: impl std::fmt::Display) -> SfError {
     SfError::Invalid(format!("Internal error: {e}"))
 }
 
@@ -735,7 +743,7 @@ pub async fn save_xlsx(
 
 /// Writes a new file in Downloads, adding " (2)" and so on rather than replacing a
 /// file, and remembers it for "Show in Finder".
-async fn save_download(
+pub(crate) async fn save_download(
     app: &AppHandle,
     state: &State<'_, AppState>,
     name: String,
@@ -1019,6 +1027,40 @@ pub fn reveal_saved(state: State<'_, AppState>) -> R<()> {
         .ok_or_else(|| SfError::Invalid("Nothing has been saved yet.".into()))?;
     tauri_plugin_opener::reveal_item_in_dir(&path)
         .map_err(|e| SfError::Invalid(format!("Couldn't show the file: {e}")))
+}
+
+/// The system's folder picker, for a project folder. Returns the folder, or None
+/// when the person cancels. `start` is where it opens, if that folder exists.
+#[tauri::command]
+pub async fn pick_folder(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    title: String,
+    start: Option<String>,
+) -> R<Option<String>> {
+    let title: String = title.chars().filter(|c| !c.is_control()).take(80).collect();
+    let start = start
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.is_absolute() && p.is_dir());
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    // Like Tauri's dialog plugin: the dialog starts on the main thread (macOS needs
+    // that), and another thread waits for it.
+    app.run_on_main_thread(move || {
+        let mut d = rfd::AsyncFileDialog::new()
+            .set_title(&title)
+            .set_parent(&window);
+        if let Some(dir) = start {
+            d = d.set_directory(dir);
+        }
+        let picking = d.pick_folder();
+        std::thread::spawn(move || {
+            let picked = tauri::async_runtime::block_on(picking);
+            let _ = tx.send(picked.map(|h| h.path().to_path_buf()));
+        });
+    })
+    .map_err(join_err)?;
+    let picked = rx.await.map_err(join_err)?;
+    Ok(picked.map(|p| p.to_string_lossy().into_owned()))
 }
 
 // ---------------------------------------------------------------------------

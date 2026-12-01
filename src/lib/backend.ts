@@ -8,6 +8,7 @@ import type { Cell } from './soql';
 import type { Exported, OpenedFile, TransferConnection } from './transfer';
 import type { Snippet, SnippetDraft } from './snippets';
 import type { Pool, PoolInput } from './pools';
+import type { ConfigInput, Project, ReportKind } from './analyzer';
 
 export type SaveKind = 'csv' | 'json' | 'log';
 
@@ -134,6 +135,111 @@ export interface Backend {
   poolDeleteOrg(id: string, username: string): Promise<Ran>;
   /** A system notification about scratch orgs that expire soon. The core writes the text. */
   expiryNotify(orgs: { name: string; daysLeft: number }[]): Promise<void>;
+
+  /** The home folder, to read paths typed with ~. */
+  homeDir(): Promise<string | null>;
+  /** The system's folder picker. Null when cancelled. */
+  pickFolder(title: string, start: string | null): Promise<string | null>;
+  /** Folders and files dragged over or dropped on the window. Returns a function that stops listening. */
+  onFileDrop(handler: (e: { type: 'over' | 'drop' | 'leave'; paths: string[] }) => void): Promise<() => void>;
+  /** Checks a project folder: its sfdx-project.json, Code Analyzer settings and what kinds of code it holds. */
+  projectInspect(path: string): Promise<Project>;
+  /** Code Analyzer's version (null when it isn't installed), and the Java and Python versions its engines need. */
+  analyzerTools(): Promise<AnalyzerTools>;
+  /** Installs the Code Analyzer plugin. */
+  analyzerInstall(): Promise<Ran>;
+  /** Runs Code Analyzer. Result: {results (sf's JSON results), reports (file names in Downloads), workspace}. */
+  analyzerRun(input: AnalyzerRunInput): Promise<Ran>;
+  analyzerCancel(): Promise<void>;
+  /** Every rule Code Analyzer has for the project: {rules}. */
+  analyzerRules(workspace: string, config: ConfigInput | null): Promise<Ran>;
+  analyzerRulesCancel(): Promise<void>;
+  /** Lines of a project file around a violation. */
+  analyzerSource(workspace: string, file: string, from: number, to: number): Promise<SourceLines>;
+  /** Opens a project file in its usual app, or shows it in its folder. */
+  analyzerOpenFile(workspace: string, file: string, reveal: boolean): Promise<void>;
+  /** Opens a report saved this session, or shows it in Downloads. */
+  analyzerOpenReport(name: string, reveal: boolean): Promise<void>;
+
+  /** A Dev Hub's packages. */
+  packageList(hub: string): Promise<Ran>;
+  /** A package's versions, newest first, with code coverage. */
+  packageVersions(hub: string, packageId: string): Promise<Ran>;
+  /** Version builds of the last 7 days. */
+  packageBuilds(hub: string): Promise<Ran>;
+  packageBuildReport(hub: string, id: string): Promise<Ran>;
+  /** Starts a version build in the project folder. Result: the build request. */
+  packageBuild(input: BuildInput): Promise<Ran>;
+  packagePromote(hub: string, versionId: string): Promise<Ran>;
+  packageCreate(input: CreateInput): Promise<Ran>;
+  /** Starts an install. Production needs `confirmed` (see apexRun). */
+  packageInstall(input: InstallInput): Promise<Ran>;
+  packageInstallReport(target: string, id: string): Promise<Ran>;
+  /** The project's package folders and aliases, read again. */
+  packageProject(project: string): Promise<{ packageDirectories: unknown; packageAliases: unknown }>;
+}
+
+export interface BuildInput {
+  hub: string;
+  project: string;
+  packageId: string;
+  versionNumber: string | null;
+  versionName: string | null;
+  versionDescription: string | null;
+  /** Null builds without an installation key. */
+  key: string | null;
+  codeCoverage: boolean;
+  skipValidation: boolean;
+  asyncValidation: boolean;
+  branch: string | null;
+  tag: string | null;
+}
+
+export interface CreateInput {
+  hub: string;
+  project: string;
+  name: string;
+  kind: 'Unlocked' | 'Managed';
+  path: string;
+  description: string | null;
+  noNamespace: boolean;
+  orgDependent: boolean;
+  errorUsername: string | null;
+}
+
+export interface InstallInput {
+  target: string;
+  version: string;
+  key: string | null;
+  security: 'AdminsOnly' | 'AllUsers';
+  upgrade: 'Mixed' | 'DeprecateOnly' | 'Delete';
+  compile: 'all' | 'package';
+  confirmed: string | null;
+}
+
+export interface AnalyzerTools {
+  plugin: string | null;
+  java: string | null;
+  python: string | null;
+}
+
+export interface AnalyzerRunInput {
+  workspace: string;
+  selectors: string[];
+  targets: string[];
+  targetOrg: string | null;
+  includeFixes: boolean;
+  includeSuggestions: boolean;
+  noSuppressions: boolean;
+  reports: ReportKind[];
+  /** Null uses the project's code-analyzer.yml. */
+  config: ConfigInput | null;
+}
+
+export interface SourceLines {
+  first: number;
+  lines: string[];
+  total: number;
 }
 
 export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -265,6 +371,41 @@ async function tauriBackend(): Promise<Backend> {
     poolFillStop: () => invoke('pool_fill_stop'),
     poolDeleteOrg: (id, username) => invoke('pool_delete_org', { id, username }),
     expiryNotify: (orgs) => invoke('expiry_notify', { orgs }),
+
+    homeDir: async () => {
+      const { homeDir } = await import('@tauri-apps/api/path');
+      return homeDir().catch(() => null);
+    },
+    async onFileDrop(handler) {
+      const { getCurrentWebview } = await import('@tauri-apps/api/webview');
+      return getCurrentWebview().onDragDropEvent((e) => {
+        const p = e.payload;
+        if (p.type === 'enter' || p.type === 'over') handler({ type: 'over', paths: 'paths' in p ? p.paths : [] });
+        else if (p.type === 'drop') handler({ type: 'drop', paths: p.paths });
+        else handler({ type: 'leave', paths: [] });
+      });
+    },
+    pickFolder: (title, start) => invoke('pick_folder', { title, start }),
+    projectInspect: (path) => invoke('project_inspect', { path }),
+    analyzerTools: () => invoke('analyzer_tools'),
+    analyzerInstall: () => invoke('analyzer_install'),
+    analyzerRun: (input) => invoke('analyzer_run', { input }),
+    analyzerCancel: () => invoke('analyzer_cancel'),
+    analyzerRules: (workspace, config) => invoke('analyzer_rules', { workspace, config }),
+    analyzerRulesCancel: () => invoke('analyzer_rules_cancel'),
+    analyzerSource: (workspace, file, from, to) => invoke('analyzer_source', { workspace, file, from, to }),
+    analyzerOpenFile: (workspace, file, reveal) => invoke('analyzer_open_file', { workspace, file, reveal }),
+    analyzerOpenReport: (name, reveal) => invoke('analyzer_open_report', { name, reveal }),
+    packageList: (hub) => invoke('package_list', { hub }),
+    packageVersions: (hub, packageId) => invoke('package_versions', { hub, package: packageId }),
+    packageBuilds: (hub) => invoke('package_builds', { hub }),
+    packageBuildReport: (hub, id) => invoke('package_build_report', { hub, id }),
+    packageBuild: ({ packageId, ...rest }) => invoke('package_build', { input: { ...rest, package: packageId } }),
+    packagePromote: (hub, versionId) => invoke('package_promote', { hub, version: versionId }),
+    packageCreate: (input) => invoke('package_create', { input }),
+    packageInstall: (input) => invoke('package_install', { input }),
+    packageInstallReport: (target, id) => invoke('package_install_report', { target, id }),
+    packageProject: (project) => invoke('package_project', { project }),
   };
 }
 

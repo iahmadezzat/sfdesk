@@ -1,3 +1,4 @@
+mod analyzer;
 mod chrome;
 mod commands;
 mod devtools;
@@ -5,6 +6,7 @@ mod guard;
 mod icon;
 mod install;
 mod orginfo;
+mod packages;
 mod pools;
 mod records;
 mod settings;
@@ -43,6 +45,9 @@ pub fn run() {
                 last_saved: std::sync::Mutex::new(None),
                 import: std::sync::Mutex::new(Vec::new()),
                 org_classes: std::sync::Mutex::new(Default::default()),
+                analyzer_cancel: std::sync::Mutex::new(None),
+                analyzer_rules_cancel: std::sync::Mutex::new(None),
+                analyzer_reports: std::sync::Mutex::new(Vec::new()),
             });
             Ok(())
         })
@@ -119,6 +124,27 @@ pub fn run() {
             pools::pool_fill_stop,
             pools::pool_delete_org,
             pools::expiry_notify,
+            commands::pick_folder,
+            packages::package_list,
+            packages::package_versions,
+            packages::package_builds,
+            packages::package_build_report,
+            packages::package_build,
+            packages::package_promote,
+            packages::package_create,
+            packages::package_install,
+            packages::package_install_report,
+            packages::package_project,
+            analyzer::analyzer_tools,
+            analyzer::analyzer_install,
+            analyzer::project_inspect,
+            analyzer::analyzer_run,
+            analyzer::analyzer_cancel,
+            analyzer::analyzer_rules,
+            analyzer::analyzer_rules_cancel,
+            analyzer::analyzer_source,
+            analyzer::analyzer_open_file,
+            analyzer::analyzer_open_report,
             commands::settings_get,
             commands::settings_set,
         ])

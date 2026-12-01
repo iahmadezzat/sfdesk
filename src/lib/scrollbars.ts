@@ -62,6 +62,13 @@ function visible(el: Element): DOMRect {
   return new DOMRect(left, top, Math.max(0, right - left), Math.max(0, bottom - top));
 }
 
+/** An area behind an open dialog shows no bar: the bars are drawn above everything, and the dialog covers the area. */
+function covered(el: Element): boolean {
+  const modals = document.querySelectorAll('[aria-modal="true"]');
+  const top = modals[modals.length - 1];
+  return !!top && !top.contains(el);
+}
+
 export function installScrollbars(): () => void {
   const layer = document.createElement('div');
   layer.setAttribute('aria-hidden', 'true');
@@ -104,7 +111,7 @@ export function installScrollbars(): () => void {
   /** Draws the bar where its area is now, or hides it when the area no longer scrolls. */
   const place = (bar: Bar): boolean => {
     const { el, box, y, x } = bar;
-    if (!el.isConnected) return false;
+    if (!el.isConnected || covered(el)) return false;
     const cs = getComputedStyle(el);
     const isRoot = root(el);
     const ch = isRoot ? window.innerHeight : el.clientHeight;
@@ -219,10 +226,16 @@ export function installScrollbars(): () => void {
   const onResize = () => {
     for (const bar of [...bars.values()]) drop(bar);
   };
+  // A dialog that opens moves focus into itself: bars still fading behind it go at once.
+  const onFocus = () => {
+    for (const bar of [...bars.values()]) if (covered(bar.el)) drop(bar);
+  };
 
   document.addEventListener('scroll', onScroll, { capture: true, passive: true });
   window.addEventListener('resize', onResize);
+  document.addEventListener('focusin', onFocus);
   return () => {
+    document.removeEventListener('focusin', onFocus);
     document.removeEventListener('scroll', onScroll, { capture: true });
     window.removeEventListener('resize', onResize);
     cancelAnimationFrame(frame);

@@ -110,6 +110,10 @@ export interface Settings {
   expiryReminderDays: 0 | 1 | 3 | 7;
   /** Dismissed expiry reminders by username, like "2026-12-03/soon" (see lib/reminders.ts). */
   expiryDismissed: Record<string, string>;
+  /** Show the Packages page. People who don't build packages can hide it. */
+  showPackages: boolean;
+  /** Show scratch org pools on Connections. */
+  showPools: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -126,6 +130,8 @@ export const DEFAULT_SETTINGS: Settings = {
   sidebarCollapsed: false,
   expiryReminderDays: 3,
   expiryDismissed: {},
+  showPackages: true,
+  showPools: true,
 };
 
 /** A downloadable new version of sfDesk itself. */

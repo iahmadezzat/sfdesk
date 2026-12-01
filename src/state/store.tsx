@@ -13,8 +13,8 @@ import { SNIPPET_KINDS, withSnippet, type Snippet, type SnippetDraft } from '../
 export type FirstRun = 'checking' | 'missing' | 'locate' | 'installing' | 'done' | 'found';
 export type AddEnv = 'prod' | 'sandbox' | 'custom';
 export type Pop = 'picker' | 'upd' | 'settings' | 'recent' | 'saved' | null;
-export type View = 'connections' | 'schema' | 'query' | 'graphql' | 'apex' | 'logs' | 'tests' | 'org';
-const VIEWS: readonly View[] = ['connections', 'schema', 'query', 'graphql', 'apex', 'logs', 'tests', 'org'];
+export type View = 'connections' | 'schema' | 'query' | 'graphql' | 'apex' | 'logs' | 'tests' | 'analyzer' | 'packages' | 'org';
+const VIEWS: readonly View[] = ['connections', 'schema', 'query', 'graphql', 'apex', 'logs', 'tests', 'analyzer', 'packages', 'org'];
 
 export interface AppUpdState {
   state: 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'restarting' | 'current' | 'error';
@@ -339,6 +339,8 @@ export interface Actions {
    * `quiet` leaves the last-command line alone, for calls that repeat (a run's progress).
    */
   tool(o: Org, line: string, call: (b: Backend, target: string) => Promise<Ran>, quiet?: boolean): Promise<Ran>;
+  /** Runs a call that needs no connection (Code Analyzer, plugin installs) and shows it as the last command. */
+  track(line: string, call: (b: Backend) => Promise<Ran>): Promise<Ran>;
   /** Saves a file in Downloads. Returns the file name, or null if it failed (a toast says why). */
   saveFile(name: string, ext: SaveKind, content: string): Promise<string | null>;
   /** Saves a table as an Excel workbook in Downloads. Returns the file name, or null if it failed. */
@@ -860,6 +862,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
       updateSettings(patch) {
         patchSettings(patch);
+        // Hiding the page you are on goes back to Connections.
+        if (patch.showPackages === false && ref.current.view === 'packages') showView('connections');
       },
 
       async checkUpdates() {
@@ -1129,6 +1133,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           if (isSfError(e) && e.kind === 'production') {
             if (!quiet) set({ last: null });
           } else if (!quiet || (isSfError(e) && e.kind === 'notFound')) failed(line, e);
+          throw e;
+        }
+      },
+
+      async track(line, call) {
+        started(line);
+        try {
+          const r = await call(b());
+          record(r);
+          return r;
+        } catch (e) {
+          failed(line, e);
           throw e;
         }
       },

@@ -338,6 +338,21 @@ export function SettingsPopover() {
           })}
         </div>
       </div>
+      <div style={{ display: 'flex', flexDirection: 'column', borderTop: `1px solid ${t.divider}`, paddingTop: 10 }}>
+        <span style={{ fontSize: 12, fontWeight: 600, color: t.text2 }}>Show</span>
+        <Switch
+          on={s.settings.showPackages}
+          onClick={() => act.updateSettings({ showPackages: !s.settings.showPackages })}
+          title="Packages"
+          hint="For ISVs and teams that ship unlocked packages"
+        />
+        <Switch
+          on={s.settings.showPools}
+          onClick={() => act.updateSettings({ showPools: !s.settings.showPools })}
+          title="Scratch org pools"
+          hint="For teams that create many scratch orgs"
+        />
+      </div>
       <div style={{ display: 'flex', flexDirection: 'column', borderTop: `1px solid ${t.divider}`, paddingTop: 2 }}>
         <Switch
           on={s.settings.showCommands}
