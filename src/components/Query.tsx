@@ -28,6 +28,7 @@ import {
   type RecentQuery,
 } from '../lib/soql';
 import { completeSoql, opensSuggestions, type DescribeLookup } from '../lib/soql-complete';
+import { autoFix, lintSoql } from '../lib/soql-lint';
 import { errorText, isSfError, type Org } from '../lib/types';
 import { useStore } from '../state/store';
 import { useUi } from '../theme/theme';
@@ -127,6 +128,8 @@ export function QueryView({ visible }: { visible: boolean }) {
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [sort, setSort] = useState<TableSort>(null);
   const [search, setSearch] = useState('');
+  /** The query Run last stopped on because of problems. Run again runs it anyway. */
+  const [held, setHeld] = useState<string | null>(null);
   const table = useTableExport(setSavedFile);
   const runId = useRef(0);
   /** The query sfDesk wrote when an object was picked; it gets the name field once the fields load. */
@@ -228,6 +231,24 @@ export function QueryView({ visible }: { visible: boolean }) {
     save({ text: v });
   };
 
+  // Autocomplete and the live check read the same object descriptions as the field list.
+  const lookup: DescribeLookup = (name) => {
+    const d = active ? describes[descKey(active, name, tooling)] : undefined;
+    if (!d) return undefined;
+    return d.state === 'ready' ? d.value : d.state;
+  };
+  const lintWith = { describe: lookup, objects: !tooling && objectsLoad?.state === 'ready' ? names : null };
+  const lint = lintSoql(text, lintWith);
+  // Describe the objects the query names, so its fields can be checked.
+  const lintNeed = lint.need.join('|');
+  useEffect(() => {
+    if (!visible || !active || !lintNeed || (!tooling && objectsLoad?.state !== 'ready')) return;
+    for (const n of lintNeed.split('|')) {
+      if (!describes[descKey(active, n, tooling)] && (tooling ? isApiName(n) : names.some((x) => lower(x) === lower(n)))) describe(active, n, tooling);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible, lintNeed, active?.username, tooling, objectsLoad?.state]);
+
   const run = async () => {
     if (!active || running) return;
     const problem = soqlProblem(text);
@@ -236,26 +257,40 @@ export function QueryView({ visible }: { visible: boolean }) {
       setResult(null);
       return;
     }
+    // Fields read twice and a semicolon at the end are fixed without asking. Other problems
+    // stop the run once, so they can be fixed; Run again runs the query as it is.
+    const fixedUp = autoFix(text, lint.problems);
+    const query = fixedUp.text;
+    if (fixedUp.note) {
+      setText(query);
+      act.toast(fixedUp.note);
+    }
+    const errors = (fixedUp.note ? lintSoql(query, lintWith) : lint).problems.filter((p) => p.severity === 'error');
+    if (errors.length && held !== query) {
+      setHeld(query);
+      return;
+    }
+    setHeld(null);
     const id = ++runId.current;
     const rows = tooling ? false : allRows;
     setRunning(true);
     setError(null);
     setSignInFix(false);
     try {
-      const r = await act.runQuery(active, text, tooling, rows);
+      const r = await act.runQuery(active, query, tooling, rows);
       if (id !== runId.current) return;
       const res = (r.result ?? {}) as Partial<QueryResult>;
       const records = Array.isArray(res.records) ? res.records : [];
       const { columns, rows: cells } = flattenRecords(records);
       const totalSize = typeof res.totalSize === 'number' ? res.totalSize : records.length;
-      setResult({ run: id, columns, rows: cells, records, totalSize, fetched: records.length, ms: r.ms, org: active.name, username: active.username, object: parseSelect(text)?.object ?? null, query: text, tooling, deleted: 0 });
+      setResult({ run: id, columns, rows: cells, records, totalSize, fetched: records.length, ms: r.ms, org: active.name, username: active.username, object: parseSelect(query)?.object ?? null, query, tooling, deleted: 0 });
       setChecked(new Set());
       setSort(null);
       setSearch('');
       setSavedFile(null);
       // The query worked, so a failed object list (say, before signing in again) can load now.
       if (!tooling && objects[active.username]?.state === 'error') loadObjects(active);
-      save({ recent: addRecent(saved.recent, { query: text, tooling, allRows: rows, at: Date.now(), rows: totalSize }) });
+      save({ recent: addRecent(saved.recent, { query, tooling, allRows: rows, at: Date.now(), rows: totalSize }) });
     } catch (e) {
       if (id !== runId.current) return;
       if (!(isSfError(e) && e.kind === 'cancelled')) {
@@ -302,12 +337,6 @@ export function QueryView({ visible }: { visible: boolean }) {
     );
   }
 
-  // Autocomplete reads the same object descriptions as the field list.
-  const lookup: DescribeLookup = (name) => {
-    const d = describes[descKey(active, name, tooling)];
-    if (!d) return undefined;
-    return d.state === 'ready' ? d.value : d.state;
-  };
   const completeAt = (q: string, caret: number) => completeSoql(q, caret, { objects: names, describe: lookup });
   const fetchFields = (list: string[]) => {
     for (const n of list) {
@@ -367,6 +396,8 @@ export function QueryView({ visible }: { visible: boolean }) {
               complete={completeAt}
               onNeed={fetchFields}
               opensOn={opensSuggestions}
+              problems={held === text ? lint.problems : lint.problems.filter((p) => !p.incomplete)}
+              problemsNote={held === text ? `Fix ${lint.problems.filter((p) => p.severity === 'error').length === 1 ? 'this' : 'these'} first, or press Run again to run the query as it is.` : undefined}
               toolbar={
                 <>
                   <RunButton running={running} onRun={run} onStop={stop} />

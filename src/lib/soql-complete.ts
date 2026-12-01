@@ -3,6 +3,7 @@
 // relationship, a keyword, a picklist value) from the text around it.
 
 import { sortFields, type FieldInfo, type ObjectInfo } from './soql';
+import { DATE_LITERALS, DATE_N } from './soql-lint';
 
 export type SuggestKind = 'field' | 'relationship' | 'object' | 'child' | 'keyword' | 'function' | 'value' | 'variable' | 'class' | 'method';
 
@@ -101,13 +102,6 @@ const AGGREGATES = ['COUNT', 'COUNT_DISTINCT', 'SUM', 'AVG', 'MIN', 'MAX'];
 const FUNCTIONS = new Set([...AGGREGATES, 'FIELDS', 'TOLABEL', 'FORMAT', 'CONVERTCURRENCY', 'GROUPING', 'ROLLUP', 'CUBE', 'CALENDAR_MONTH', 'CALENDAR_QUARTER', 'CALENDAR_YEAR', 'DAY_IN_MONTH', 'DAY_IN_WEEK', 'DAY_IN_YEAR', 'DAY_ONLY', 'FISCAL_MONTH', 'FISCAL_QUARTER', 'FISCAL_YEAR', 'HOUR_IN_DAY', 'WEEK_IN_MONTH', 'WEEK_IN_YEAR', 'DISTANCE', 'GEOLOCATION']);
 const VALUE_OPS = new Set(['=', '!=', '<>', '<', '<=', '>', '>=', 'LIKE']);
 const LIST_OPS = new Set(['IN', 'INCLUDES', 'EXCLUDES']);
-const DATE_LITERALS = [
-  'TODAY', 'YESTERDAY', 'TOMORROW', 'LAST_WEEK', 'THIS_WEEK', 'NEXT_WEEK', 'LAST_MONTH', 'THIS_MONTH', 'NEXT_MONTH', 'LAST_90_DAYS', 'NEXT_90_DAYS',
-  'THIS_QUARTER', 'LAST_QUARTER', 'NEXT_QUARTER', 'THIS_YEAR', 'LAST_YEAR', 'NEXT_YEAR', 'THIS_FISCAL_QUARTER', 'LAST_FISCAL_QUARTER', 'NEXT_FISCAL_QUARTER',
-  'THIS_FISCAL_YEAR', 'LAST_FISCAL_YEAR', 'NEXT_FISCAL_YEAR',
-];
-const DATE_N = ['LAST_N_DAYS', 'NEXT_N_DAYS', 'N_DAYS_AGO', 'LAST_N_WEEKS', 'NEXT_N_WEEKS', 'LAST_N_MONTHS', 'NEXT_N_MONTHS', 'LAST_N_QUARTERS', 'LAST_N_YEARS', 'NEXT_N_YEARS'];
-
 /** Fields a polymorphic relationship (like What or Owner on a task) can always reach. */
 const POLYMORPHIC: ObjectInfo = {
   name: 'Name',

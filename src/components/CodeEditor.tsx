@@ -1,12 +1,21 @@
 // A plain-text code editor (a textarea) with optional line numbers, Tab and
 // Enter indentation, ⌘↵ to run, and an autocomplete list at the caret.
 
-import { Box, Calendar, Code, Copy, Fingerprint, Hash, Key, Layers, Link2, List, Package, Quote, Sigma, SquareFunction, ToggleLeft, Type, Braces, Variable, WandSparkles, type LucideIcon } from 'lucide-react';
+import { Box, Calendar, CircleX, Code, Copy, Fingerprint, Hash, Key, Layers, Link2, List, Package, Quote, Sigma, SquareFunction, ToggleLeft, TriangleAlert, Type, Braces, Variable, WandSparkles, type LucideIcon } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import type { Completion, Suggestion } from '../lib/soql-complete';
 import { useStore } from '../state/store';
 import { useUi } from '../theme/theme';
 import { Spinner, srOnly } from './ui';
+
+/** A problem in the text: underlined, and listed under the text with its fix. */
+export interface EditorProblem {
+  from: number;
+  to: number;
+  severity: 'error' | 'warning';
+  message: string;
+  fix?: { label: string; edits: { from: number; to: number; text: string }[] };
+}
 
 interface Props {
   id: string;
@@ -34,8 +43,15 @@ interface Props {
   format?: (text: string) => string;
   /** What Copy copies, for its message: "query", "script". Adds a Copy button at the end of the bar. */
   copyWhat?: string;
+  /** Problems to underline and list under the text. */
+  problems?: EditorProblem[];
+  /** A line over the list of problems, like why Run didn't run. */
+  problemsNote?: string;
   style?: CSSProperties;
 }
+
+/** Problems listed before "Show more". */
+const SHOW_PROBLEMS = 3;
 
 const ICONS: Record<string, LucideIcon> = { object: Box, child: Layers, relationship: Link2, keyword: Code, function: Sigma, value: Quote, variable: Variable, class: Package, method: SquareFunction };
 
@@ -105,7 +121,8 @@ function insertText(ta: HTMLTextAreaElement, from: number, to: number, text: str
   ta.setSelectionRange(from, to);
   let ok = false;
   try {
-    ok = document.execCommand('insertText', false, text);
+    // An empty insert deletes the selection; WebKit only does that with "delete".
+    ok = text || from === to ? document.execCommand('insertText', false, text) : document.execCommand('delete');
   } catch {
     ok = false;
   }
@@ -115,8 +132,8 @@ function insertText(ta: HTMLTextAreaElement, from: number, to: number, text: str
   }
 }
 
-export function CodeEditor({ id, label, value, onChange, onRun, placeholder, height, indent, lineNumbers, markLine, noWrap, complete, onNeed, opensOn, editorRef, toolbar, format, copyWhat, style }: Props) {
-  const { t, a, dark, selBg, mac } = useUi();
+export function CodeEditor({ id, label, value, onChange, onRun, placeholder, height, indent, lineNumbers, markLine, noWrap, complete, onNeed, opensOn, editorRef, toolbar, format, copyWhat, problems, problemsNote, style }: Props) {
+  const { t, a, dark, selBg, mac, tone } = useUi();
   const { act } = useStore();
   const ownRef = useRef<HTMLTextAreaElement | null>(null);
   const ta = editorRef ?? ownRef;
@@ -130,6 +147,9 @@ export function CodeEditor({ id, label, value, onChange, onRun, placeholder, hei
   /** Where the line starts on which a suggestion last added ")" or ";", so typing them steps over. */
   const autoTail = useRef<number | null>(null);
   const [scrolled, setScrolled] = useState(0);
+  /** The copy of the text that draws the underlines, kept over the text area. */
+  const mirror = useRef<HTMLDivElement | null>(null);
+  const [allProblems, setAllProblems] = useState(false);
 
   const comp = open && complete ? complete(value, caret) : null;
   const items = comp?.items ?? [];
@@ -215,6 +235,70 @@ export function CodeEditor({ id, label, value, onChange, onRun, placeholder, hei
       .catch(() => act.toast("Couldn't copy to the clipboard", 'error'));
   };
 
+  // Problems. The word being completed isn't marked while its suggestions are open.
+  const busy = showList && comp ? comp : null;
+  const shown = (problems ?? []).filter((p) => p.to > p.from && !(busy && p.from <= busy.to && p.to >= busy.from)).sort((x, y) => x.from - y.from);
+  const colorOf = (p: EditorProblem, text = false) => (p.severity === 'error' ? t.danger : tone('amber')[text ? 1 : 2]);
+
+  // The underlines are drawn by a copy of the text with clear letters, kept over the text area as it scrolls and wraps.
+  const syncMirror = () => {
+    const el = ta.current;
+    const m = mirror.current;
+    if (!el || !m) return;
+    m.style.width = `${el.clientWidth}px`;
+    m.style.transform = `translate(${-el.scrollLeft}px, ${-el.scrollTop}px)`;
+  };
+  useLayoutEffect(syncMirror);
+  useEffect(() => {
+    const el = ta.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => syncMirror());
+    ro.observe(el);
+    return () => ro.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const underlined: ReactNode[] = [];
+  if (shown.length) {
+    let pos = 0;
+    shown.forEach((p, i) => {
+      const from = Math.max(p.from, pos);
+      if (p.to <= from) return;
+      underlined.push(value.slice(pos, from));
+      underlined.push(
+        <span key={i} style={{ textDecorationLine: 'underline', textDecorationStyle: 'wavy', textDecorationColor: colorOf(p), textDecorationSkipInk: 'none', textUnderlineOffset: 3 }}>
+          {value.slice(from, p.to)}
+        </span>,
+      );
+      pos = p.to;
+    });
+    underlined.push(value.slice(pos));
+  }
+
+  /** Selects a problem's text. */
+  const reveal = (p: EditorProblem) => {
+    const el = ta.current;
+    if (!el) return;
+    setOpen(false);
+    el.focus();
+    el.setSelectionRange(p.from, p.to);
+  };
+  /** Makes a problem's fix as one edit, so Undo takes it back. */
+  const applyFix = (p: EditorProblem) => {
+    const el = ta.current;
+    if (!el || !p.fix?.edits.length) return;
+    const edits = [...p.fix.edits].sort((x, y) => x.from - y.from);
+    const from = edits[0].from;
+    const to = Math.max(...edits.map((e) => e.to));
+    let out = '';
+    let pos = from;
+    for (const e of edits) {
+      out += value.slice(pos, e.from) + e.text;
+      pos = Math.max(pos, e.to);
+    }
+    setOpen(false);
+    insertText(el, from, to, out + value.slice(pos, to), onChange);
+  };
+
   const lines = useMemo(() => (lineNumbers ? value.split('\n').length : 0), [lineNumbers, value]);
   const fontSize = 13;
   const lineHeight = 1.55;
@@ -237,6 +321,16 @@ export function CodeEditor({ id, label, value, onChange, onRun, placeholder, hei
                 {i + 1}
               </div>
             ))}
+          </div>
+        )}
+        {shown.length > 0 && (
+          <div aria-hidden style={{ position: 'absolute', inset: 0, overflow: 'hidden', pointerEvents: 'none' }}>
+            <div
+              ref={mirror}
+              style={{ boxSizing: 'border-box', padding: `10px 12px 10px ${padLeft}px`, fontFamily: t.mono, fontSize, lineHeight, tabSize: 4, whiteSpace: noWrap ? 'pre' : 'pre-wrap', overflowWrap: noWrap ? 'normal' : 'break-word', color: 'transparent' }}
+            >
+              {underlined}
+            </div>
           </div>
         )}
         <textarea
@@ -269,6 +363,7 @@ export function CodeEditor({ id, label, value, onChange, onRun, placeholder, hei
           onBlur={() => setOpen(false)}
           onScroll={(e) => {
             if (gutter.current) gutter.current.scrollTop = e.currentTarget.scrollTop;
+            syncMirror();
             if (open) setScrolled((n) => n + 1);
           }}
           onKeyDown={(e) => {
@@ -469,6 +564,55 @@ export function CodeEditor({ id, label, value, onChange, onRun, placeholder, hei
           )}
           {items[current]?.doc && items[current].doc !== items[current].label && (
             <div style={{ padding: '6px 11px 7px', borderTop: `1px solid ${t.divider}`, fontSize: 12, color: t.text2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{items[current].doc}</div>
+          )}
+        </div>
+      )}
+
+      {shown.length > 0 && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 1, padding: '4px 6px', borderTop: `1px solid ${t.divider}` }}>
+          {problemsNote && (
+            <div role="alert" style={{ padding: '5px 6px 3px', fontSize: 12.5, fontWeight: 600, color: t.danger }}>
+              {problemsNote}
+            </div>
+          )}
+          {(allProblems ? shown : shown.slice(0, SHOW_PROBLEMS)).map((p, i) => {
+            const Icon = p.severity === 'error' ? CircleX : TriangleAlert;
+            return (
+              <div key={`${p.from}-${p.to}-${i}`} style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 28, padding: '0 2px 0 6px' }}>
+                <Icon size={14} strokeWidth={2} aria-hidden style={{ flex: '0 0 auto', color: colorOf(p, true) }} />
+                <button
+                  type="button"
+                  onClick={() => reveal(p)}
+                  title="Show it in the text"
+                  style={{ flex: '1 1 auto', minWidth: 0, padding: '4px 0', border: 0, background: 'transparent', color: t.text, fontFamily: 'inherit', fontSize: 12.5, lineHeight: 1.4, textAlign: 'left', cursor: 'pointer' }}
+                >
+                  <span style={srOnly}>{p.severity === 'error' ? 'Error: ' : 'Warning: '}</span>
+                  {p.message}
+                  {value.includes('\n') && <span style={{ marginLeft: 8, color: t.text2, fontSize: 11.5, whiteSpace: 'nowrap' }}>Line {value.slice(0, p.from).split('\n').length}</span>}
+                </button>
+                {p.fix && (
+                  <button
+                    type="button"
+                    className="od-act"
+                    onClick={() => applyFix(p)}
+                    style={{ flex: '0 0 auto', height: 24, padding: '0 10px', border: 0, borderRadius: t.btnRadius, background: t.chipBg, color: t.accentText, fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap' }}
+                  >
+                    {p.fix.label}
+                  </button>
+                )}
+              </div>
+            );
+          })}
+          {shown.length > SHOW_PROBLEMS && (
+            <button
+              type="button"
+              className="od-act"
+              aria-expanded={allProblems}
+              onClick={() => setAllProblems((v) => !v)}
+              style={{ alignSelf: 'flex-start', height: 24, margin: '0 0 2px 22px', padding: '0 8px', border: 0, borderRadius: t.btnRadius, background: 'transparent', color: t.accentText, fontSize: 12 }}
+            >
+              {allProblems ? 'Show fewer' : `Show ${shown.length - SHOW_PROBLEMS} more`}
+            </button>
           )}
         </div>
       )}
