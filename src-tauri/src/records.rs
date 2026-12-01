@@ -211,6 +211,9 @@ fn not_sent(ids: &[String], message: &str) -> Vec<Value> {
 /// `records-delete-progress` events ({done, total}) and returns
 /// `{deleted: [id], failed: [{id, message}], stopped, skipped}`.
 ///
+/// On production it first asks for a confirmation, like a record save: the org's
+/// own type decides, not the category picked in sfDesk.
+///
 /// If the first request fails as a whole (say, an expired session), its error is
 /// returned as it is, so the page can offer to sign in again. A later failure stops
 /// the delete: the ids not done are reported as failed with that message, and the
@@ -221,10 +224,16 @@ pub async fn records_delete(
     state: State<'_, AppState>,
     target: String,
     ids: Vec<String>,
+    confirmed: Option<String>,
 ) -> R<Ran> {
     let t = sf::check_target(&target)?;
     let ids = check_ids(&ids)?;
     let s = get_sf(&state).await?;
+    let org = org_class(&state, &s, &t).await?;
+    if !org.allows(&t, confirmed.as_deref()) {
+        let confirm = org.key(&t);
+        return Err(SfError::Production { org, confirm });
+    }
     STOP.store(false, Ordering::SeqCst);
     let started = Instant::now();
     let total = ids.len();

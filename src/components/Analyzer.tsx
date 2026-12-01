@@ -42,7 +42,7 @@ import {
 } from '../lib/analyzer';
 import { getBackend, type AnalyzerRunInput, type AnalyzerTools } from '../lib/backend';
 import { errorText, isSfError } from '../lib/types';
-import { useStore } from '../state/store';
+import { useLinkedProject, useStore } from '../state/store';
 import { useUi } from '../theme/theme';
 import { EngineOptionsDialog, RulesDialog } from './AnalyzerDialogs';
 import { EmptyIcon, ResultsPanel, useWidth, type Finished, type LeftOut } from './AnalyzerResults';
@@ -138,12 +138,21 @@ export function AnalyzerView({ visible }: { visible: boolean }) {
       .then((h) => setHome(h))
       .catch(() => {});
   }, [visible, checkTools]);
+  // The active connection's folder comes first; see its details on Connections.
+  const linked = useLinkedProject();
   const reopened = useRef(false);
   useEffect(() => {
-    if (!visible || reopened.current || !tools?.plugin || !prefs.project) return;
+    const start = linked ?? prefs.project;
+    if (!visible || reopened.current || !tools?.plugin || !start) return;
     reopened.current = true;
-    open(prefs.project);
-  }, [visible, tools, prefs.project, open]);
+    open(start);
+  }, [visible, tools, prefs.project, linked, open]);
+  // Another connection with a folder became active after that.
+  useEffect(() => {
+    if (!reopened.current || !linked || running || linked === project?.path) return;
+    open(linked);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linked]);
 
   // A folder dropped on the window, while this page shows and nothing runs.
   useEffect(() => {

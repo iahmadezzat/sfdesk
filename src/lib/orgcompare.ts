@@ -72,8 +72,12 @@ export interface FactRow {
   same: boolean;
 }
 
-/** What each org is, fact by fact. A fact neither org has is left out. */
+/**
+ * What each org is, fact by fact, once both orgs' details are in: until then
+ * everything would look different. A fact neither org has is left out.
+ */
 export function overviewRows(a: Overview | null, b: Overview | null): FactRow[] {
+  if (!a || !b) return [];
   const facts: [string, (o: Overview) => string][] = [
     ['Edition', (o) => editionShort(o.org.edition)],
     ['Type', (o) => ORG_TYPE_LABEL[orgType(o.org)]],
@@ -89,8 +93,8 @@ export function overviewRows(a: Overview | null, b: Overview | null): FactRow[] 
   ];
   const rows: FactRow[] = [];
   for (const [label, get] of facts) {
-    const va = a ? get(a) : '';
-    const vb = b ? get(b) : '';
+    const va = get(a);
+    const vb = get(b);
     if (!va && !vb) continue;
     rows.push({ label, a: va, b: vb, same: va === vb });
   }
@@ -157,16 +161,19 @@ export interface LicensePair extends Pair<License> {
 
 /**
  * User licenses matched by name and permission set licenses by API name, in
- * use in at least one org. Null when neither org's licenses could be read.
+ * use in at least one org. A kind only one org's list could be read for is left
+ * out, and null means no kind could be read in both.
  */
 export function compareLicenses(a: Licenses | null, b: Licenses | null): LicensePair[] | null {
-  if (!a?.user && !a?.permissionSet && !b?.user && !b?.permissionSet) return null;
-  const side = (list: License[] | null | undefined) => (list ?? []).filter(inUse);
-  const pairs = (kind: LicenseKind, x: License[] | null | undefined, y: License[] | null | undefined, key: (l: License) => string): LicensePair[] =>
-    pairUp(side(x), side(y), key)
-      .map((p) => ({ ...p, name: (p.a ?? p.b)!.name, kind, state: stateOf(p, (l, m) => l.total === m.total) }))
-      .sort((l, m) => l.name.localeCompare(m.name));
-  return [...pairs('user', a?.user, b?.user, (l) => l.name), ...pairs('permissionSet', a?.permissionSet, b?.permissionSet, (l) => l.apiName ?? l.name)];
+  const pairs = (kind: LicenseKind, x: License[] | null | undefined, y: License[] | null | undefined, key: (l: License) => string): LicensePair[] | null =>
+    x && y
+      ? pairUp(x.filter(inUse), y.filter(inUse), key)
+          .map((p) => ({ ...p, name: (p.a ?? p.b)!.name, kind, state: stateOf(p, (l, m) => l.total === m.total) }))
+          .sort((l, m) => l.name.localeCompare(m.name))
+      : null;
+  const user = pairs('user', a?.user, b?.user, (l) => l.name);
+  const psl = pairs('permissionSet', a?.permissionSet, b?.permissionSet, (l) => l.apiName ?? l.name);
+  return user || psl ? [...(user ?? []), ...(psl ?? [])] : null;
 }
 
 // ---------------------------------------------------------------------------
@@ -188,10 +195,10 @@ export interface CoverageCompare {
   rows: CoveragePair[];
 }
 
-/** Classes and triggers matched by name, biggest change first, then what only one org has, then by name. */
+/** Classes and triggers matched by name, biggest change first, then what only one org has, then by name. Null until both are in. */
 export function compareCoverage(a: CoverageList | null, b: CoverageList | null): CoverageCompare | null {
-  if (!a && !b) return null;
-  const rows = pairUp(a?.items ?? [], b?.items ?? [], (c) => `${c.trigger ? 't' : 'c'}:${c.name}`).map((p): CoveragePair => {
+  if (!a || !b) return null;
+  const rows = pairUp(a.items, b.items, (c) => `${c.trigger ? 't' : 'c'}:${c.name}`).map((p): CoveragePair => {
     const any = (p.a ?? p.b) as CoverageRow;
     const both = p.a !== null && p.b !== null;
     return {
@@ -205,7 +212,7 @@ export function compareCoverage(a: CoverageList | null, b: CoverageList | null):
   });
   const rank = (p: CoveragePair) => (p.state === 'differs' ? 0 : p.state === 'same' ? 2 : 1);
   rows.sort((x, y) => rank(x) - rank(y) || Math.abs(y.delta ?? 0) - Math.abs(x.delta ?? 0) || x.name.localeCompare(y.name));
-  return { orgWide: { a: a?.orgWide ?? null, b: b?.orgWide ?? null }, rows };
+  return { orgWide: { a: a.orgWide, b: b.orgWide }, rows };
 }
 
 /** Classes and triggers under the 75% a production deploy needs. */
@@ -240,10 +247,10 @@ export function compareVersions(x: string, y: string): number {
   return 0;
 }
 
-/** Packages matched by their package ID (the same in every org), by name. */
+/** Packages matched by their package ID (the same in every org), by name. Null until both are in. */
 export function comparePackages(a: readonly InstalledPackage[] | null, b: readonly InstalledPackage[] | null): PackagePair[] | null {
-  if (!a && !b) return null;
-  return pairUp(a ?? [], b ?? [], (p) => p.packageId || p.namespace || p.name)
+  if (!a || !b) return null;
+  return pairUp(a, b, (p) => p.packageId || p.namespace || p.name)
     .map((p): PackagePair => {
       const any = (p.a ?? p.b) as InstalledPackage;
       let state: PackageState = p.a === null ? 'onlyB' : p.b === null ? 'onlyA' : 'same';

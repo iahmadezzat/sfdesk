@@ -3,6 +3,7 @@ import {
   autoMap,
   buildPlan,
   dayFirstHere,
+  decimalCommaHere,
   exportName,
   exportQuery,
   exportQueryProblem,
@@ -166,8 +167,9 @@ describe('buildPlan', () => {
       clearBlanks: true,
       dates: 'auto',
       dayFirst: true,
+      decimalComma: true,
     });
-    expect(plan).toMatchObject({ object: 'Opportunity', operation: 'update', externalId: null, clearBlanks: true, dates: 'auto', dayFirst: true });
+    expect(plan).toMatchObject({ object: 'Opportunity', operation: 'update', externalId: null, clearBlanks: true, dates: 'auto', dayFirst: true, decimalComma: true });
     expect(plan.fields).toHaveLength(3);
     expect(plan.fields[0]).toMatchObject({ column: 0, name: 'Id', type: 'id', key: true, required: false });
     expect(plan.fields[1]).toMatchObject({ column: 2, name: 'StageName', values: ['Prospecting', 'Closed Won'], key: false });
@@ -175,7 +177,7 @@ describe('buildPlan', () => {
   });
 
   it('marks required fields on insert, the match field on upsert, and hard deletes', () => {
-    const base = { info: OPP, hardDelete: true, related: () => null, clearBlanks: true, dates: 'mdy' as const, dayFirst: false };
+    const base = { info: OPP, hardDelete: true, related: () => null, clearBlanks: true, dates: 'mdy' as const, dayFirst: false, decimalComma: false };
     const insert = buildPlan({ ...base, map: [{ field: 'Name', via: null }], op: 'insert', matchBy: null });
     expect(insert.fields[0].required).toBe(true);
     expect(insert.clearBlanks).toBe(false);
@@ -216,6 +218,12 @@ describe('words', () => {
     expect(dayFirstHere('en-US')).toBe(false);
     expect(dayFirstHere('en-GB')).toBe(true);
     expect(dayFirstHere('de-DE')).toBe(true);
+  });
+
+  it('reads the decimal point from the language settings', () => {
+    expect(decimalCommaHere('en-US')).toBe(false);
+    expect(decimalCommaHere('de-DE')).toBe(true);
+    expect(decimalCommaHere('fr-FR')).toBe(true);
   });
 });
 

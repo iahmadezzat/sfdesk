@@ -31,7 +31,7 @@ import {
   type VersionInfo,
 } from '../lib/packages';
 import { errorText, isSfError, type Org, type ProductionOrg } from '../lib/types';
-import { devHubs, useStore } from '../state/store';
+import { devHubs, useLinkedProject, useStore } from '../state/store';
 import { useUi } from '../theme/theme';
 import { useWidth } from './AnalyzerResults';
 import { tilde } from './Analyzer';
@@ -753,37 +753,56 @@ interface ProjectPrefs {
   recent: string[];
 }
 
-/** The project a page works on: opened from a folder, checked for sfdx-project.json, remembered with recent ones. */
+/**
+ * The project a page works on: opened from a folder, checked for sfdx-project.json,
+ * remembered with recent ones. The active connection's own folder comes first, and
+ * opens again whenever another connection with a folder becomes active.
+ */
 export function useProject<P extends ProjectPrefs>(prefs: P, savePrefs: (p: Partial<P> | ((prev: P) => Partial<P>)) => void, fallback: () => string | null = analyzerProject) {
   const [project, setProject] = useState<Project | null>(null);
   const [opening, setOpening] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const linked = useLinkedProject();
+  // Only the folder asked for last counts: an earlier one that answers later is dropped.
+  const asked = useRef(0);
   const open = useCallback(
     async (raw: string) => {
+      const n = ++asked.current;
       const b = await getBackend();
       const home = await b.homeDir().catch(() => null);
       const path = cleanFolder(raw, home);
-      if (!path) return;
+      if (!path || n !== asked.current) return;
       setOpening(true);
       setError(null);
       try {
         const p = await b.projectInspect(path);
+        if (n !== asked.current) return;
         if (!p.sfdx) throw new Error('That folder has no sfdx-project.json. Choose the project’s root folder.');
         setProject(p);
         savePrefs((prev) => ({ project: p.path, recent: rememberProject(prev.recent, p.path) }) as Partial<P>);
       } catch (e) {
-        setError(e instanceof Error ? e.message : errorText(e));
+        if (n === asked.current) setError(e instanceof Error ? e.message : errorText(e));
       } finally {
-        setOpening(false);
+        if (n === asked.current) setOpening(false);
       }
     },
     [savePrefs],
   );
   useEffect(() => {
-    const start = prefs.project ?? fallback();
+    const start = linked ?? prefs.project ?? fallback();
     if (start) open(start);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // Settings arrive after the first render, and the active connection can change.
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    if (linked) open(linked);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linked]);
   return { project, opening, error, open };
 }
 

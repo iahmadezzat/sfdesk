@@ -58,6 +58,7 @@ Shortcuts are shown for macOS. On Windows, use Ctrl for ⌘, Alt for ⌥ and Ent
 - **Add a connection** with the **+** button. You sign in on Salesforce's own page in your browser, so your password never touches sfDesk.
 - **Open an org**, its Setup or a private window with one click. Rename, sign out of several orgs at once, and clear out expired scratch orgs.
 - **Choose the active connection** for sfDesk's pages from the top of the sidebar: type a few letters to find it and press ↵. It's separate from the sf CLI's default org, which you can also set with a switch.
+- **A project folder for each connection.** Set it in the connection's details, and Deploy & Retrieve, Code Analyzer and Packages open that folder whenever the connection is active.
 - **Export and import.** A plain list of your connections is safe to share, since your team signs in with their own accounts. To move to another computer, include the sign-ins, locked with a password you choose.
 
 ### Scratch orgs
@@ -100,8 +101,9 @@ Production orgs ask before the first Apex run and before saving a record edit.
 
 - **Pick what to move** from your project or straight from the org, type by type, or open a `package.xml` from the project. Copy or save what you picked as a `package.xml`.
 - **Compare before anything changes.** sfDesk fetches the org's copy of what you picked and lists every file that is new, changed or only on one side, with a line-by-line diff. Nothing changes in the org or in your project.
-- **Deploy or validate** with the tests you need: none, the ones you name, local tests or all tests. Follow components and tests as they run, then see errors at their file and line, test failures and coverage warnings.
+- **Deploy or validate** with the tests you need: none, the ones you name, the relevant tests Salesforce picks (beta), local tests or all tests. Follow components and tests as they run, then see errors at their file and line, test failures and coverage warnings.
 - **Retrieve** writes the org's versions into your project and lists what was created and what changed.
+- **A file sf can't read** (say, a field translation outside its object's folder) stops every deploy and retrieve in a project. sfDesk names it, says what's wrong, and can add it to the project's `.forceignore`.
 - **Deployment status** lists the org's recent and running deployments, from sfDesk, the CLI, change sets or any other tool, with who started each one, how long it took and what failed. Cancel one that's running, or quick deploy a validation that passed with tests in the last 10 days.
 
 Production orgs ask before a deploy or quick deploy. Validating doesn't change anything, so it doesn't ask.
@@ -273,7 +275,7 @@ Checks:
 ```sh
 npm run typecheck
 npm test
-cd src-tauri && cargo test
+cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 ```
 
 ## Project layout

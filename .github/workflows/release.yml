@@ -2,9 +2,11 @@ name: Release
 
 # On every push to main, release-please keeps a release pull request up to date.
 # Merging that pull request tags the version and creates the GitHub release as a
-# draft. The jobs below build signed installers and upload them with the
-# updater's latest.json. Only when every build succeeded and latest.json covers
-# every platform is the draft published, and only then does the README change.
+# draft. The jobs below build signed installers and upload them with their
+# updater signatures. Once every build succeeded, one job writes the updater's
+# latest.json for all platforms (builds adding their own platform at the same
+# time would race and drop one). Only when latest.json covers every platform is
+# the draft published, and only then does the README change.
 # A failed build leaves a draft that nobody sees, so the updater
 # (releases/latest/download/latest.json) and the README keep pointing at the
 # last good release.
@@ -84,8 +86,8 @@ jobs:
         with:
           releaseId: ${{ needs.release-please.outputs.id }}
           args: ${{ matrix.args }}
-          uploadUpdaterJson: true
-          updaterJsonPreferNsis: true
+          # The publish job writes latest.json once, for every platform.
+          uploadUpdaterJson: false
 
   publish:
     name: Publish the release
@@ -97,6 +99,16 @@ jobs:
       REPO: ${{ github.repository }}
       ID: ${{ needs.release-please.outputs.id }}
     steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Write latest.json for every platform
+        run: node scripts/updater-json.mjs
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          RELEASE_ID: ${{ needs.release-please.outputs.id }}
       - name: Check that latest.json covers every platform
         run: |
           asset=$(gh api "repos/$REPO/releases/$ID/assets?per_page=100" --jq '.[] | select(.name == "latest.json") | .id')

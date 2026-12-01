@@ -59,7 +59,10 @@ machine, for the first-run steps.
 
 - [ ] On an account without `sf`, sfDesk offers to install it.
 - [ ] Install downloads Salesforce's installer, accepts its signature, runs it, and
-      sfDesk then finds `sf` without a restart.
+      sfDesk then finds `sf` without a restart. If it refuses the installer, the
+      message names the signer it found: note it, so `install.rs` can match it.
+      On macOS, also note the team ID that `pkgutil --check-signature` prints
+      for `sf-arm64.pkg`, so the check can pin it.
 - [ ] "Locate" accepts a pasted path to an existing `sf`.
 - [ ] With no network, the download fails with a clear message and nothing runs.
 
@@ -139,6 +142,13 @@ Needs two published releases, N and N+1.
   the project's files. Save the picks as a `package.xml` and open it again. A
   scratch org with source tracking offers Ignore conflicts. A production org
   asks before deploying and before quick deploying, not before validating.
+  Validate with Relevant tests (beta) and check the tests Salesforce ran. Put
+  a field translation directly in `objectTranslations/`: the project list
+  names it, Ignore this file adds it to `.forceignore`, and the list loads.
+- [ ] Project folder per connection: set one in a connection's details. With it
+  active, Deploy & Retrieve, Code Analyzer and Packages open that folder;
+  switching to another connection with a folder opens its folder, and one
+  without a folder leaves the page's folder as it was.
 - [ ] Deployment status: lists deploys started from Setup (a change set) and from
   the CLI, follows a running one, and cancels it after asking. Open in Setup
   opens Deployment Status.

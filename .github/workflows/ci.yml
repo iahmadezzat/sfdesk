@@ -49,9 +49,20 @@ jobs:
       - run: npm ci
       - run: npm run build
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+      # Formatting and lints are the same on every system; Linux checks them once.
+      - name: cargo fmt
+        if: runner.os == 'Linux'
+        working-directory: src-tauri
+        run: cargo fmt --check
+      - name: cargo clippy
+        if: runner.os == 'Linux'
+        working-directory: src-tauri
+        run: cargo clippy --all-targets -- -D warnings
       - name: cargo test
         working-directory: src-tauri
         run: cargo test

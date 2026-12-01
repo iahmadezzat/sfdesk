@@ -55,7 +55,8 @@ export interface Backend {
   logBody(target: string, id: string): Promise<Ran>;
   logsDelete(target: string, ids: string[]): Promise<Ran>;
   /** Deletes Data API records by id, 200 per request. Result: {deleted, failed: [{id, message}], stopped, skipped}. */
-  recordsDelete(target: string, ids: string[], onProgress?: (done: number, total: number) => void): Promise<Ran>;
+  /** `confirmed` is the production check's answer, from an earlier refusal; null the first time. */
+  recordsDelete(target: string, ids: string[], confirmed: string | null, onProgress?: (done: number, total: number) => void): Promise<Ran>;
   /** Stops a running records delete before its next batch. */
   recordsDeleteStop(): Promise<void>;
   /** One record with every field (`sf data get record`). The result is the record. */
@@ -212,6 +213,8 @@ export interface Backend {
 
   /** Every component in the project's package folders. Result: {items, packageDirs}. */
   deployInventory(project: string): Promise<Ran>;
+  /** Adds a project file sf can't read to the project's .forceignore, so sf skips it. */
+  deployIgnoreFile(project: string, file: string): Promise<{ added: boolean; line: string }>;
   /** The package.xml files in the project: in manifest/ and at its root. */
   manifestList(project: string): Promise<string[]>;
   manifestRead(project: string, file: string): Promise<{ items: Item[]; version: string | null }>;
@@ -418,10 +421,10 @@ async function tauriBackend(): Promise<Backend> {
     logsList: (target, limit) => invoke('logs_list', { target, limit }),
     logBody: (target, id) => invoke('log_body', { target, id }),
     logsDelete: (target, ids) => invoke('logs_delete', { target, ids }),
-    async recordsDelete(target, ids, onProgress) {
+    async recordsDelete(target, ids, confirmed, onProgress) {
       const stop = await listen<{ done: number; total: number }>('records-delete-progress', (e) => onProgress?.(e.payload.done, e.payload.total));
       try {
-        return await invoke<Ran>('records_delete', { target, ids });
+        return await invoke<Ran>('records_delete', { target, ids, confirmed });
       } finally {
         stop();
       }
@@ -522,6 +525,7 @@ async function tauriBackend(): Promise<Backend> {
     dataExportStart: (input) => invoke('data_export_start', { input }),
     dataExportFinish: (id) => invoke('data_export_finish', { id }),
     deployInventory: (project) => invoke('deploy_inventory', { project }),
+    deployIgnoreFile: (project, file) => invoke('deploy_ignore_file', { project, file }),
     manifestList: (project) => invoke('manifest_list', { project }),
     manifestRead: (project, file) => invoke('manifest_read', { project, file }),
     manifestSave: (project, file, items, version, replace) => invoke('manifest_save', { project, file, items, version, replace }),

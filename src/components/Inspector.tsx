@@ -1,10 +1,13 @@
-import { Check, CircleDot, EyeOff, ExternalLink, FlaskConical, RefreshCw, Settings as Gear } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { Check, CircleDot, EyeOff, ExternalLink, FlaskConical, FolderOpen, RefreshCw, Settings as Gear, X } from 'lucide-react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { folderName } from '../lib/analyzer';
+import { getBackend } from '../lib/backend';
 import { canSignInAgain, formatDay, KINDS, relTime, slug } from '../lib/orgs';
-import type { Org } from '../lib/types';
+import { errorText, type Org } from '../lib/types';
 import { cmd, liveStatus, useStore } from '../state/store';
 import { useUi } from '../theme/theme';
-import { CloseButton, KindAvatar, PrimaryButton, SecondaryButton, StatusPill, Switch, fieldStyle } from './ui';
+import { tilde } from './Analyzer';
+import { CloseButton, IconButton, KindAvatar, PrimaryButton, SecondaryButton, Spinner, StatusPill, Switch, fieldStyle } from './ui';
 
 function Fact({ label, children, mono }: { label: string; children: ReactNode; mono?: boolean }) {
   const { t } = useUi();
@@ -188,6 +191,8 @@ export function Inspector({ o, overlay }: { o: Org; overlay: boolean }) {
           )}
         </div>
 
+        <ProjectFolder o={o} />
+
         {(o.kind === 'prod' || o.kind === 'dev') && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             <label htmlFor="od-cat" style={{ fontSize: 12, fontWeight: 600, color: t.text2 }}>
@@ -227,5 +232,71 @@ export function Inspector({ o, overlay }: { o: Org; overlay: boolean }) {
         </div>
       </div>
     </aside>
+  );
+}
+
+/**
+ * The connection's project folder. Deploy & Retrieve, Code Analyzer and Packages
+ * open it whenever this connection is the active one.
+ */
+function ProjectFolder({ o }: { o: Org }) {
+  const { s, act } = useStore();
+  const { t } = useUi();
+  const [home, setHome] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const path = s.settings.projects[o.username] ?? null;
+  useEffect(() => {
+    getBackend()
+      .then((b) => b.homeDir())
+      .then(setHome)
+      .catch(() => {});
+  }, []);
+  useEffect(() => setError(null), [o.username]);
+  const choose = async () => {
+    const b = await getBackend();
+    const picked = await b.pickFolder(`Choose ${o.name}’s project folder`, path ?? home).catch(() => null);
+    if (!picked) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const p = await b.projectInspect(picked);
+      if (!p.sfdx) setError('That folder has no sfdx-project.json. Choose the project’s root folder.');
+      else {
+        act.setProjectFolder(o, p.path);
+        act.toast(`${o.name} now opens ${p.name}`);
+      }
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      <span id="od-folder" style={{ fontSize: 12, fontWeight: 600, color: t.text2 }}>
+        Project folder
+      </span>
+      <div role="group" aria-labelledby="od-folder" style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 30 }}>
+        {busy ? <Spinner size={14} /> : <FolderOpen size={15} strokeWidth={1.8} aria-hidden style={{ flex: '0 0 auto', color: path ? t.accentText : t.text2 }} />}
+        <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }} title={path ?? undefined}>
+          <span style={{ fontSize: 13, fontWeight: path ? 600 : 400, color: path ? t.text : t.text2 }}>{path ? folderName(path) : 'None'}</span>
+          {path && <span style={{ fontSize: 11.5, color: t.text2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{tilde(path, home)}</span>}
+        </span>
+        {path && (
+          <IconButton label="Forget this folder" onClick={() => act.setProjectFolder(o, null)} style={{ width: 26, height: 26 }}>
+            <X size={14} strokeWidth={2} />
+          </IconButton>
+        )}
+        <SecondaryButton onClick={choose} disabled={busy} style={{ height: 30, padding: '0 12px', fontSize: 12.5 }}>
+          {path ? 'Change…' : 'Choose…'}
+        </SecondaryButton>
+      </div>
+      {error ? (
+        <span style={{ fontSize: 11.5, color: t.danger }}>{error}</span>
+      ) : (
+        <span style={{ fontSize: 11.5, color: t.text2 }}>Deploy & Retrieve, Code Analyzer and Packages open it while this is the active connection.</span>
+      )}
+    </div>
   );
 }

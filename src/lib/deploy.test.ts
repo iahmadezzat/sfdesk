@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  fileProblem,
+  inProject,
+  typeWords,
   apiVersion,
   compareCounts,
   deployDuration,
@@ -231,5 +234,23 @@ describe('retrieve results', () => {
     });
     expect(retrieveCounts(r.files)).toEqual({ created: 1, changed: 1, unchanged: 1, failed: 1 });
     expect(r.notes).toEqual(['note']);
+  });
+});
+
+describe('project files sf can’t read', () => {
+  it('finds the file in sf’s error', () => {
+    const child = 'Unexpected child metadata [/Users/a/LH/force-app/main/default/objectTranslations/AccountName__c.fieldTranslation-meta.xml] found for parent type [CustomObjectTranslation]';
+    expect(fileProblem(child)).toEqual({ file: '/Users/a/LH/force-app/main/default/objectTranslations/AccountName__c.fieldTranslation-meta.xml', kind: 'child', type: 'CustomObjectTranslation' });
+    expect(fileProblem('TypeInferenceError: /Users/a/My Project/force-app/main/default/classes/Notes.txt: Could not infer a metadata type')).toEqual({ file: '/Users/a/My Project/force-app/main/default/classes/Notes.txt', kind: 'type', type: null });
+    expect(fileProblem("C:\\proj\\force-app\\main\\default\\classes\\Foo.cls-meta.xml: Expected source files for type 'ApexClass'")).toEqual({ file: 'C:\\proj\\force-app\\main\\default\\classes\\Foo.cls-meta.xml', kind: 'source', type: 'ApexClass' });
+    expect(fileProblem('INVALID_SESSION_ID: Session expired or invalid')).toBeNull();
+  });
+
+  it('names the file from the project folder', () => {
+    expect(inProject('/Users/a/LH/force-app/x.xml', '/Users/a/LH')).toBe('force-app/x.xml');
+    expect(inProject('/Users/a/LH2/x.xml', '/Users/a/LH')).toBe('/Users/a/LH2/x.xml');
+    expect(inProject('c:\\Proj\\force-app\\x.xml', 'C:\\proj\\')).toBe('force-app/x.xml');
+    expect(typeWords('CustomObjectTranslation')).toBe('custom object translation');
+    expect(typeWords('ApexClass')).toBe('apex class');
   });
 });

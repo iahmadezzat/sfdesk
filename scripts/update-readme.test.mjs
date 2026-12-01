@@ -42,4 +42,10 @@ describe('update-readme', () => {
     expect(replaceSection(text, 'download', 'new')).toBe('a\n<!-- download:start -->\nnew\n<!-- download:end -->\nb');
     expect(() => replaceSection('none', 'download', 'x')).toThrow();
   });
+
+  it('keeps dollar signs in release notes as written', () => {
+    const text = 'a\n<!-- whats-new:start -->\nold\n<!-- whats-new:end -->\nb';
+    const notes = 'Costs $1 and $& less, see $` and $\'';
+    expect(replaceSection(text, 'whats-new', notes)).toBe(`a\n<!-- whats-new:start -->\n${notes}\n<!-- whats-new:end -->\nb`);
+  });
 });

@@ -5,6 +5,9 @@
 import { ChevronDown, ChevronRight, CircleCheck, CircleSlash, CircleX, FileDiff, FilePlus2, FileMinus2, FileText, TriangleAlert } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import {
+  fileProblem,
+  inProject,
+  typeWords,
   COMMON_TYPES,
   compareCounts,
   deployFinished,
@@ -29,10 +32,12 @@ import {
 } from '../lib/deploy';
 import { diffTexts, foldRows, type DiffRow } from '../lib/diff';
 import { useUi } from '../theme/theme';
-import { Placeholder, RunError } from './Page';
+import { getBackend } from '../lib/backend';
+import { ErrorAlert, Placeholder, RunError } from './Page';
 import { Badge, Meter, SearchField, Section, ago, stamp } from './Panels';
-import { Spinner } from './ui';
-import type { Org } from '../lib/types';
+import { SecondaryButton, Spinner } from './ui';
+import { errorText, type Org } from '../lib/types';
+import { useStore } from '../state/store';
 
 /** How many members a type shows before asking for a search. */
 const MAX_SHOWN = 400;
@@ -589,6 +594,80 @@ export function RetrieveDetails({ result }: { result: RetrieveResult }) {
           </ul>
         </Section>
       )}
+    </div>
+  );
+}
+
+/**
+ * An error from sf, or, when sf stopped at a file in the project it can't read,
+ * what is wrong with that file and a way to have sf skip it. One such file stops
+ * every deploy, retrieve and listing in the project, so this is worth a fix.
+ */
+export function ProjectError({ error, org, project, onIgnored, onRetry }: { error: unknown; org: Org; project: string; onIgnored: () => void; onRetry?: () => void }) {
+  const { t, mac } = useUi();
+  const { act } = useStore();
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<unknown>(null);
+  const problem = fileProblem(errorText(error));
+  if (!problem) return <RunError error={error} org={org} />;
+  const shown = inProject(problem.file, project);
+  const name = shown.split('/').pop() ?? shown;
+  // sf names it by its full path; when that is inside the project, it can be shown there.
+  const inside = !/^([A-Za-z]:)?\//.test(shown);
+  const type = problem.type ? typeWords(problem.type) : null;
+  const why =
+    problem.kind === 'child'
+      ? problem.type === 'CustomObjectTranslation'
+        ? 'A field translation belongs in its object’s translation folder, like objectTranslations/Account-en_US/, so sf can’t tell which object it’s for.'
+        : `It’s part of a ${type ?? 'bigger component'} but isn’t in that component’s folder, so sf can’t tell which one it belongs to.`
+      : problem.kind === 'source'
+        ? `It describes a ${type ?? 'component'}, but the ${type ?? 'component'}’s own files aren’t next to it.`
+        : 'sf doesn’t recognize it as metadata. Files that aren’t metadata belong outside the package folders.';
+  const ignore = async () => {
+    setBusy(true);
+    setFailed(null);
+    try {
+      const b = await getBackend();
+      await b.deployIgnoreFile(project, problem.file);
+      act.toast(`sf now skips ${name}`);
+      onIgnored();
+    } catch (e) {
+      setFailed(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const reveal = () => {
+    getBackend()
+      .then((b) => b.analyzerOpenFile(project, shown, true))
+      .catch((e) => setFailed(e));
+  };
+  const small = { height: 28, padding: '0 12px', fontSize: 12.5 } as const;
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <ErrorAlert>
+        <strong style={{ display: 'block', fontWeight: 600 }}>sf can’t read {name}</strong>
+        <span style={{ display: 'block', margin: '2px 0 6px', fontFamily: t.mono, fontSize: 11.5 }}>{shown}</span>
+        {why} Every deploy and retrieve in this project stops at it until it’s moved or ignored.
+      </ErrorAlert>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+        <SecondaryButton onClick={ignore} disabled={busy} style={small} title="Adds it to the project’s .forceignore, so sf skips it everywhere, in sfDesk and in the terminal">
+          {busy && <Spinner size={12} />}
+          Ignore this file
+        </SecondaryButton>
+        {inside && (
+          <SecondaryButton onClick={reveal} style={small}>
+            {mac ? 'Show in Finder' : 'Show in File Explorer'}
+          </SecondaryButton>
+        )}
+        {onRetry && (
+          <SecondaryButton onClick={onRetry} style={small}>
+            List again
+          </SecondaryButton>
+        )}
+      </div>
+      <span style={{ fontSize: 12, lineHeight: 1.45, color: t.text2 }}>Ignore this file adds it to the project’s .forceignore, so sf skips it here and in the terminal.</span>
+      {failed !== null && <RunError error={failed} org={org} />}
     </div>
   );
 }

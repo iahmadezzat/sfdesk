@@ -7,7 +7,7 @@ import { getBackend } from '../lib/backend';
 import { KINDS } from '../lib/orgs';
 import { deleteOutcome, groupFailures, labelColumn, MAX_DELETE, recordLabel, rowId, type DeleteOutcome } from '../lib/records';
 import type { Cell } from '../lib/soql';
-import type { Org } from '../lib/types';
+import { isSfError, type Org, type ProductionOrg } from '../lib/types';
 import { cmd, useStore } from '../state/store';
 import { useUi } from '../theme/theme';
 import { Footer, Modal, Note } from './Dialogs';
@@ -121,6 +121,8 @@ export function DeleteRecordsDialog({
   const copy = useCopy();
   const [step, setStep] = useState<Step>({ at: 'confirm' });
   const [stopping, setStopping] = useState(false);
+  /** The production org the core asked about. The next Delete passes its answer back. */
+  const [askProd, setAskProd] = useState<ProductionOrg | null>(null);
   const n = ids.length;
   const running = step.at === 'running';
   const nameCol = labelColumn(columns);
@@ -142,7 +144,8 @@ export function DeleteRecordsDialog({
     setStep({ at: 'running', done: 0 });
     setStopping(false);
     try {
-      const r = await act.tool(org, cmd.recordsDelete(org.target), (b, target) => b.recordsDelete(target, ids, (done) => setStep({ at: 'running', done })));
+      // Whether this is production is decided by the core, from the org itself.
+      const r = await act.tool(org, cmd.recordsDelete(org.target), (b, target) => b.recordsDelete(target, ids, askProd?.confirm ?? null, (done) => setStep({ at: 'running', done })));
       const outcome = deleteOutcome(r.result);
       onDeleted(outcome.deleted);
       const gone = outcome.deleted.length;
@@ -155,7 +158,10 @@ export function DeleteRecordsDialog({
       act.toast(outcome.stopped && !left ? `Stopped. Deleted ${records(gone, object)}.` : `Deleted ${records(gone, object)}. ${left.toLocaleString()} ${left === 1 ? 'wasn’t' : 'weren’t'} deleted.`, gone ? 'ok' : 'error');
       setStep({ at: 'report', outcome });
     } catch (e) {
-      setStep({ at: 'error', error: e });
+      if (isSfError(e) && e.kind === 'production' && e.production) {
+        setAskProd(e.production);
+        setStep({ at: 'confirm' });
+      } else setStep({ at: 'error', error: e });
     }
   };
 
@@ -252,7 +258,13 @@ export function DeleteRecordsDialog({
           </p>
         )}
         {unfetched > 0 && <p style={{ margin: 0, fontSize: 12.5, lineHeight: 1.5, color: t.text2 }}>Salesforce found {unfetched.toLocaleString()} more matching records that sf didn’t fetch. They aren’t deleted.</p>}
-        {prod && !running && <Note>{org.name} is a production org.</Note>}
+        {askProd && !running ? (
+          <Note>
+            <strong>{askProd.orgId ? `${org.name} is a production org.` : `sfDesk couldn’t check what kind of org ${org.name} is,`}</strong> {askProd.orgId ? `Salesforce reports it as ${askProd.orgName ?? 'this org'}${askProd.edition ? ` (${askProd.edition})` : ''}.` : 'so it treats it as production.'} Deleting removes real data that people and automations use.
+          </Note>
+        ) : (
+          prod && !running && <Note>{org.name} is a production org.</Note>
+        )}
         {step.at === 'error' && <RunError error={step.error} org={org} />}
         {step.at === 'error' && <p style={{ margin: 0, fontSize: 12.5, color: t.text2 }}>Run the query again to see which records are still there.</p>}
         {running && (
@@ -281,7 +293,7 @@ export function DeleteRecordsDialog({
         )}
         <PrimaryButton danger onClick={run} disabled={running} style={{ flex: t.dlgBtnFlex }}>
           {running && <Spinner size={12} color="#ffffff" />}
-          {running ? 'Deleting…' : step.at === 'error' ? 'Try again' : `Delete ${rowsText(n, 'record', 'records')}`}
+          {running ? 'Deleting…' : step.at === 'error' ? 'Try again' : askProd ? 'Delete on production' : `Delete ${rowsText(n, 'record', 'records')}`}
         </PrimaryButton>
       </>
     );

@@ -373,11 +373,11 @@ function NavItem({ current, onClick, pill, title, children }: { current: boolean
   );
 }
 
-/** A square, icon-only button in the rail, with its name as a tooltip. */
 /** Icons in the collapsed sidebar, and the square buttons that hold them. */
-const RAIL_ICON = 22;
+const RAIL_ICON = 21;
 const RAIL_BUTTON = 46;
 
+/** A square, icon-only button in the rail, with its name as a tooltip. */
 function RailButton({ label, tip, onClick, current, expanded, children }: { label: string; tip: string; onClick?: () => void; current?: boolean; expanded?: boolean; children: ReactNode }) {
   const { t } = useUi();
   return (

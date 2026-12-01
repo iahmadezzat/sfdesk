@@ -123,7 +123,7 @@ pub fn check_workspace(p: &str) -> R<PathBuf> {
             "Enter the full path of your project folder, like /Users/you/my-project.",
         ));
     }
-    let real = std::fs::canonicalize(&path).map_err(|_| bad("That folder doesn't exist."))?;
+    let real = crate::sf::real_path(&path).map_err(|_| bad("That folder doesn't exist."))?;
     if !real.is_dir() {
         return Err(bad("That's a file. Choose the folder it's in."));
     }
@@ -222,7 +222,7 @@ impl Walker {
                 continue;
             }
             if meta.is_dir() {
-                let real = std::fs::canonicalize(&child).unwrap_or_else(|_| child.clone());
+                let real = crate::sf::real_path(&child).unwrap_or_else(|_| child.clone());
                 if chain.contains(&real) {
                     self.skip(r, "loop");
                     whole = false;
@@ -269,7 +269,7 @@ pub fn workspace_for(root: &Path) -> Workspace {
         skipped: Vec::new(),
     };
     let mut w = Walker::default();
-    let real = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    let real = crate::sf::real_path(root).unwrap_or_else(|_| root.to_path_buf());
     let parts = match w.dir(root, "", &mut vec![real]) {
         Some(Dir::Parts(p)) => p,
         _ => return all(),
@@ -1631,7 +1631,7 @@ pub fn project_file(root: &Path, file: &str) -> R<PathBuf> {
     if rel.is_empty() || rel.len() > 1000 || rel.chars().any(char::is_control) {
         return Err(bad("That isn't a file in the project."));
     }
-    let real = std::fs::canonicalize(root.join(rel))
+    let real = crate::sf::real_path(&root.join(rel))
         .map_err(|_| bad("That file isn't there any more."))?;
     if !real.starts_with(root) || !real.is_file() {
         return Err(bad("That isn't a file in the project."));

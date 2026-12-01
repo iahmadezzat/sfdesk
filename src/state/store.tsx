@@ -329,6 +329,8 @@ export interface Actions {
   createScratch(): void;
   saveAlias(): void;
   setCategory(o: Org, kind: 'prod' | 'dev'): void;
+  /** Links a project folder to a connection, or unlinks it with null. */
+  setProjectFolder(o: Org, path: string | null): void;
   toggleDefault(o: Org): void;
   toggleHub(o: Org): void;
   updateSettings(patch: Partial<Settings>): void;
@@ -849,6 +851,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           failed(`sf alias set ${v}=${o.username}`, e);
           toast(`Couldn't rename: ${errorText(e)}`, 'error');
         }
+      },
+
+      setProjectFolder(o, path) {
+        const projects = { ...ref.current.settings.projects };
+        if (path) projects[o.username] = path;
+        else delete projects[o.username];
+        patchSettings({ projects });
       },
 
       setCategory(o, kind) {
@@ -1439,4 +1448,11 @@ export function liveStatus(s: State, o: Org): { status: Org['status']; label: st
     return { status: 'checking', label: STATUS.checking.label };
   }
   return { status: o.status, label: o.statusLabel };
+}
+
+/** The active connection's project folder (set in its details on Connections), if it has one. */
+export function useLinkedProject(): string | null {
+  const { s } = useStore();
+  const u = s.settings.activeUsername;
+  return u ? (s.settings.projects[u] ?? null) : null;
 }

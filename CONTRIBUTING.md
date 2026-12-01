@@ -11,7 +11,7 @@ See [Building from source](README.md#building-from-source). `npm run dev` gives 
 - **Title it as a Conventional Commit**, for example `feat: add a query tab`, `fix: keep the alias when signing in again` or `docs: explain My Domain sign-in`. Pull requests are squash-merged, the title becomes the commit, and releases and the changelog are built from those titles. A check on each pull request confirms the format.
 - Use `feat` for something people will notice, `fix` for a bug fix, and `chore`, `docs`, `refactor`, `test` or `ci` for everything else. Add `!` (as in `feat!:`) for a change that breaks something people rely on.
 - Keep each pull request to one change, and include tests for logic you add or change.
-- Run `npm run typecheck`, `npm test` and `cargo test` (in `src-tauri`) before you push.
+- Run `npm run typecheck`, `npm test`, and in `src-tauri` `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test` before you push.
 
 ## Adding a new sf action
 

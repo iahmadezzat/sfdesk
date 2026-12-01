@@ -114,6 +114,8 @@ export function mockBackend(): Backend {
     return deletedRecords.get(o.username) as Set<string>;
   };
   let deleteStopped = false;
+  /** Project files added to .forceignore this session. */
+  const ignoredFiles = new Set<string>();
   let analyzerInstalled = false;
   let compareStop = false;
   let retrieveStop = false;
@@ -488,9 +490,10 @@ export function mockBackend(): Backend {
       logs.set(o.username, logsOf(o).filter((l) => !gone.has(l.id)));
       return ran(`sf api request rest "services/data/v60.0/composite/sobjects?ids=${ids.slice(0, 2).join(',')}…" --method DELETE --target-org ${target} --json`, 600 + ids.length * 8, { deleted: ids, failed: [] });
     },
-    async recordsDelete(target, ids, onProgress) {
+    async recordsDelete(target, ids, confirmed, onProgress) {
       needCli();
       const o = signedIn(target);
+      await productionCheck(o, confirmed, 'This is a production org. Deleting removes real data there.');
       deleteStopped = false;
       const started = Date.now();
       const result = await mockDeleteRecords(deletedOf(o), ids, onProgress, () => deleteStopped);
@@ -952,7 +955,20 @@ export function mockBackend(): Backend {
 
     async deployInventory(project) {
       needCli();
+      // A project with a file in the wrong folder, as sf reports it.
+      const stray = `${project}/force-app/main/default/objectTranslations/AccountName__c.fieldTranslation-meta.xml`;
+      if (/broken/i.test(project) && !ignoredFiles.has(stray)) {
+        await wait(700);
+        fail(`Unexpected child metadata [${stray}] found for parent type [CustomObjectTranslation]`, 'TypeInferenceError');
+      }
       return ran(`cd ${project} && sf project generate manifest --source-dir force-app --source-dir utils --output-dir "<temporary folder>" --name inventory.xml --json`, 900, mockInventory());
+    },
+    async deployIgnoreFile(project, file) {
+      await wait(150);
+      const full = file.startsWith('/') ? file : `${project}/${file}`;
+      const added = !ignoredFiles.has(full);
+      ignoredFiles.add(full);
+      return { added, line: full.slice(project.length + 1) };
     },
     async manifestList() {
       await wait(120);

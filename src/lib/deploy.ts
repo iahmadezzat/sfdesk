@@ -287,12 +287,17 @@ export function normalizeSides(result: unknown): FileSides {
 // ---------------------------------------------------------------------------
 
 /** `default` leaves it to Salesforce: no tests in a sandbox, local tests in production. */
-export type TestLevel = 'default' | 'NoTestRun' | 'RunSpecifiedTests' | 'RunLocalTests' | 'RunAllTestsInOrg';
+export type TestLevel = 'default' | 'NoTestRun' | 'RunSpecifiedTests' | 'RunRelevantTests' | 'RunLocalTests' | 'RunAllTestsInOrg';
 
 export const TEST_LEVELS: { value: TestLevel; label: string; hint: string }[] = [
   { value: 'default', label: 'Salesforce’s default', hint: 'No tests in a sandbox. In production, the org’s local tests when the deploy has Apex.' },
   { value: 'NoTestRun', label: 'No tests', hint: 'Not allowed in production when the deploy has Apex.' },
   { value: 'RunSpecifiedTests', label: 'Tests I name', hint: 'Each class and trigger in the deploy needs 75% coverage from these tests.' },
+  {
+    value: 'RunRelevantTests',
+    label: 'Relevant tests (beta)',
+    hint: 'Salesforce picks the tests that cover what the deploy changes. Each class and trigger in the deploy needs 75% coverage from them. Needs Salesforce CLI 2.114 or later.',
+  },
   { value: 'RunLocalTests', label: 'Local tests', hint: 'Every test except those from installed packages.' },
   { value: 'RunAllTestsInOrg', label: 'All tests', hint: 'Every test, installed packages’ too. Slow in big orgs.' },
 ];
@@ -597,3 +602,51 @@ export function retrieveCounts(files: RetrievedFile[]): { created: number; chang
   }
   return c;
 }
+
+// ---------------------------------------------------------------------------
+// Project files sf can't read
+// ---------------------------------------------------------------------------
+
+/** A project file sf stopped at, and why, read from sf's error. */
+export interface FileProblem {
+  /** As sf names it: usually the full path. */
+  file: string;
+  /** child: part of a component but outside its folder; type: not metadata sf knows; source: a -meta.xml without its files. */
+  kind: 'child' | 'type' | 'source';
+  /** The metadata type sf expected, when it says. */
+  type: string | null;
+}
+
+/**
+ * The file in a project that stops sf, from its error. sf reads every file in
+ * the package folders for any deploy, retrieve or listing, so one such file
+ * stops them all, not only the ones that include it.
+ */
+export function fileProblem(message: string): FileProblem | null {
+  const child = /Unexpected child metadata \[(.+?)\] found for parent type \[(\w+)\]/.exec(message);
+  if (child) return { file: child[1], kind: 'child', type: child[2] };
+  // A full path: /… on macOS, C:\… on Windows. It can hold spaces.
+  const path = String.raw`((?:[A-Za-z]:[\\/]|/)[^\n]*?)`;
+  const type = new RegExp(`${path}: Could not infer a metadata type`).exec(message);
+  if (type) return { file: type[1], kind: 'type', type: null };
+  const source = new RegExp(`${path}: Expected source files for type '(\\w+)'`).exec(message);
+  if (source) return { file: source[1], kind: 'source', type: source[2] };
+  return null;
+}
+
+/** A path inside the project as people see it there: force-app/main/…; others unchanged. */
+export function inProject(file: string, project: string): string {
+  const norm = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '');
+  const f = norm(file);
+  const root = norm(project);
+  const caseless = /^[A-Za-z]:\//.test(root);
+  const starts = caseless ? f.toLowerCase().startsWith(`${root.toLowerCase()}/`) : f.startsWith(`${root}/`);
+  return starts ? f.slice(root.length + 1) : f;
+}
+
+/** "CustomObjectTranslation" as people say it: "custom object translation". */
+export const typeWords = (type: string) =>
+  type
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+    .toLowerCase();

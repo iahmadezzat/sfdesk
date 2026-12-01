@@ -42,6 +42,82 @@ pub fn download() -> Result<PathBuf, SfError> {
     Ok(dest)
 }
 
+/// The names Salesforce signs its installers with, compared without case or
+/// punctuation: the company was "salesforce.com, inc." until 2022 and is
+/// "Salesforce, Inc." now.
+// Only macOS and Windows have installers; Linux builds use these in tests alone.
+#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
+const SIGNERS: [&str; 2] = ["salesforce inc", "salesforcecom inc"];
+
+#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
+fn is_salesforce(name: &str) -> bool {
+    let plain: String = name
+        .chars()
+        .filter(|c| !matches!(c, '.' | ','))
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase();
+    SIGNERS.contains(&plain.as_str())
+}
+
+/// Reads `pkgutil --check-signature`: the package must carry an Apple Developer
+/// ID signature, and the certificate it is signed with (the first in the chain)
+/// must be Salesforce's own "Developer ID Installer: <name> (<team ID>)". A
+/// certificate further up the chain, or a name that only contains "Salesforce",
+/// isn't enough. Returns the signer, for the error, when it isn't Salesforce.
+#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
+pub fn mac_signer(text: &str) -> Result<(), String> {
+    if !text.contains("signed by a developer certificate issued by Apple for distribution") {
+        return Err("not signed with an Apple Developer ID".into());
+    }
+    let leaf = text
+        .lines()
+        .map(str::trim)
+        .find_map(|l| l.strip_prefix("1. "))
+        .ok_or("no signing certificate")?;
+    let ok = leaf
+        .strip_prefix("Developer ID Installer: ")
+        .and_then(|rest| rest.strip_suffix(')'))
+        .and_then(|rest| rest.rsplit_once(" ("))
+        .is_some_and(|(name, team)| {
+            is_salesforce(name)
+                && team.len() == 10
+                && team
+                    .chars()
+                    .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+        });
+    if ok {
+        Ok(())
+    } else {
+        Err(leaf.to_owned())
+    }
+}
+
+/// Reads "<status>|<signer's common name>" from Get-AuthenticodeSignature: the
+/// signature must be valid (whole file, trusted chain) and the certificate's
+/// common name exactly Salesforce's.
+#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
+pub fn windows_signer(text: &str) -> Result<(), String> {
+    let (status, name) = text.trim().split_once('|').ok_or("no signature")?;
+    if status != "Valid" {
+        return Err(format!("signature status {status}"));
+    }
+    if is_salesforce(name) {
+        Ok(())
+    } else {
+        Err(name.to_owned())
+    }
+}
+
+#[cfg(any(target_os = "macos", windows))]
+fn not_salesforce(why: &str) -> SfError {
+    SfError::Invalid(format!(
+        "The installer isn't signed by Salesforce ({why}), so it was not opened."
+    ))
+}
+
 /// Checks that the installer is signed by Salesforce before it runs.
 pub fn verify(path: &Path) -> Result<(), SfError> {
     #[cfg(target_os = "macos")]
@@ -50,28 +126,21 @@ pub fn verify(path: &Path) -> Result<(), SfError> {
             .arg("--check-signature")
             .arg(path)
             .output()?;
-        let text = String::from_utf8_lossy(&out.stdout);
-        if out.status.success() && text.contains("signed") && text.contains("Salesforce") {
-            return Ok(());
+        if !out.status.success() {
+            return Err(not_salesforce("unsigned"));
         }
-        return Err(SfError::Invalid(
-            "The installer isn't signed by Salesforce, so it was not opened.".into(),
-        ));
+        return mac_signer(&String::from_utf8_lossy(&out.stdout)).map_err(|w| not_salesforce(&w));
     }
     #[cfg(windows)]
     {
-        let script = "$s = Get-AuthenticodeSignature -LiteralPath $env:SFDESK_FILE; \"$($s.Status)|$($s.SignerCertificate.Subject)\"";
+        // SimpleName is the certificate's common name, unquoted.
+        let script = "$s = Get-AuthenticodeSignature -LiteralPath $env:SFDESK_FILE; $n = if ($s.SignerCertificate) { $s.SignerCertificate.GetNameInfo([System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false) } else { '' }; \"$($s.Status)|$n\"";
         let out = std::process::Command::new("powershell.exe")
             .args(["-NoProfile", "-NonInteractive", "-Command", script])
             .env("SFDESK_FILE", path)
             .output()?;
-        let text = String::from_utf8_lossy(&out.stdout);
-        if text.trim_start().starts_with("Valid|") && text.contains("Salesforce") {
-            return Ok(());
-        }
-        return Err(SfError::Invalid(
-            "The installer isn't signed by Salesforce, so it was not opened.".into(),
-        ));
+        return windows_signer(&String::from_utf8_lossy(&out.stdout))
+            .map_err(|w| not_salesforce(&w));
     }
     #[allow(unreachable_code)]
     {
@@ -139,6 +208,53 @@ mod tests {
         let checked = verify(&file);
         let _ = std::fs::remove_dir_all(&dir);
         assert!(checked.is_err());
+    }
+
+    #[test]
+    fn accepts_only_salesforce_as_the_mac_signer() {
+        let out = |leaf: &str| {
+            format!(
+                "Package \"sf-arm64.pkg\":\n   Status: signed by a developer certificate issued by Apple for distribution\n   Notarization: trusted by the Apple notary service\n   Certificate Chain:\n    1. {leaf}\n       Expires: 2030-01-01\n    2. Developer ID Certification Authority\n    3. Apple Root CA\n"
+            )
+        };
+        assert!(mac_signer(&out(
+            "Developer ID Installer: Salesforce, Inc. (AB12CD34EF)"
+        ))
+        .is_ok());
+        assert!(mac_signer(&out(
+            "Developer ID Installer: salesforce.com, inc. (AB12CD34EF)"
+        ))
+        .is_ok());
+        for leaf in [
+            "Developer ID Installer: Salesforce Fans LLC (AB12CD34EF)",
+            "Developer ID Installer: Not Salesforce, Inc. (AB12CD34EF)",
+            "Developer ID Application: Salesforce, Inc. (AB12CD34EF)",
+            "Developer ID Installer: Salesforce, Inc. (short)",
+            "Developer ID Installer: Salesforce, Inc.",
+        ] {
+            assert_eq!(mac_signer(&out(leaf)), Err(leaf.to_owned()), "{leaf}");
+        }
+        // Self-signed: pkgutil names it, but Apple didn't issue it.
+        let own = out("Developer ID Installer: Salesforce, Inc. (AB12CD34EF)").replace(
+            "a developer certificate issued by Apple for distribution",
+            "a certificate trusted by Mac OS X",
+        );
+        assert!(mac_signer(&own).is_err());
+        assert!(mac_signer("Package \"x.pkg\":\n   Status: no signature\n").is_err());
+    }
+
+    #[test]
+    fn accepts_only_salesforce_as_the_windows_signer() {
+        assert!(windows_signer("Valid|Salesforce, Inc.\r\n").is_ok());
+        assert!(windows_signer("Valid|salesforce.com, inc.").is_ok());
+        assert!(windows_signer("HashMismatch|Salesforce, Inc.").is_err());
+        assert!(windows_signer("NotSigned|").is_err());
+        assert_eq!(
+            windows_signer("Valid|Salesforce Tools Ltd"),
+            Err("Salesforce Tools Ltd".into())
+        );
+        assert!(windows_signer("Valid|Evil Corp (Salesforce, Inc.)").is_err());
+        assert!(windows_signer("").is_err());
     }
 
     #[test]

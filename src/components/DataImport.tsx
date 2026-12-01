@@ -10,6 +10,7 @@ import {
   autoMap,
   buildPlan,
   dayFirstHere,
+  decimalCommaHere,
   fieldText,
   jobDone,
   jobStateText,
@@ -262,9 +263,10 @@ export function ImportPanel({ visible, org, prefs, save }: { visible: boolean; o
     return !!target && !relatedOf(target);
   });
   const dayFirst = useMemo(() => dayFirstHere(), []);
+  const decimalComma = useMemo(() => decimalCommaHere(), []);
   const plan =
     described && current && file && !objectProblem && !problems.length && !waiting
-      ? buildPlan({ info: described, map: current.map, op, hardDelete: hard, matchBy, related: relatedOf, clearBlanks: prefs.clearBlanks, dates: prefs.dates, dayFirst })
+      ? buildPlan({ info: described, map: current.map, op, hardDelete: hard, matchBy, related: relatedOf, clearBlanks: prefs.clearBlanks, dates: prefs.dates, dayFirst, decimalComma })
       : null;
   const planKey = plan && file ? `${file.path}|${file.sheet}|${file.rows}|${JSON.stringify(plan)}` : null;
 

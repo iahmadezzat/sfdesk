@@ -16,7 +16,8 @@ const ASSETS = [
 export function replaceSection(text, name, body) {
   const re = new RegExp(`(<!-- ${name}:start -->)[\\s\\S]*?(<!-- ${name}:end -->)`);
   if (!re.test(text)) throw new Error(`README has no ${name} section`);
-  return text.replace(re, `$1\n${body.trim()}\n$2`);
+  // A function, so a "$&" or "$1" in the release notes is kept as written.
+  return text.replace(re, (_, start, end) => `${start}\n${body.trim()}\n${end}`);
 }
 
 export function downloadSection(release) {

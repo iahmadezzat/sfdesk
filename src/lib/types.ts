@@ -116,6 +116,8 @@ export interface Settings {
   showPackages: boolean;
   /** Show scratch org pools on Connections. */
   showPools: boolean;
+  /** Each connection's project folder, by username. Pages that work on a project open it for the active connection. */
+  projects: Record<string, string>;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -134,6 +136,7 @@ export const DEFAULT_SETTINGS: Settings = {
   expiryDismissed: {},
   showPackages: true,
   showPools: true,
+  projects: {},
 };
 
 /** A downloadable new version of sfDesk itself. */

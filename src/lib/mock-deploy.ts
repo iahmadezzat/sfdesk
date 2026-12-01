@@ -545,7 +545,7 @@ const deploys: MockDeploy[] = [];
 let deployCount = 0;
 const newId = () => `0Af5j00000Dp${String(++deployCount).padStart(3, '0')}CAA`;
 
-const testCount = (level: string | null, tests: string[]) => (level === 'RunLocalTests' ? 46 : level === 'RunAllTestsInOrg' ? 212 : level === 'RunSpecifiedTests' ? tests.length * 4 : 0);
+const testCount = (level: string | null, tests: string[]) => (level === 'RunLocalTests' ? 46 : level === 'RunRelevantTests' ? 9 : level === 'RunAllTestsInOrg' ? 212 : level === 'RunSpecifiedTests' ? tests.length * 4 : 0);
 
 export function mockStartDeploy(org: string, user: string, items: Item[], checkOnly: boolean, testLevel: string | null, tests: string[]): { id: string; status: string } {
   const components = expand(org, items, 'both').filter((c) => inProject(c.type, c.name));

@@ -328,7 +328,7 @@ pub fn package_dirs(root: &Path) -> R<Vec<String>> {
         };
         let rel = check_package_path(p)?;
         let rel = rel.trim_end_matches('/').to_owned();
-        let real = std::fs::canonicalize(root.join(&rel));
+        let real = crate::sf::real_path(&root.join(&rel));
         // Only folders that exist and are really inside the project.
         if real
             .as_ref()
@@ -554,7 +554,7 @@ impl WorkDir {
         std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o700);
         b.create(&dir)?;
         // The real path, so paths sf prints can be matched against it.
-        let real = std::fs::canonicalize(&dir).unwrap_or(dir);
+        let real = crate::sf::real_path(&dir).unwrap_or(dir);
         Ok(Self(real))
     }
 
@@ -622,6 +622,88 @@ pub async fn deploy_inventory(state: State<'_, AppState>, project: String) -> R<
     })
 }
 
+/// A project file as a .forceignore line: its path from the project root with
+/// forward slashes. Characters that mean something in a pattern are refused, so
+/// the line matches that one file and nothing else.
+fn ignore_line(root: &Path, file: &str) -> R<String> {
+    let given = Path::new(file.trim());
+    let full = if given.is_absolute() {
+        given.to_path_buf()
+    } else {
+        root.join(given)
+    };
+    let real =
+        crate::sf::real_path(&full).map_err(|_| bad("That file isn't in the project any more."))?;
+    if !real.is_file() {
+        return Err(bad("That isn't a file."));
+    }
+    let rel = rel_to(root, &real).ok_or_else(|| bad("That file isn't inside the project."))?;
+    let ok = !rel.is_empty()
+        && rel.len() <= 400
+        && !rel.starts_with('/')
+        && !rel
+            .split('/')
+            .any(|s| s.is_empty() || s == "." || s == ".." || s != s.trim())
+        && !rel
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '*' | '?' | '[' | ']' | '!' | '#' | '\\'));
+    if !ok {
+        return Err(bad(
+            "sfDesk can't add that file's name to .forceignore. Add it yourself.",
+        ));
+    }
+    Ok(rel)
+}
+
+/// Adds a line to .forceignore's text, after a note that says why. Nothing
+/// changes when the line is already there.
+fn with_ignored(text: &str, line: &str) -> Option<String> {
+    if text.lines().any(|l| l.trim() == line) {
+        return None;
+    }
+    let mut out = text.to_owned();
+    if !out.is_empty() && !out.ends_with('\n') {
+        out.push('\n');
+    }
+    if !out.is_empty() {
+        out.push('\n');
+    }
+    out.push_str("# sf couldn't read this file. Added by sfDesk.\n");
+    out.push_str(line);
+    out.push('\n');
+    Some(out)
+}
+
+/// Has sf skip one project file it can't read, by adding it to the project's
+/// .forceignore. Such a file stops every deploy and retrieve in the project,
+/// not only the ones that include it.
+#[tauri::command]
+pub fn deploy_ignore_file(project: String, file: String) -> R<Value> {
+    let root = project_root(&project)?;
+    let line = ignore_line(&root, &file)?;
+    let path = root.join(".forceignore");
+    let before = match std::fs::read_to_string(&path) {
+        Ok(t) => {
+            if !crate::sf::real_path(&path)?.starts_with(&root) {
+                return Err(bad(".forceignore isn't inside the project."));
+            }
+            t
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(e.into()),
+    };
+    let Some(after) = with_ignored(&before, &line) else {
+        return Ok(json!({ "added": false, "line": line }));
+    };
+    // Written beside it first, so a failed write never leaves half a file.
+    let tmp = root.join(format!(".forceignore.sfdesk-{}.tmp", std::process::id()));
+    std::fs::write(&tmp, after)?;
+    std::fs::rename(&tmp, &path).inspect_err(|_| {
+        let _ = std::fs::remove_file(&tmp);
+    })?;
+    Ok(json!({ "added": true, "line": line }))
+}
+
 /// package.xml files in the project: in its root and its manifest folder.
 #[tauri::command]
 pub fn manifest_list(project: String) -> R<Vec<String>> {
@@ -687,7 +769,7 @@ fn manifest_path(root: &Path, file: &str) -> R<PathBuf> {
 pub fn manifest_read(project: String, file: String) -> R<Manifest> {
     let root = project_root(&project)?;
     let p = manifest_path(&root, &file)?;
-    let real = std::fs::canonicalize(&p).map_err(|_| bad("That file doesn't exist."))?;
+    let real = crate::sf::real_path(&p).map_err(|_| bad("That file doesn't exist."))?;
     if !real.starts_with(&root) {
         return Err(bad("That file isn't inside the project."));
     }
@@ -712,8 +794,19 @@ pub fn manifest_save(
     let items = check_items(&items)?;
     let version = version.as_deref().map(check_version).transpose()?;
     let parent = p.parent().ok_or_else(|| bad("That file has no folder."))?;
+    // The deepest folder that already exists must be in the project before any
+    // folder is made, so a link inside the project can't lead outside it.
+    let mut have = parent;
+    while !have.exists() {
+        have = have
+            .parent()
+            .ok_or_else(|| bad("That file has no folder."))?;
+    }
+    if !crate::sf::real_path(have)?.starts_with(&root) {
+        return Err(bad("That folder isn't inside the project."));
+    }
     std::fs::create_dir_all(parent)?;
-    let real_parent = std::fs::canonicalize(parent)?;
+    let real_parent = crate::sf::real_path(parent)?;
     if !real_parent.starts_with(&root) {
         return Err(bad("That folder isn't inside the project."));
     }
@@ -823,7 +916,7 @@ pub async fn metadata_members(state: State<'_, AppState>, target: String, kind: 
     let cli = get_sf(&state).await?;
     if let Some((object, field, types)) = folder_kind(&k) {
         let folders = format!(
-            "SELECT Id, DeveloperName, NamespacePrefix, LastModifiedDate, LastModifiedBy.Name FROM Folder WHERE Type IN ({types}) AND DeveloperName != null"
+            "SELECT Id, DeveloperName, NamespacePrefix, ParentId, LastModifiedDate, LastModifiedBy.Name FROM Folder WHERE Type IN ({types}) AND DeveloperName != null"
         );
         let items = format!(
             "SELECT Id, DeveloperName, NamespacePrefix, {field}, LastModifiedDate, LastModifiedBy.Name FROM {object}"
@@ -933,13 +1026,42 @@ pub fn folder_members(folders: &Value, items: &Value, field: &str) -> Vec<Value>
             "modifiedBy": rec.get("LastModifiedBy").map(|u| text(u, "Name")).unwrap_or(Value::Null),
         })
     };
-    let mut names: HashMap<String, String> = HashMap::new();
-    let mut out = Vec::new();
+    let id15 = |v: Option<&Value>| -> String {
+        v.and_then(Value::as_str)
+            .unwrap_or("")
+            .chars()
+            .take(15)
+            .collect()
+    };
+    // A subfolder's name in package.xml is its whole path: Sales/EMEA, then Sales/EMEA/Pipeline.
+    let mut own: HashMap<String, (String, String)> = HashMap::new();
     for f in records(folders) {
-        let (Some(id), Some(name)) = (f.get("Id").and_then(Value::as_str), full(f)) else {
+        let (Some(_), Some(name)) = (f.get("Id").and_then(Value::as_str), full(f)) else {
             continue;
         };
-        names.insert(id.chars().take(15).collect(), name.clone());
+        own.insert(id15(f.get("Id")), (name, id15(f.get("ParentId"))));
+    }
+    let path_of = |id: &str| -> String {
+        let mut parts = Vec::new();
+        let mut seen = HashSet::new();
+        let mut at = id.to_owned();
+        // A parent that isn't listed ends the path; one that loops back is ignored.
+        while seen.insert(at.clone()) {
+            let Some((name, parent)) = own.get(&at) else {
+                break;
+            };
+            parts.push(name.clone());
+            at = parent.clone();
+        }
+        parts.reverse();
+        parts.join("/")
+    };
+    let names: HashMap<String, String> = own.keys().map(|id| (id.clone(), path_of(id))).collect();
+    let mut out = Vec::new();
+    for f in records(folders) {
+        let Some(name) = names.get(&id15(f.get("Id"))) else {
+            continue;
+        };
         let m = modified(f);
         out.push(json!({ "name": name, "folder": true, "modified": m["modified"], "modifiedBy": m["modifiedBy"], "namespace": text(f, "NamespacePrefix") }));
     }
@@ -1263,7 +1385,7 @@ async fn org_copy(
             continue;
         };
         // sf prints paths relative to where it ran.
-        let abs = std::fs::canonicalize(root.join(p)).unwrap_or_else(|_| root.join(p));
+        let abs = crate::sf::real_path(&root.join(p)).unwrap_or_else(|_| root.join(p));
         if abs.starts_with(&org) {
             tags.push((abs, t.to_owned(), n.to_owned()));
         }
@@ -1308,7 +1430,8 @@ impl LocalIndex {
     }
 
     /// The project file whose path ends with the org file's path, like
-    /// force-app/main/default/classes/Foo.cls for classes/Foo.cls.
+    /// force-app/main/default/classes/Foo.cls or src/classes/Foo.cls for
+    /// classes/Foo.cls.
     fn find(&self, org_rel: &str) -> Option<&String> {
         let name = org_rel.rsplit('/').next()?;
         let tail = format!("/{org_rel}");
@@ -1337,7 +1460,14 @@ pub fn pair_files(
     let mut out: Vec<CompareFile> = Vec::new();
     let mut seen_local: HashSet<String> = HashSet::new();
     for f in walk(org, false) {
-        let Some(rel) = rel_to(org, &f) else { continue };
+        let Some(full) = rel_to(org, &f) else {
+            continue;
+        };
+        // convert mdapi writes source format under main/default; projects may not use it.
+        let rel = full
+            .strip_prefix("main/default/")
+            .map(str::to_owned)
+            .unwrap_or(full);
         let tag = tag_of(&f, tags);
         if let Some((_, kind, name)) = tag {
             // A parent sf wrote around a picked child, like an object around its field.
@@ -1450,7 +1580,7 @@ async fn local_anchors(
         ) else {
             continue;
         };
-        let abs = std::fs::canonicalize(root.join(p)).unwrap_or_else(|_| root.join(p));
+        let abs = crate::sf::real_path(&root.join(p)).unwrap_or_else(|_| root.join(p));
         if !abs.starts_with(root) {
             continue;
         }
@@ -1662,6 +1792,8 @@ pub struct DeployInput {
 pub const TEST_LEVELS: &[&str] = &[
     "NoTestRun",
     "RunSpecifiedTests",
+    // Beta since Spring '26: Salesforce picks the tests from what the deploy changes.
+    "RunRelevantTests",
     "RunLocalTests",
     "RunAllTestsInOrg",
 ];
@@ -2415,43 +2547,56 @@ mod tests {
             &format!("{pd}/lwc/card/__tests__/card.test.js"),
             "test",
         );
-        put(&org, "classes/Foo.cls", "class Foo { v1 }\n");
-        put(&org, "classes/Foo.cls-meta.xml", "<meta/>\n");
-        put(&org, "objects/Account/fields/Old__c.field-meta.xml", "<f/>");
-        let org_real = std::fs::canonicalize(&org).unwrap();
-        let root_real = std::fs::canonicalize(&root).unwrap();
+        // A second package folder that doesn't use main/default.
+        put(&root, "src/classes/Baz.cls", "class Baz {}");
+        // What convert mdapi writes: source format under main/default.
+        put(&org, "main/default/classes/Foo.cls", "class Foo { v1 }\n");
+        put(&org, "main/default/classes/Foo.cls-meta.xml", "<meta/>\n");
+        put(&org, "main/default/classes/Baz.cls", "class Baz {}");
+        put(
+            &org,
+            "main/default/objects/Account/fields/Old__c.field-meta.xml",
+            "<f/>",
+        );
+        let org_real = crate::sf::real_path(&org).unwrap();
+        let root_real = crate::sf::real_path(&root).unwrap();
         let tags = vec![
             (
-                org_real.join("classes/Foo.cls"),
+                org_real.join("main/default/classes/Foo.cls"),
                 "ApexClass".to_string(),
                 "Foo".to_string(),
             ),
             (
-                org_real.join("classes/Foo.cls-meta.xml"),
+                org_real.join("main/default/classes/Foo.cls-meta.xml"),
                 "ApexClass".to_string(),
                 "Foo".to_string(),
             ),
             (
-                org_real.join("objects/Account/fields/Old__c.field-meta.xml"),
+                org_real.join("main/default/classes/Baz.cls"),
+                "ApexClass".to_string(),
+                "Baz".to_string(),
+            ),
+            (
+                org_real.join("main/default/objects/Account/fields/Old__c.field-meta.xml"),
                 "CustomField".to_string(),
                 "Account.Old__c".to_string(),
             ),
         ];
         let items = vec![
-            item("ApexClass", &["Foo", "Bar"]),
+            item("ApexClass", &["Foo", "Bar", "Baz"]),
             item("CustomObject", &["Account"]),
         ];
         let anchors = vec![(
             "ApexClass".to_string(),
             "Bar".to_string(),
-            std::fs::canonicalize(&anchor_new).unwrap(),
+            crate::sf::real_path(&anchor_new).unwrap(),
         )];
         let files = pair_files(
             &root_real,
             &org_real,
             &tags,
             &items,
-            &["force-app".into()],
+            &["force-app".into(), "src".into()],
             &anchors,
             &Ignore::parse(""),
             None,
@@ -2468,6 +2613,7 @@ mod tests {
                 ),
                 ("objects/Account/fields/Old__c.field-meta.xml", "orgOnly"),
                 ("force-app/main/default/classes/Foo.cls-meta.xml", "same"),
+                ("src/classes/Baz.cls", "same"),
             ]
         );
         // Retrieving: org-only files go into the first package folder.
@@ -2521,9 +2667,12 @@ mod tests {
         let folders = json!({ "records": [
             { "Id": "00l5j000000AbcdAAA", "DeveloperName": "Sales", "NamespacePrefix": null },
             { "Id": "00l5j000000AbceAAA", "DeveloperName": "Pkg", "NamespacePrefix": "acme" },
+            { "Id": "00l5j000000AbcfAAA", "DeveloperName": "EMEA", "ParentId": "00l5j000000AbcdAAA" },
+            { "Id": "00l5j000000AbcgAAA", "DeveloperName": "Loop", "ParentId": "00l5j000000AbcgAAA" },
         ] });
         let items = json!({ "records": [
             { "DeveloperName": "Pipeline", "OwnerId": "00l5j000000AbcdAAA" },
+            { "DeveloperName": "Forecast", "OwnerId": "00l5j000000AbcfAAA" },
             { "DeveloperName": "Mine", "OwnerId": "0055j000000XyzaAAA" },
             { "DeveloperName": "Loose", "OwnerId": "00D5j000000Org1EAA" },
             { "DeveloperName": "Kpi", "NamespacePrefix": "acme", "OwnerId": "00l5j000000Abce" },
@@ -2533,13 +2682,112 @@ mod tests {
         assert_eq!(
             names,
             [
+                "Loop",
                 "Sales",
+                "Sales/EMEA",
+                "Sales/EMEA/Forecast",
                 "Sales/Pipeline",
                 "acme__Pkg",
                 "acme__Pkg/acme__Kpi",
                 "unfiled$public/Loose"
             ]
         );
+    }
+
+    #[test]
+    fn ignores_a_file_sf_cant_read() {
+        let base = std::env::temp_dir().join(format!("sfdesk-ignore-{}", std::process::id()));
+        let root = base.join("proj");
+        let dir = root.join("force-app/main/default/objectTranslations");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(root.join("sfdx-project.json"), "{}").unwrap();
+        let bad_file = dir.join("AccountName__c.fieldTranslation-meta.xml");
+        std::fs::write(&bad_file, "<x/>").unwrap();
+        std::fs::write(dir.join("Odd[1].xml"), "<x/>").unwrap();
+        std::fs::write(base.join("outside.xml"), "<x/>").unwrap();
+        let project = root.to_string_lossy().to_string();
+        let line =
+            "force-app/main/default/objectTranslations/AccountName__c.fieldTranslation-meta.xml";
+
+        // sf names the file by its full path; a path inside the project works too.
+        let r = deploy_ignore_file(project.clone(), bad_file.to_string_lossy().into()).unwrap();
+        assert_eq!(r, json!({ "added": true, "line": line }));
+        let text = std::fs::read_to_string(root.join(".forceignore")).unwrap();
+        assert_eq!(
+            text,
+            format!("# sf couldn't read this file. Added by sfDesk.\n{line}\n")
+        );
+        let again = deploy_ignore_file(project.clone(), line.into()).unwrap();
+        assert_eq!(again["added"], json!(false));
+
+        // Only files in the project, named so the line matches nothing else.
+        let outside = base.join("outside.xml").to_string_lossy().to_string();
+        assert!(deploy_ignore_file(project.clone(), outside).is_err());
+        assert!(deploy_ignore_file(project.clone(), "../outside.xml".into()).is_err());
+        assert!(deploy_ignore_file(
+            project.clone(),
+            "force-app/main/default/objectTranslations/Odd[1].xml".into()
+        )
+        .is_err());
+        assert!(deploy_ignore_file(project.clone(), "force-app".into()).is_err());
+        assert!(deploy_ignore_file(project.clone(), "missing.xml".into()).is_err());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn adds_to_an_existing_forceignore() {
+        assert_eq!(
+            with_ignored("**/jsconfig.json", "a/b.xml").as_deref(),
+            Some("**/jsconfig.json\n\n# sf couldn't read this file. Added by sfDesk.\na/b.xml\n")
+        );
+        assert_eq!(
+            with_ignored("x\n", "a/b.xml").as_deref(),
+            Some("x\n\n# sf couldn't read this file. Added by sfDesk.\na/b.xml\n")
+        );
+        assert_eq!(with_ignored("x\n  a/b.xml\n", "a/b.xml"), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn saves_a_manifest_only_inside_the_project() {
+        let base = std::env::temp_dir().join(format!("sfdesk-save-{}", std::process::id()));
+        let root = base.join("proj");
+        let outside = base.join("outside");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(root.join("sfdx-project.json"), "{}").unwrap();
+        std::os::unix::fs::symlink(&outside, root.join("link")).unwrap();
+        let project = root.to_string_lossy().to_string();
+        let items = vec![item("ApexClass", &["Foo"])];
+        let r = manifest_save(
+            project.clone(),
+            "manifest/new/package.xml".into(),
+            items.clone(),
+            None,
+            false,
+        )
+        .unwrap();
+        assert_eq!(r["path"], json!("manifest/new/package.xml"));
+        assert!(root.join("manifest/new/package.xml").is_file());
+        let again = manifest_save(
+            project.clone(),
+            "manifest/new/package.xml".into(),
+            items.clone(),
+            None,
+            false,
+        )
+        .unwrap();
+        assert_eq!(again["exists"], json!(true));
+        assert!(manifest_save(
+            project.clone(),
+            "link/deep/package.xml".into(),
+            items,
+            None,
+            false
+        )
+        .is_err());
+        assert!(!outside.join("deep").exists());
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]
@@ -2573,6 +2821,11 @@ mod tests {
         assert!(deploy_flags(&i, "t").is_err());
         i.tests.clear();
         assert!(deploy_flags(&i, "t").is_ok());
+        i.test_level = Some("RunRelevantTests".into());
+        assert_eq!(
+            deploy_flags(&i, "t").unwrap().join(" "),
+            "--target-org t --test-level RunRelevantTests --dry-run --ignore-warnings --async --json"
+        );
         i.test_level = Some("RunEverything".into());
         assert!(deploy_flags(&i, "t").is_err());
         i.test_level = Some("RunLocalTests".into());

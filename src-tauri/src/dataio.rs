@@ -584,8 +584,78 @@ pub fn boolean(s: &str) -> Option<&'static str> {
 }
 
 /// A plain decimal number from what people write: "1,234.50", "1.234,5", "$ 99",
-/// "(12)" for -12, "12%". None when it isn't a number.
+/// "(12)" for -12, "12%". None when it isn't a number. Each value is read on its
+/// own, so "1,234" is 1234 and "1,5" is 1.5; a column of a file is read with
+/// `number_in` instead, with one decimal point for the whole column.
 pub fn number(s: &str) -> Option<String> {
+    number_with(s, None)
+}
+
+/// Which mark a column of numbers uses for the decimal point.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Point {
+    Dot,
+    Comma,
+}
+
+/// A number written with `point` as its decimal point; the other mark, spaces
+/// and apostrophes may group digits before it. None when it isn't one, or uses
+/// the marks the other way round.
+pub fn number_in(s: &str, point: Point) -> Option<String> {
+    number_with(s, Some(point))
+}
+
+/// What one value says about the decimal point, if anything: "1,5" and
+/// "1.234.567" use a comma, "1.5" and "1,234,567" a dot, "1,234.5" whichever
+/// comes last. "1,234" and "1.234" could be either.
+fn point_of(v: &str) -> Option<Point> {
+    let t: String = v
+        .chars()
+        .filter(|c| c.is_ascii_digit() || matches!(c, '.' | ',' | 'e' | 'E'))
+        .collect();
+    if t.contains(['e', 'E']) {
+        return None;
+    }
+    let one = |mark: char, point: Point| {
+        let (int, frac) = t.split_once(mark)?;
+        // A thousands group: 1 to 3 digits that don't start with 0, then 3 more.
+        let group = !int.is_empty() && int.len() <= 3 && !int.starts_with('0') && frac.len() == 3;
+        (!group).then_some(point)
+    };
+    match (t.matches(',').count(), t.matches('.').count()) {
+        (0, 0) => None,
+        (1, 0) => one(',', Point::Comma),
+        (0, 1) => one('.', Point::Dot),
+        (_, 0) => Some(Point::Dot),
+        (0, _) => Some(Point::Comma),
+        _ if t.rfind('.') > t.rfind(',') => Some(Point::Dot),
+        _ => Some(Point::Comma),
+    }
+}
+
+/// Which decimal point a column's numbers use: the first value that shows it
+/// decides, or else the computer's usual one (`comma_here`). One answer for the
+/// column means "1,234" and "1,5" in the same file are never read two ways.
+pub fn decimal_point<'a>(values: impl Iterator<Item = &'a str>, comma_here: bool) -> Point {
+    values
+        .filter_map(point_of)
+        .next()
+        .unwrap_or(if comma_here { Point::Comma } else { Point::Dot })
+}
+
+/// Digits grouped before a decimal point: 1,234,567, or 12,34,567 as in India.
+fn grouped_ok(int: &str, group: char) -> bool {
+    let parts: Vec<&str> = int.split(group).collect();
+    let n = parts.len();
+    n == 1
+        || parts.iter().enumerate().all(|(i, p)| match i {
+            0 => (1..=3).contains(&p.len()),
+            _ if i == n - 1 => p.len() == 3,
+            _ => (2..=3).contains(&p.len()),
+        })
+}
+
+fn number_with(s: &str, point: Option<Point>) -> Option<String> {
     let mut t: String = s
         .trim()
         .chars()
@@ -615,6 +685,21 @@ pub fn number(s: &str) -> Option<String> {
     }
     let commas = t.matches(',').count();
     let dots = t.matches('.').count();
+    if let Some(point) = point {
+        let (group, mark) = match point {
+            Point::Dot => (',', '.'),
+            Point::Comma => ('.', ','),
+        };
+        if t.matches(mark).count() > 1 {
+            return None;
+        }
+        let (int, frac) = t.split_once(mark).unwrap_or((t, ""));
+        if frac.contains(group) || !grouped_ok(int, group) {
+            return None;
+        }
+        let plain = format!("{}.{frac}", int.replace(group, ""));
+        return number_with(&format!("{}{plain}", if negative { "-" } else { "" }), None);
+    }
     let grouped = |sep: char| {
         let mut parts = t.split(sep);
         let first = parts.next().unwrap_or("");
@@ -983,6 +1068,10 @@ pub struct Plan {
     pub dates: String,
     #[serde(default)]
     pub day_first: bool,
+    /// The computer writes one and a half as 1,5. A column's numbers are read
+    /// with the decimal point its values show, and with this one when none does.
+    #[serde(default)]
+    pub decimal_comma: bool,
 }
 
 /// One column and the field it goes to.
@@ -1044,6 +1133,9 @@ pub enum Issue {
     NotId,
     NotBoolean,
     NotNumber,
+    /// A number written with the other decimal point from the rest of its column,
+    /// such as 12,5 among 1.5 and 2.25.
+    MixedPoint,
     NotWhole,
     TooBig(u32),
     NotDate,
@@ -1062,6 +1154,9 @@ impl Issue {
             Issue::NotId => "isn't a record ID".into(),
             Issue::NotBoolean => "isn't true or false".into(),
             Issue::NotNumber => "isn't a number".into(),
+            Issue::MixedPoint => {
+                "writes the decimal point differently from the rest of the column".into()
+            }
             Issue::NotWhole => "isn't a whole number".into(),
             Issue::TooBig(0) => "has too many digits".into(),
             Issue::TooBig(n) => format!("has more than {n} digits before the decimal point"),
@@ -1080,8 +1175,8 @@ impl Issue {
 enum Kind {
     Id,
     Boolean,
-    Whole,
-    Number,
+    Whole(Point),
+    Number(Point),
     Date(Order),
     DateTime(Order),
     Time,
@@ -1140,9 +1235,13 @@ impl Field<'_> {
                 }
             }
             Kind::Boolean => boolean(v).map(str::to_owned).ok_or(Issue::NotBoolean),
-            Kind::Whole | Kind::Number => {
-                let mut n = number(v).ok_or(Issue::NotNumber)?;
-                if matches!(self.kind, Kind::Whole) && n.contains('.') {
+            Kind::Whole(point) | Kind::Number(point) => {
+                let mut n = number_in(v, *point).ok_or(if number(v).is_some() {
+                    Issue::MixedPoint
+                } else {
+                    Issue::NotNumber
+                })?;
+                if matches!(self.kind, Kind::Whole(_)) && n.contains('.') {
                     return Err(Issue::NotWhole);
                 }
                 if t.precision > 0 {
@@ -1261,8 +1360,10 @@ fn plan_fields<'a>(
             _ if t.name.contains('.') => Kind::Text,
             "id" | "reference" => Kind::Id,
             "boolean" => Kind::Boolean,
-            "int" | "long" => Kind::Whole,
-            "double" | "currency" | "percent" => Kind::Number,
+            "int" | "long" => Kind::Whole(decimal_point(column(), plan.decimal_comma)),
+            "double" | "currency" | "percent" => {
+                Kind::Number(decimal_point(column(), plan.decimal_comma))
+            }
             "date" => Kind::Date(order),
             "datetime" => Kind::DateTime(order),
             "time" => Kind::Time,
@@ -2451,6 +2552,45 @@ mod tests {
     }
 
     #[test]
+    fn reads_a_columns_numbers_with_one_decimal_point() {
+        let p = |list: &[&str], here| decimal_point(list.iter().copied(), here);
+        // 1,234 could be either; 12,5 settles it.
+        assert_eq!(p(&["1,234", "12,5"], false), Point::Comma);
+        assert_eq!(p(&["1.234", "1,234.5"], true), Point::Dot);
+        assert_eq!(p(&["1.234.567"], false), Point::Comma);
+        assert_eq!(p(&["1,234,567"], true), Point::Dot);
+        assert_eq!(p(&["0,250"], false), Point::Comma);
+        assert_eq!(p(&["$ 2.50"], true), Point::Dot);
+        // Nothing settles it: the computer's own way.
+        assert_eq!(p(&["1,234", "1.234", "12", "1e3"], false), Point::Dot);
+        assert_eq!(p(&["1,234", "1.234", "12", "1e3"], true), Point::Comma);
+
+        let n = |s: &str, point| number_in(s, point);
+        assert_eq!(n("1,234", Point::Comma).as_deref(), Some("1.234"));
+        assert_eq!(n("1,234", Point::Dot).as_deref(), Some("1234"));
+        assert_eq!(n("1.234", Point::Comma).as_deref(), Some("1234"));
+        assert_eq!(n("1.234", Point::Dot).as_deref(), Some("1.234"));
+        assert_eq!(n("€ 1.234,50", Point::Comma).as_deref(), Some("1234.5"));
+        assert_eq!(n("(1.234)", Point::Comma).as_deref(), Some("-1234"));
+        assert_eq!(n("-1 234,5", Point::Comma).as_deref(), Some("-1234.5"));
+        assert_eq!(n("12,34,567.5", Point::Dot).as_deref(), Some("1234567.5"));
+        assert_eq!(n(",5", Point::Comma).as_deref(), Some("0.5"));
+        assert_eq!(n("1e3", Point::Comma).as_deref(), Some("1000"));
+        assert_eq!(n("12,5", Point::Dot), None);
+        assert_eq!(n("1.5", Point::Comma), None);
+        assert_eq!(n("1,234.5", Point::Comma), None);
+        assert_eq!(n("1.2.3", Point::Dot), None);
+
+        // In a file: a value that goes against its column is flagged, not guessed.
+        let rows = vec![strings(&["1,5"]), strings(&["1,234"]), strings(&["2.5"])];
+        let p = plan("insert", vec![target(0, "Rate__c", "double")]);
+        let fields = plan_fields(&p, Op::Insert, 1, &rows).unwrap();
+        assert_eq!(fields[0].value("1,5", false), Ok("1.5".into()));
+        assert_eq!(fields[0].value("1,234", false), Ok("1.234".into()));
+        assert_eq!(fields[0].value("2.5", false), Err(Issue::MixedPoint));
+    }
+
+    #[test]
     fn reads_scientific_numbers_exactly() {
         let n = |s: &str| number(s);
         assert_eq!(
@@ -2515,6 +2655,9 @@ mod tests {
                         let _ = parse_datetime(&text, Order::MonthFirst);
                         let _ = parse_time(&text);
                         let _ = number(&text);
+                        let _ = number_in(&text, Point::Comma);
+                        let _ = number_in(&text, Point::Dot);
+                        let _ = decimal_point([text.as_str()].into_iter(), true);
                         let _ = date_order([text.as_str()].into_iter(), true);
                     }
                 }
@@ -2644,6 +2787,7 @@ mod tests {
             clear_blanks: false,
             dates: String::new(),
             day_first: false,
+            decimal_comma: false,
         }
     }
 
@@ -2775,7 +2919,7 @@ mod tests {
         amount.scale = 2;
         let f = Field {
             target: &amount,
-            kind: Kind::Number,
+            kind: Kind::Number(Point::Dot),
         };
         assert_eq!(f.value("1234.567", false), Ok("1234.57".into()));
         assert_eq!(f.value("0.125", false), Ok("0.13".into()));
@@ -2786,7 +2930,7 @@ mod tests {
         big.precision = 18;
         let f = Field {
             target: &big,
-            kind: Kind::Number,
+            kind: Kind::Number(Point::Dot),
         };
         assert_eq!(
             f.value("123456789012345678e0", false),
@@ -2799,7 +2943,7 @@ mod tests {
         let whole = target(0, "Seats__c", "int");
         let f = Field {
             target: &whole,
-            kind: Kind::Whole,
+            kind: Kind::Whole(Point::Dot),
         };
         assert_eq!(f.value("12", false), Ok("12".into()));
         assert_eq!(f.value("12.5", false), Err(Issue::NotWhole));

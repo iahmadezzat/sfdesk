@@ -352,6 +352,10 @@ pub fn build_args(i: &BuildInput) -> R<(Vec<String>, Vec<String>)> {
         ));
     }
     let mut a = args(&["package", "version", "create", "--package", &p]);
+    // The installation key has to go on sf's command line: sf takes it from no
+    // file, environment variable or prompt. So while sf runs, a program on this
+    // computer that lists processes can read it. It is never stored or logged,
+    // and `secret` hides it wherever the command is shown. SECURITY.md says so.
     let mut secret: Option<usize> = None;
     match i.key.as_deref().map(str::trim) {
         Some(k) if !k.is_empty() => {
@@ -566,6 +570,7 @@ pub fn install_args(i: &InstallInput) -> R<(Vec<String>, Vec<String>)> {
         _ => return Err(bad("Choose which Apex to compile.")),
     };
     let mut a = args(&["package", "install", "--package", &v, "--target-org", &t]);
+    // On sf's command line, as for building a version: sf has no other way to take it.
     let mut secret = None;
     if let Some(k) = i.key.as_deref().map(str::trim).filter(|k| !k.is_empty()) {
         a.push("--installation-key".into());

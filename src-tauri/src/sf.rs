@@ -111,6 +111,56 @@ pub struct Ran {
     pub result: Value,
 }
 
+/// `std::fs::canonicalize`, without the `\\?\` prefix Windows adds.
+///
+/// cmd.exe, which runs `sf.cmd`, can't start in a `\\?\C:\...` folder: it
+/// falls back to C:\Windows. Every path sfDesk resolves goes through here, so
+/// paths compared with each other always have the same form.
+pub fn real_path(p: &Path) -> std::io::Result<PathBuf> {
+    let real = std::fs::canonicalize(p)?;
+    if cfg!(windows) {
+        if let Some(plain) = strip_verbatim(&real.to_string_lossy()) {
+            return Ok(PathBuf::from(plain));
+        }
+    }
+    Ok(real)
+}
+
+/// `\\?\C:\x` becomes `C:\x` and `\\?\UNC\server\share` becomes
+/// `\\server\share`, when the result still means the same file: short
+/// enough for the old limit, and no part that Windows would trim (a trailing
+/// dot or space) or treat as a device name.
+pub fn strip_verbatim(s: &str) -> Option<String> {
+    let (plain, rest) = if let Some(r) = s.strip_prefix(r"\\?\UNC\") {
+        (format!(r"\\{r}"), r)
+    } else {
+        let r = s.strip_prefix(r"\\?\")?;
+        let b = r.as_bytes();
+        if b.len() < 3 || !b[0].is_ascii_alphabetic() || b[1] != b':' || b[2] != b'\\' {
+            return None;
+        }
+        (r.to_string(), &r[3..])
+    };
+    if plain.len() >= 260 {
+        return None;
+    }
+    const DEVICES: [&str; 22] = [
+        "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
+        "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+    ];
+    for part in rest.split('\\').filter(|x| !x.is_empty()) {
+        let stem = part.split('.').next().unwrap_or("").trim_end();
+        if part.ends_with('.')
+            || part.ends_with(' ')
+            || part == ".."
+            || DEVICES.iter().any(|d| d.eq_ignore_ascii_case(stem))
+        {
+            return None;
+        }
+    }
+    Some(plain)
+}
+
 /// A located `sf` executable plus the PATH its child processes should see.
 #[derive(Debug, Clone)]
 pub struct Sf {
@@ -122,7 +172,7 @@ impl Sf {
     /// True when `sf` was installed with npm rather than Salesforce's installer.
     /// `sf update` does not work for npm installs.
     pub fn is_npm_install(&self) -> bool {
-        let real = std::fs::canonicalize(&self.path).unwrap_or_else(|_| self.path.clone());
+        let real = real_path(&self.path).unwrap_or_else(|_| self.path.clone());
         let s = real.to_string_lossy().replace('\\', "/");
         s.contains("/node_modules/") || s.contains("/npm/")
     }
@@ -1077,6 +1127,25 @@ pub fn is_sf_file(p: &Path) -> bool {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn drops_the_windows_verbatim_prefix_when_it_is_safe() {
+        assert_eq!(
+            strip_verbatim(r"\\?\C:\work\proj").as_deref(),
+            Some(r"C:\work\proj")
+        );
+        assert_eq!(
+            strip_verbatim(r"\\?\UNC\server\share\proj").as_deref(),
+            Some(r"\\server\share\proj")
+        );
+        assert_eq!(strip_verbatim(r"C:\work"), None);
+        assert_eq!(strip_verbatim(r"\\?\C:\work\con.txt"), None);
+        assert_eq!(strip_verbatim(r"\\?\C:\work\trailing. "), None);
+        assert_eq!(strip_verbatim(r"\\?\Volume{abc}\x"), None);
+        let long = format!(r"\\?\C:\{}", "a".repeat(300));
+        assert_eq!(strip_verbatim(&long), None);
+    }
+
     use super::*;
     use serde_json::json;
 

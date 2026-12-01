@@ -28,9 +28,8 @@ describe('overview', () => {
     expect(by.Namespace).toBeUndefined();
   });
 
-  it('shows one side when the other can’t be read', () => {
-    const rows = overviewRows(prod, null);
-    expect(rows.find((r) => r.label === 'Edition')).toMatchObject({ a: 'Enterprise', b: '', same: false });
+  it('waits for both orgs, so nothing looks different while one loads', () => {
+    expect(overviewRows(prod, null)).toEqual([]);
   });
 });
 
@@ -80,8 +79,12 @@ describe('licenses', () => {
     ]);
   });
 
-  it('is null when neither org’s licenses could be read', () => {
-    expect(compareLicenses(null, normalizeLicenses({}))).toBeNull();
+  it('compares only the kinds both orgs’ lists could be read for', () => {
+    const userOnly = normalizeLicenses({ user: [{ name: 'Salesforce', total: 10, used: 1 }] });
+    const both = normalizeLicenses({ user: [{ name: 'Salesforce', total: 10, used: 2 }], permissionSet: [{ name: 'CRM User', apiName: 'CRMUserPsl', total: 5, used: 1 }] });
+    expect(compareLicenses(userOnly, both)!.map((r) => [r.kind, r.state])).toEqual([['user', 'same']]);
+    expect(compareLicenses(null, both)).toBeNull();
+    expect(compareLicenses(normalizeLicenses({}), both)).toBeNull();
   });
 });
 
@@ -117,6 +120,11 @@ describe('coverage', () => {
     ]);
     expect(c.rows[0].codeDiffers).toBe(true);
     expect(c.rows[1].codeDiffers).toBe(false);
+  });
+
+  it('waits for both orgs', () => {
+    expect(compareCoverage(a, null)).toBeNull();
+    expect(comparePackages([], null)).toBeNull();
   });
 
   it('writes the change in points', () => {

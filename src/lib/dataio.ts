@@ -59,6 +59,8 @@ export interface Plan {
   clearBlanks: boolean;
   dates: DateOrder;
   dayFirst: boolean;
+  /** The computer writes one and a half as 1,5: the decimal point for columns whose values don't show theirs. */
+  decimalComma: boolean;
 }
 
 export interface Problem {
@@ -287,6 +289,7 @@ export function buildPlan(opts: {
   clearBlanks: boolean;
   dates: DateOrder;
   dayFirst: boolean;
+  decimalComma: boolean;
 }): Plan {
   const { info, op } = opts;
   const fields: PlanTarget[] = [];
@@ -317,7 +320,17 @@ export function buildPlan(opts: {
     clearBlanks: (op === 'update' || op === 'upsert') && opts.clearBlanks,
     dates: opts.dates,
     dayFirst: opts.dayFirst,
+    decimalComma: opts.decimalComma,
   };
+}
+
+/** Whether this computer writes one and a half as 1,5, from its language settings. */
+export function decimalCommaHere(locale?: string): boolean {
+  try {
+    return new Intl.NumberFormat(locale).formatToParts(1.5).find((p) => p.type === 'decimal')?.value === ',';
+  } catch {
+    return false;
+  }
 }
 
 /** Whether this computer writes dates day first (30/11/2026), from its language settings. */

@@ -345,8 +345,8 @@ pub fn open_path(page: &str, record: Option<&str>) -> R<Option<String>> {
     }
 }
 
-/// Opens an org in the browser. `page` is "home", "setup", "health" or "record" (with
-/// `record`, the record's id); nothing else is accepted.
+/// Opens an org in the browser. `page` is "home", "setup", "health", "deploys" or
+/// "record" (with `record`, the record's id); nothing else is accepted.
 #[tauri::command]
 pub async fn org_open(
     state: State<'_, AppState>,

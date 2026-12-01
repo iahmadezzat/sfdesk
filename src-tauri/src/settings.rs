@@ -39,6 +39,10 @@ pub struct Settings {
     pub show_packages: bool,
     /// Show scratch org pools on Connections.
     pub show_pools: bool,
+    /// Each connection's project folder, by username: the pages that work on a
+    /// project (Deploy & Retrieve, Code Analyzer, Packages) open it when that
+    /// connection is the active one.
+    pub projects: BTreeMap<String, String>,
 }
 
 impl Default for Settings {
@@ -59,8 +63,21 @@ impl Default for Settings {
             expiry_dismissed: BTreeMap::new(),
             show_packages: true,
             show_pools: true,
+            projects: BTreeMap::new(),
         }
     }
+}
+
+/// A connection's project folder: a full path, not a relative one or a URL.
+/// Whether it still holds a project is checked when a page opens it.
+fn project_ok(username: &str, path: &str) -> bool {
+    let p = Path::new(path);
+    !username.is_empty()
+        && username.len() <= 255
+        && !path.is_empty()
+        && path.len() <= 1000
+        && !path.chars().any(char::is_control)
+        && p.is_absolute()
 }
 
 /// The reminder choices: off, or 1, 3 or 7 days before a scratch org expires.
@@ -126,6 +143,10 @@ impl Settings {
         if self.expiry_dismissed.len() > 500 {
             self.expiry_dismissed = self.expiry_dismissed.into_iter().take(500).collect();
         }
+        self.projects.retain(|u, p| project_ok(u, p));
+        if self.projects.len() > 500 {
+            self.projects = self.projects.into_iter().take(500).collect();
+        }
         self
     }
 }
@@ -144,11 +165,21 @@ mod tests {
         };
         s.categories.insert("a@b.c".into(), "dev".into());
         s.categories.insert("x@y.z".into(), "weird".into());
+        let home = if cfg!(windows) {
+            "C:\\Users\\me\\lh"
+        } else {
+            "/Users/me/lh"
+        };
+        s.projects.insert("a@b.c".into(), home.into());
+        s.projects.insert("x@y.z".into(), "relative/lh".into());
+        s.projects.insert("".into(), home.into());
         s.save(&dir).unwrap();
         let back = Settings::load(&dir);
         assert_eq!(back.theme, "system");
         assert_eq!(back.app_icon, "orgs");
         assert_eq!(back.categories.len(), 1);
+        assert_eq!(back.projects.len(), 1);
+        assert_eq!(back.projects["a@b.c"], home);
         let _ = std::fs::remove_dir_all(dir);
     }
 

@@ -47,7 +47,7 @@ import { useUi } from '../theme/theme';
 import { useWidth } from './AnalyzerResults';
 import { tilde } from './Analyzer';
 import { Footer, Modal, Note } from './Dialogs';
-import { CompareSummary, DeployDetails, DeployHeadline, DiffView, FileList, Picker, RetrieveDetails, membersFrom, type TypeNode } from './DeployParts';
+import { CompareSummary, DeployDetails, DeployHeadline, DiffView, FileList, Picker, ProjectError, RetrieveDetails, membersFrom, type TypeNode } from './DeployParts';
 import { DeployStatusView, QuickDeploy, useCancelDeploy } from './DeployStatus';
 import { savedProject, useProject } from './Packages';
 import { ErrorAlert, MenuButton, NoConnection, PageShell, Placeholder, RunError, useCopy, useRemembered } from './Page';
@@ -418,7 +418,12 @@ export function DeployView({ visible }: { visible: boolean }) {
   );
 
   let pickerBody: ReactNode;
-  if (source === 'project' && inventoryError !== null) pickerBody = <div style={{ padding: 10 }}><RunError error={inventoryError} org={active} /></div>;
+  if (source === 'project' && inventoryError !== null)
+    pickerBody = (
+      <div style={{ padding: 10 }}>
+        {projectPath ? <ProjectError error={inventoryError} org={active} project={projectPath} onIgnored={loadInventory} onRetry={loadInventory} /> : <RunError error={inventoryError} org={active} />}
+      </div>
+    );
   else if (source === 'org' && typesError !== null) pickerBody = <div style={{ padding: 10 }}><RunError error={typesError} org={active} /></div>;
   else if ((source === 'project' && (loadingInventory || !inventory)) || (source === 'org' && (loadingTypes || !types || types.org !== org)))
     pickerBody = (
@@ -473,7 +478,7 @@ export function DeployView({ visible }: { visible: boolean }) {
     else if (compareError !== null)
       panelBody = (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: 14 }}>
-          <RunError error={compareError} org={active} />
+          {projectPath ? <ProjectError error={compareError} org={active} project={projectPath} onIgnored={loadInventory} /> : <RunError error={compareError} org={active} />}
           <div>
             <PrimaryButton onClick={compare} disabled={!count} style={{ height: 28, fontSize: 12.5 }}>
               Compare again
@@ -536,7 +541,7 @@ export function DeployView({ visible }: { visible: boolean }) {
         </div>
       );
     }
-  } else panelBody = job ? <JobPanel job={job} org={active} now={now} cancelling={cancelling} onCancel={cancelDeploy} onQuick={(id) => startedDeploy(id, active.username)} onShowStatus={(id) => { savePrefs({ tab: 'status' }); setStatusFocus({ id, n: Date.now() }); }} onStopRetrieve={() => getBackend().then((b) => b.retrieveCancel())} /> : null;
+  } else panelBody = job ? <JobPanel job={job} org={active} now={now} cancelling={cancelling} onCancel={cancelDeploy} onQuick={(id) => startedDeploy(id, active.username)} onShowStatus={(id) => { savePrefs({ tab: 'status' }); setStatusFocus({ id, n: Date.now() }); }} onStopRetrieve={() => getBackend().then((b) => b.retrieveCancel())} project={projectPath} onIgnored={loadInventory} /> : null;
 
   const rightPane = (
     <div style={{ flex: '1 1 0', minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', borderRadius: t.cardRadius, border: `1px solid ${t.divider}`, overflow: 'hidden' }}>
@@ -757,8 +762,31 @@ function PickedPanel({ picked, onChange, version, dir }: { picked: Picked; onCha
   );
 }
 
-function JobPanel({ job, org, now, cancelling, onCancel, onQuick, onShowStatus, onStopRetrieve }: { job: Job; org: Org; now: number; cancelling: string | null; onCancel: (id: string) => void; onQuick: (id: string) => void; onShowStatus: (id: string) => void; onStopRetrieve: () => void }) {
+function JobPanel({
+  job,
+  org,
+  now,
+  cancelling,
+  onCancel,
+  onQuick,
+  onShowStatus,
+  onStopRetrieve,
+  project,
+  onIgnored,
+}: {
+  job: Job;
+  org: Org;
+  now: number;
+  cancelling: string | null;
+  onCancel: (id: string) => void;
+  onQuick: (id: string) => void;
+  onShowStatus: (id: string) => void;
+  onStopRetrieve: () => void;
+  project: string | null;
+  onIgnored: () => void;
+}) {
   const { t } = useUi();
+  const failure = (error: unknown) => (project ? <ProjectError error={error} org={org} project={project} onIgnored={onIgnored} /> : <RunError error={error} org={org} />);
   if (job.org !== org.username) return <Placeholder>This ran on another connection.</Placeholder>;
   if (job.kind === 'retrieve') {
     return (
@@ -774,7 +802,7 @@ function JobPanel({ job, org, now, cancelling, onCancel, onQuick, onShowStatus, 
             </SecondaryButton>
           </Centered>
         ) : job.error !== null ? (
-          <RunError error={job.error} org={org} />
+          failure(job.error)
         ) : job.result ? (
           <>
             <RetrieveHeadline result={job.result} />
@@ -790,7 +818,7 @@ function JobPanel({ job, org, now, cancelling, onCancel, onQuick, onShowStatus, 
   return (
     <div style={{ flex: '1 1 auto', minHeight: 0, overflow: 'auto', display: 'flex', flexDirection: 'column', gap: 16, padding: 16 }}>
       {job.error !== null ? (
-        <RunError error={job.error} org={org} />
+        failure(job.error)
       ) : !info ? (
         <span role="status" style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: t.text2 }}>
           <Spinner size={13} />
@@ -940,7 +968,7 @@ function DeployDialog({ org, project, items, count, version, prefs, savePrefs, c
           </div>
         )}
         {nothing && <Note>Nothing to deploy: the project has no files for what’s picked.</Note>}
-        {error !== null && <ErrorAlert>{errorText(error)}</ErrorAlert>}
+        {error !== null && <ProjectError error={error} org={org} project={project} onIgnored={() => setError(null)} />}
       </div>
       <Footer>
         <SecondaryButton onClick={onClose}>Cancel</SecondaryButton>
