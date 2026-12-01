@@ -249,3 +249,12 @@ export function argProblem(v: string, what: string): string | null {
 }
 
 export const shortId = (id: string) => (id.length > 15 ? id.slice(0, 15) : id);
+
+/**
+ * Whether sf failed because the org can't hold packages: Dev Hub is on, but its
+ * "Unlocked Packages and Second-Generation Managed Packages" setting is off, or the
+ * user lacks the permission for them. Salesforce then doesn't offer Package2 at all.
+ */
+export function packagingOff(error: string): boolean {
+  return /sObject type '(Package2|SubscriberPackage)\w*' is not supported/i.test(error);
+}

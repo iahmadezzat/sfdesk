@@ -1,21 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  argProblem,
-  buildDone,
-  buildStatusText,
-  compareVersions,
-  freeFolders,
-  installLink,
-  nextVersionNumber,
-  normalizeBuild,
-  normalizeInstall,
-  normalizePackages,
-  normalizeVersions,
-  projectPackage,
-  promoteBlocker,
-  validVersionNumber,
-  type VersionInfo,
-} from './packages';
+import { argProblem, buildDone, buildStatusText, compareVersions, freeFolders, installLink, nextVersionNumber, normalizeBuild, normalizeInstall, normalizePackages, normalizeVersions, packagingOff, projectPackage, promoteBlocker, validVersionNumber, type VersionInfo } from './packages';
 
 const version = (o: Partial<VersionInfo>): VersionInfo => ({
   id: null,
@@ -139,5 +123,19 @@ describe('the project', () => {
     expect(argProblem('50% off', 'name')).toMatch(/can’t contain/);
     expect(argProblem('say "hi"', 'description')).toMatch(/can’t contain/);
     expect(argProblem('-x', 'tag')).toMatch(/dash/);
+  });
+});
+
+describe('packagingOff', () => {
+  it('spots a Dev Hub without packaging turned on', () => {
+    const sf = "AppAnalyticsEnabled,RecommendedVersionId from Package2 ORDER BY NamespacePrefix ^ ERROR at Row:1:Column:282 sObject type 'Package2' is not supported. If you are attempting to use a custom object, be sure to append the '__c' after the entity name.";
+    expect(packagingOff(sf)).toBe(true);
+    expect(packagingOff("sObject type 'Package2Version' is not supported.")).toBe(true);
+  });
+
+  it('leaves other errors alone', () => {
+    expect(packagingOff("sObject type 'Account__x' is not supported.")).toBe(false);
+    expect(packagingOff('No authorization information found for MMHD.')).toBe(false);
+    expect(packagingOff('')).toBe(false);
   });
 });

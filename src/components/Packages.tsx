@@ -3,7 +3,7 @@
 // until it's built), releasing a version, creating a package, and installing a
 // version in the active connection.
 
-import { ArrowLeft, ChevronsUpDown, Copy, Download, Ellipsis, FolderOpen, Hammer, Package, Plus, RefreshCw, Rocket, ShieldCheck, TriangleAlert } from 'lucide-react';
+import { ArrowLeft, ChevronsUpDown, Copy, Download, Ellipsis, ExternalLink, FolderOpen, Hammer, Package, Plus, RefreshCw, Rocket, ShieldCheck, TriangleAlert } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { cleanFolder, folderName, rememberProject, type PackageDir, type Project } from '../lib/analyzer';
 import { getBackend, type BuildInput, type CreateInput, type InstallInput } from '../lib/backend';
@@ -21,6 +21,7 @@ import {
   normalizeInstall,
   normalizePackages,
   normalizeVersions,
+  packagingOff,
   projectPackage,
   promoteBlocker,
   validVersionNumber,
@@ -90,11 +91,18 @@ export function PackagesView({ visible }: { visible: boolean }) {
   // The Dev Hub follows the active connection when that is one. Otherwise it's the one
   // picked last, then sf's default Dev Hub. A pick from the menu holds until the active
   // connection changes.
+  // A Dev Hub without packaging turned on is passed over, unless it's picked from the menu.
   const activeName = active?.username ?? null;
   const [picking, setPicking] = useState<{ hub: string; active: string | null } | null>(null);
   if (picking && picking.active !== activeName) setPicking(null);
+  const [noPackaging, setNoPackaging] = useState<string[]>([]);
   const byName = (u: string | null | undefined) => (u ? hubs.find((o) => o.username === u) : undefined);
-  const hub = (picking?.active === activeName ? byName(picking.hub) : undefined) ?? byName(activeName) ?? byName(prefs.hub) ?? hubs.find((o) => o.isDevHubDefault) ?? hubs[0] ?? null;
+  const chosen = picking?.active === activeName ? byName(picking.hub) : undefined;
+  const resolveHub = (off: string[]) => {
+    const ok = (o: Org | undefined) => (o && !off.includes(o.username) ? o : undefined);
+    return chosen ?? ok(byName(activeName)) ?? ok(byName(prefs.hub)) ?? ok(hubs.find((o) => o.isDevHubDefault)) ?? hubs.find((o) => ok(o)) ?? byName(activeName) ?? byName(prefs.hub) ?? hubs[0] ?? null;
+  };
+  const hub = resolveHub(noPackaging);
   const pickHub = (u: string) => {
     savePrefs({ hub: u });
     setPicking({ hub: u, active: activeName });
@@ -127,9 +135,17 @@ export function PackagesView({ visible }: { visible: boolean }) {
         if (hubRef.current !== who) return;
         const list = normalizePackages(r.result);
         setPackages({ hub: who, list });
+        setNoPackaging((off) => (off.includes(who) ? off.filter((u) => u !== who) : off));
         setPicked((p) => (p && list.some((x) => x.id === p) ? p : (list[0]?.id ?? null)));
       } catch (e) {
-        if (hubRef.current === who) setError(e);
+        if (hubRef.current !== who) return;
+        setError(e);
+        if (packagingOff(errorText(e)) && !noPackaging.includes(who)) {
+          const off = [...noPackaging, who];
+          setNoPackaging(off);
+          const next = resolveHub(off);
+          if (next && next.username !== who) act.toast(`${hub.name} has Dev Hub on but not packaging, so Packages shows ${next.name}.`);
+        }
       } finally {
         if (!quiet) setLoading(false);
       }
@@ -270,10 +286,12 @@ export function PackagesView({ visible }: { visible: boolean }) {
             <Download size={15} strokeWidth={2} aria-hidden />
             Install by ID
           </SecondaryButton>
-          <PrimaryButton onClick={() => setDialog({ kind: 'create' })} style={{ height: 32 }}>
-            <Plus size={15} strokeWidth={2.4} aria-hidden />
-            New package
-          </PrimaryButton>
+          {!(error !== null && packagingOff(errorText(error))) && (
+            <PrimaryButton onClick={() => setDialog({ kind: 'create' })} style={{ height: 32 }}>
+              <Plus size={15} strokeWidth={2.4} aria-hidden />
+              New package
+            </PrimaryButton>
+          )}
         </div>
       )}
     </div>
@@ -293,6 +311,20 @@ export function PackagesView({ visible }: { visible: boolean }) {
           >
             Add connection
           </PrimaryButton>
+        </div>
+      </Empty>
+    );
+  } else if (error !== null && packagingOff(errorText(error))) {
+    body = (
+      <Empty Icon={Package} title={`Packaging isn’t turned on in ${hub.name}`}>
+        {hub.name} has Dev Hub on, but Salesforce doesn’t let it hold packages yet. In its Setup, open Dev Hub and turn on <strong>Unlocked Packages and Second-Generation Managed Packages</strong>. Your user also needs the <strong>Create and Update Second-Generation Packages</strong> permission.
+        {hubs.length > 1 && ' Or pick another Dev Hub at the top.'}
+        <div style={{ marginTop: 14, display: 'flex', justifyContent: 'center', gap: 8 }}>
+          <SecondaryButton onClick={() => act.openOrg(hub, 'setup')}>
+            <ExternalLink size={14} strokeWidth={2} aria-hidden />
+            Open {hub.name} Setup
+          </SecondaryButton>
+          <PrimaryButton onClick={() => load()}>Check again</PrimaryButton>
         </div>
       </Empty>
     );
