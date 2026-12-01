@@ -1,0 +1,185 @@
+# Release testing
+
+CI builds sfDesk and runs its tests on macOS, Windows and Linux, but it can't
+show that a packaged app installs, signs in, installs the Salesforce CLI or
+updates itself on a real computer. This is the checklist for that. Run it before
+the first public release, then for any release that changes installing, updating
+or signing.
+
+## Where releases come from
+
+- `main` is the release branch. `.github/workflows/release.yml` runs on pushes to
+  `main`: release-please opens a release pull request, and merging it tags the
+  version and creates the GitHub release as a **draft**.
+- The installers are built and uploaded to that draft. It is published only when
+  all four builds succeed and `latest.json` has a signed update for every
+  platform. Until then nobody sees it: the updater
+  (`releases/latest/download/latest.json`) and the README keep pointing at the
+  last published release.
+- `review/v0.1` is the review branch for the first version. After it is approved
+  it becomes one commit on `main`, `main` becomes the default branch, and
+  `review/v0.1` is deleted.
+
+Before the first release, add the `TAURI_SIGNING_*` and `APPLE_*` secrets (see
+the README). Without them the macOS builds fail, and the release stays a draft.
+
+## What CI already checks
+
+- Types, interface tests and the interface build.
+- Rust format, lint and tests on macOS, Windows and Linux, including that the
+  installer check refuses a file that isn't a signed Salesforce installer
+  (`install.rs`, `refuses_unsigned_installers`).
+
+## Checklist
+
+Write down the computer, its system version and chip, how sfDesk and the CLI were
+installed, both versions, and the result. Use a clean user account, or a virtual
+machine, for the first-run steps.
+
+### 1. Install and open
+
+| Build | Test on |
+| --- | --- |
+| `sfDesk_<v>_aarch64.dmg` | Mac with Apple silicon, macOS 12 or later |
+| `sfDesk_<v>_x64.dmg` | Intel Mac (Rosetta on Apple silicon is not the same test) |
+| `sfDesk_<v>_x64-setup.exe` and `.msi` | Windows 10 and 11, x64 |
+| `sfDesk_<v>_arm64-setup.exe` | Windows 11 on ARM |
+
+- [ ] macOS opens it without a "can't be checked for malicious software" warning
+      (signed and notarized).
+- [ ] Windows shows the SmartScreen notice the README describes (the installers
+      aren't code-signed yet), then installs and opens.
+- [ ] The window, sidebar, light, dark and colorful themes look right.
+- [ ] The sfDesk icon shows in the Dock, ⌘Tab, Stage Manager and Finder (macOS),
+      and in the taskbar and Start menu (Windows). A `tauri dev` run shows a blank
+      icon in Stage Manager; that's expected, it has no app bundle.
+- [ ] Uninstall works and leaves the Salesforce CLI and its sign-ins alone.
+
+### 2. First run without the Salesforce CLI
+
+- [ ] On an account without `sf`, sfDesk offers to install it.
+- [ ] Install downloads Salesforce's installer, accepts its signature, runs it, and
+      sfDesk then finds `sf` without a restart. If it refuses the installer, the
+      message names the signer it found: note it, so `install.rs` can match it.
+      On macOS the check is pinned to what `pkgutil --check-signature` printed
+      for `sf-arm64.pkg` on 2026-12-01: "Developer ID Installer: salesforce.com
+      (62J96EUJ9N)". On Windows, note the signer the message names if it refuses.
+- [ ] "Locate" accepts a pasted path to an existing `sf`.
+- [ ] With no network, the download fails with a clear message and nothing runs.
+
+### 3. Updating the Salesforce CLI
+
+- [ ] Installed with Salesforce's installer: Check for updates finds a newer CLI
+      and Update runs `sf update stable`.
+- [ ] Installed with npm (`npm install -g @salesforce/cli` at an older version):
+      Update runs `npm install --global @salesforce/cli@latest`.
+- [ ] Both: the version shown afterwards is the new one.
+- [ ] On a network that inspects HTTPS (company proxy, VPN or antivirus web
+      protection, with its certificate trusted by the computer), the check still
+      finds the CLI version instead of "invalid peer certificate: UnknownIssuer".
+
+### 4. Updating sfDesk
+
+Needs two published releases, N and N+1.
+
+- [ ] With N installed, Check for updates offers N+1.
+- [ ] On N+1 the sidebar shows no updates card. On N it shows one; Later hides it
+  until a newer version, and the About window's Check for updates still finds it.
+- [ ] Update downloads it, checks its signature, installs it and reopens as N+1,
+      on each platform in step 1.
+- [ ] Settings and connections are unchanged after the update.
+- [ ] A release whose `latest.json` signature doesn't match is refused (for
+      example, edit one signature in a test release's `latest.json`).
+
+### 5. A failed release stays hidden
+
+- [ ] Make one build fail on purpose (for example, run the release without the
+      Apple secrets). The release stays a draft, the README is not changed, and
+      installed copies are not offered an update.
+
+### 6. Real orgs
+
+- [ ] Connections: sign in, rename, set default, sign out, check status, against a
+      production org, a sandbox, a Developer Edition org and a scratch org.
+- [ ] Export and import connections, with and without sign-ins, between two
+      computers.
+- [ ] Query, GraphQL and Apex on each kind of org. A production org asks before
+      Apex runs even when its category in sfDesk is changed to Developer.
+- [ ] Record panel: open a record from Query and from GraphQL results, follow a
+      lookup and come back, edit a text, number, checkbox, date, picklist and
+      lookup field, and see a validation rule's message. A production org asks
+      before saving. Open in Salesforce opens the right record.
+- [ ] Schema: an object with many fields, a custom object, a Tooling API object,
+      and Query this object.
+- [ ] Import: in a sandbox, insert Contacts from a CSV file (with a lookup found
+      by an external ID) and from an Excel sheet; update, upsert by an external
+      ID, delete and hard delete. Rows with problems are left out and can be
+      saved; failed rows show Salesforce's reason and save as CSV and Excel. A
+      Windows-1252 CSV file and one with semicolons read correctly. Stop a big
+      job halfway. A production org asks before loading.
+- [ ] Export: an object with picked fields and a filter, and a query with
+      Account.Name, as CSV, Excel and JSON, with and without deleted records. A
+      query with no records says so. The files open from Downloads.
+- [ ] Pools: fill a pool of two from a Dev Hub, take one, replace one that
+      expires tomorrow, and delete one. A Dev Hub at its daily limit says so
+      before creating anything.
+- [ ] Expiry reminders: a scratch org that expires within the chosen window shows
+      the banner, and a system notification while sfDesk is in the background,
+      on macOS and on Windows.
+- [ ] Code Analyzer: on a machine without the plugin, Install adds it. Scan a real
+  project with each engine, with Java and Python found and missing, with and
+  without its `code-analyzer.yml`. Every report kind opens from Downloads.
+  Choose folder… opens the system picker on macOS and Windows.
+- [ ] Packages: with a Dev Hub that has an unlocked package, build a version with
+  and without code coverage, with a key, and one that fails. Release a version
+  that's ready. Install one in a scratch org, and in a production org (it asks
+  once more). Create a package for a new folder and check `sfdx-project.json`.
+- [ ] Deploy & Retrieve: in a sandbox, with a real project, pick from the project,
+  from the org and from a `package.xml`, and Compare: changed, new and org-only
+  files match `sf project deploy preview`, and the diff matches the files.
+  Validate with named tests, then quick deploy it from Deployment status.
+  Deploy a change that fails to compile and one whose test fails, and check
+  the file, line and message. Retrieve a changed class and a new one, and check
+  the project's files. Save the picks as a `package.xml` and open it again. A
+  scratch org with source tracking offers Ignore conflicts. A production org
+  asks before deploying and before quick deploying, not before validating.
+  Validate with Relevant tests (beta) and check the tests Salesforce ran. Put
+  a field translation directly in `objectTranslations/`: the project list
+  names it, Ignore this file adds it to `.forceignore`, and the list loads.
+  Edit a class from the project list, Save, and check the file (a CRLF file
+  keeps CRLF). Change it in another editor, then Save in sfDesk: it asks, and
+  both choices do what they say. Save and deploy a class with a compile error
+  and check the error's line; on production it asks first.
+- [ ] Project folder per connection: set one in a connection's details. With it
+  active, Deploy & Retrieve, Code Analyzer and Packages open that folder;
+  switching to another connection with a folder opens its folder, and one
+  without a folder leaves the page's folder as it was.
+- [ ] Deployment status: lists deploys started from Setup (a change set) and from
+  the CLI, follows a running one, and cancels it after asking. Open in Setup
+  opens Deployment Status.
+- [ ] Org Info, Health Check: on a production org, a sandbox and a Developer
+  Edition org, the score and settings match Setup's Health Check, and Open in
+  Setup opens it. The admins, Process Builder and failed job lists match Setup.
+  As a user without View Setup and Configuration, the parts it can't read say
+  why and the rest still show.
+- [ ] Org Info, Compare: a production org with its sandbox, and with a Developer
+  Edition org. Coverage, limit maximums, license totals and package versions
+  match each org's own tabs and Setup. An org whose sign-in expired shows one
+  message with Sign in again, and the comparison fills in after signing in.
+- [ ] Settings: hiding Packages removes it from the sidebar and ⌘K, and the page
+  shortcuts still match the sidebar. Hiding pools removes Pools and the "In pool"
+  label from Connections.
+- [ ] Saved queries, scripts and the ⌘K palette (Ctrl+K on Windows) work after
+      a restart.
+
+## Results
+
+| Date | Step | Computer and system | Chip | sfDesk | sf | Installed with | Result | Notes |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| | | | | | | | | |
+
+## Not supported
+
+- Linux: no installers or updates. It is used only to build and test in CI.
+- macOS 11 and earlier (the minimum is macOS 12).
+- Windows on ARM has no `.msi`; it uses the setup `.exe` only.

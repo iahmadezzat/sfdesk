@@ -1,0 +1,162 @@
+// Shapes shared by the UI and the backend wrappers.
+
+import type { CodeThemeKey } from './code-themes';
+
+export type Kind = 'prod' | 'dev' | 'sandbox' | 'scratch';
+
+export type StatusKey =
+  | 'connected'
+  | 'unknown'
+  | 'checking'
+  | 'signing'
+  | 'expiring'
+  | 'relogin'
+  | 'expired'
+  | 'down'
+  | 'stale';
+
+/** One org connection, as the UI shows it. Built from `sf org list` by `normalizeOrgs`. */
+export interface Org {
+  /** sf's username is the stable key; aliases can change. */
+  username: string;
+  alias: string | null;
+  /** What to call it: the alias, or the username when there is none. */
+  name: string;
+  /** What to pass to `--target-org`. */
+  target: string;
+  orgId: string;
+  instanceUrl: string;
+  instanceHost: string;
+  kind: Kind;
+  /** The kind before any category override, for prod and dev orgs. */
+  detectedKind: Kind;
+  sub: string;
+  status: StatusKey;
+  statusLabel: string;
+  /** The last connection check said this org is signed in, even if it is shown as unused. */
+  signedIn: boolean;
+  lastUsedMs: number | null;
+  isDefault: boolean;
+  isDevHubDefault: boolean;
+  isDevHub: boolean;
+  auth: string;
+  /** Scratch orgs only, as YYYY-MM-DD. */
+  expirationDate: string | null;
+  devHubUsername: string | null;
+  /** The org keeps source tracking: sf says so, or it's a scratch org. */
+  tracksSource: boolean;
+}
+
+/** What the backend returns for every sf command it runs. */
+export interface Ran {
+  command: string;
+  ms: number;
+  result: unknown;
+}
+
+/** How a failed command comes back from the backend. */
+export interface SfError {
+  kind: 'notFound' | 'invalid' | 'command' | 'timeout' | 'cancelled' | 'io' | 'production';
+  message: string;
+  name: string | null;
+  /** Set when kind is 'production': Apex was about to run on a production org, or one sfDesk couldn't check. */
+  production?: ProductionOrg;
+}
+
+/** The org a production confirmation is about, as the org itself reported it. */
+export interface ProductionOrg {
+  /** Passed back to run anyway. It names this exact org. */
+  confirm: string;
+  /** Null when sfDesk couldn't ask the org. */
+  orgId: string | null;
+  orgName: string | null;
+  edition: string | null;
+}
+
+export interface CliInfo {
+  found: boolean;
+  path: string | null;
+  version: string | null;
+  node: string | null;
+  npmInstall: boolean;
+  installer: string | null;
+}
+
+/** Where the macOS window buttons are, in page coordinates. */
+export interface WindowButtons {
+  /** Left edge of the close button. */
+  left: number;
+  /** Right edge of the zoom button. */
+  right: number;
+  /** Their vertical center. */
+  centerY: number;
+}
+
+/**
+ * Where macOS 26 draws the window buttons for this window's settings, used until
+ * the app measures them, and by the browser preview.
+ */
+export const DEFAULT_BUTTONS: WindowButtons = { left: 20, right: 80, centerY: 29 };
+
+export interface Settings {
+  theme: 'system' | 'light' | 'dark' | 'colorful';
+  accent: 'ocean' | 'grape' | 'sunset' | 'forest' | 'rose' | 'graphite';
+  showCommands: boolean;
+  autoUpdateCheck: boolean;
+  activeUsername: string | null;
+  categories: Record<string, 'prod' | 'dev'>;
+  sfPath: string | null;
+  lastUsed: Record<string, number>;
+  groupByType: boolean;
+  appIcon: 'orgs' | 'sf';
+  sidebarCollapsed: boolean;
+  /** Days before a scratch org expires to remind about it: 0 (off), 1, 3 or 7. */
+  expiryReminderDays: 0 | 1 | 3 | 7;
+  /** Dismissed expiry reminders by username, like "2026-12-03/soon" (see lib/reminders.ts). */
+  expiryDismissed: Record<string, string>;
+  /** Show the Packages page. People who don't build packages can hide it. */
+  showPackages: boolean;
+  /** Show scratch org pools on Connections. */
+  showPools: boolean;
+  /** Each connection's project folder, by username. Pages that work on a project open it for the active connection. */
+  projects: Record<string, string>;
+  /** The code editors' colors (lib/code-themes.ts). */
+  codeTheme: CodeThemeKey;
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  theme: 'system',
+  accent: 'ocean',
+  showCommands: false,
+  autoUpdateCheck: true,
+  activeUsername: null,
+  categories: {},
+  sfPath: null,
+  lastUsed: {},
+  groupByType: true,
+  appIcon: 'orgs',
+  sidebarCollapsed: false,
+  expiryReminderDays: 3,
+  expiryDismissed: {},
+  showPackages: true,
+  showPools: true,
+  projects: {},
+  codeTheme: 'sfdesk',
+};
+
+/** A downloadable new version of sfDesk itself. */
+export interface AppUpdate {
+  version: string;
+  install(onProgress: (pct: number | null) => void): Promise<void>;
+}
+
+export function isSfError(e: unknown): e is SfError {
+  return typeof e === 'object' && e !== null && 'message' in e && 'kind' in e;
+}
+
+export function errorText(e: unknown): string {
+  if (isSfError(e)) return e.message;
+  if (e instanceof Error) return e.message;
+  if (typeof e === 'string') return e;
+  return 'Something went wrong.';
+}

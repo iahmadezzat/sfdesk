@@ -1,0 +1,371 @@
+<p align="center">
+  <img src="src-tauri/icons/128x128@2x.png" width="96" height="96" alt="">
+</p>
+
+<h1 align="center">sfDesk</h1>
+
+<p align="center">
+  A friendly desktop app for the Salesforce CLI.<br>
+  Work with your orgs, data, Apex, logs, deployments and packages using buttons instead of commands, on macOS and Windows.
+</p>
+
+<p align="center">
+  <a href="https://github.com/iahmadezzat/sfdesk/releases/latest"><img src="https://img.shields.io/github/v/release/iahmadezzat/sfdesk?label=release" alt="Latest release"></a>
+  <a href="https://github.com/iahmadezzat/sfdesk/releases"><img src="https://img.shields.io/github/downloads/iahmadezzat/sfdesk/total" alt="Downloads"></a>
+  <a href="https://github.com/iahmadezzat/sfdesk/actions/workflows/ci.yml"><img src="https://github.com/iahmadezzat/sfdesk/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/iahmadezzat/sfdesk" alt="License: Apache 2.0"></a>
+</p>
+
+> sfDesk is a community project. It is not made by, endorsed by or affiliated with Salesforce.
+
+<p align="center">
+  <img src="docs/screenshots/connections-macos.webp" width="900" alt="sfDesk on macOS: the Connections page lists production orgs, developer orgs and sandboxes with their status and when each was last used.">
+</p>
+<p align="center"><sub>Screenshots show made-up sample data, not a real org.</sub></p>
+
+## Download
+
+<!-- download:start -->
+There is no release yet. The first one will appear here automatically.
+<!-- download:end -->
+
+The Mac app is signed and notarized, so it opens without a warning. The Windows installers aren't code-signed yet, so the first time Windows may show a SmartScreen notice: choose **More info**, then **Run anyway**.
+
+The app updates itself: it checks once a day, or whenever you press **Check for updates** in the About window (ⓘ in the sidebar) or ⌘K.
+
+## What it does
+
+sfDesk shows every Salesforce org your computer is signed in to, and gives you a page for each everyday job. Most pages work on the **active connection** you pick at the top of the sidebar.
+
+| Page | What you do there | Shortcut |
+| --- | --- | --- |
+| **Connections** | See, add and tidy up your orgs, and create scratch orgs | ⌘1 |
+| **Schema** | Browse objects, fields, relationships and record types | ⌘2 |
+| **Query** | Run SOQL, then sort, search, copy, save or delete the results | ⌘3 |
+| **GraphQL** | Run read-only GraphQL queries | ⌘4 |
+| **Import & Export** | Load CSV or Excel files into an object, and export records | ⌘5 |
+| **Anonymous Apex** | Run Apex scripts in tabs and read their debug log | ⌘6 |
+| **Apex Tests** | Run tests, follow them live and check code coverage | ⌘7 |
+| **Debug Logs** | Read and clean up logs, and turn logging on for a user | ⌘8 |
+| **Deploy & Retrieve** | Compare your project with the org, deploy or retrieve, and follow every deployment | ⌘9 |
+| **Code Analyzer** | Scan a project with PMD, ESLint, RetireJS and more | ⌘0 |
+| **Packages** | Build, release and install package versions | |
+| **Org Info** | Check security health, limits, storage, licenses and installed packages, or compare two orgs | |
+
+Shortcuts are shown for macOS. On Windows, use Ctrl for ⌘, Alt for ⌥ and Enter for ↵. Page shortcuts follow the pages you show: ⌘1 to ⌘9, then ⌘0 for the tenth.
+
+### Connections
+
+- **Every org in one list**, grouped into Production, Developer orgs, Sandboxes and Scratch orgs. Each shows whether it's connected, needs sign-in, expires soon, expired, can't be reached or hasn't been used in a while.
+- **Add a connection** with the **+** button. You sign in on Salesforce's own page in your browser, so your password never touches sfDesk.
+- **Open an org**, its Setup or a private window with one click. Rename, sign out of several orgs at once, and clear out expired scratch orgs.
+- **Choose the active connection** for sfDesk's pages from the top of the sidebar: type a few letters to find it and press ↵. It's separate from the sf CLI's default org, which you can also set with a switch.
+- **A project folder for each connection.** Set it in the connection's details, and Deploy & Retrieve, Code Analyzer and Packages open that folder whenever the connection is active.
+- **Export and import.** A plain list of your connections is safe to share, since your team signs in with their own accounts. To move to another computer, include the sign-ins, locked with a password you choose.
+
+### Scratch orgs
+
+- **Create scratch orgs** from any Dev Hub: pick the edition, how many days it lasts and any of the 330 features, or use your project's definition file.
+- **Pools keep scratch orgs ready.** Describe a pool once and **Fill pool** makes the missing orgs, within your Dev Hub's limits. **Take one** hands you the org with the most days left.
+- **Expiry reminders** 1, 3 or 7 days before a scratch org expires: a banner, a dot in the sidebar, and a notification when sfDesk is in the background.
+
+Don't use scratch orgs much? Hide pools in Settings → General.
+
+### Data
+
+- **Schema** lists standard, custom and Tooling API objects. Fields show readable types like `Lookup(Account)` and `Text(255)`, plus picklist values, formulas and help text. **Query this object** writes the `SELECT` for you.
+- **Query** has autocomplete for objects, fields, relationships, picklist values and dates (⌃Space opens it). Mistakes are underlined as you type, with one-click fixes (`Nmae` → `Name`). Press ⌘↵ to run.
+- **Results** sort and search (⌘F). Copy them for Excel, as CSV or as JSON, or save them to Downloads as a workbook, CSV or JSON file. Recent queries are one click away.
+- **Reading is the default.** Anything other than `SELECT` is refused. To delete records, tick them in the results and confirm; sfDesk lists any Salesforce refused, with the reason.
+- **Tooling API** queries metadata such as Apex classes, flows and debug logs.
+- **GraphQL** (UI API) shows records in the same table, with the full JSON one click away. Mutations are refused.
+- **Import** a CSV file or a sheet of an Excel workbook to insert, update, upsert or delete records with the Bulk API. sfDesk matches columns to fields by name, finds related records by an external ID (`Account.ERP_Id__c`), and checks every row first: rows with a bad date, number, email or picklist value are left out and can be saved to fix. It then follows the job and lists the rows Salesforce refused, with the reason.
+- **Export** an object's records, or what a query selects, as CSV, Excel or JSON. The file goes to Downloads.
+- **Open any record** by clicking its Id: every field in a side panel, with lookups you can follow. **Edit** shows exactly what will change, and in which org, before it saves.
+
+### Apex and tests
+
+- **Anonymous Apex in tabs.** Keep several scripts open, pin the ones you use often, and pick up where you left off. Autocomplete knows the org's objects and fields and your variables.
+- **After a run** you see compile errors, any exception with its line, and the log. **Debug only** shows just your `System.debug` lines.
+- **Apex tests** run class by class, with failures and stack traces as they come in. Results show the pass rate, the slowest tests and coverage. Rerun the failures with one click.
+- **Code coverage** for the whole org, against the 75% production deploys need. See the classes below it, and the covered and missed lines of each.
+
+Production orgs ask before the first Apex run and before saving a record edit.
+
+### Debug logs
+
+- **Find the log you need** by user, type of work, status and time, or search them all.
+- **Insights** show what matters first: the exception that stopped the run, queries in a loop, limits used and the slowest code.
+- **Turn logging on** for a user, the Automated Process user or the Platform Integration user, from 30 minutes to 24 hours. Trace one Apex class or trigger, and stop any trace with one click.
+- **Clean up** the logs you picked or all of them, and see how much of the org's 1,000 MB of log storage is used.
+
+### Deploy and retrieve
+
+- **Pick what to move** from your project or straight from the org, type by type, or open a `package.xml` from the project. Copy or save what you picked as a `package.xml`.
+- **Compare before anything changes.** sfDesk fetches the org's copy of what you picked and lists every file that is new, changed or only on one side, with a line-by-line diff. Nothing changes in the org or in your project.
+- **Deploy or validate** with the tests you need: none, the ones you name, the relevant tests Salesforce picks (beta), local tests or all tests. Follow components and tests as they run, then see errors at their file and line, test failures and coverage warnings.
+- **Retrieve** writes the org's versions into your project and lists what was created and what changed.
+- **Edit an Apex class or trigger** from the project list, with completion for your org's objects and fields. Save writes the file; Save and deploy sends that file alone, with the same test choices. If the file changed on disk since you opened it, sfDesk asks before writing over it.
+- **A file sf can't read** (say, a field translation outside its object's folder) stops every deploy and retrieve in a project. sfDesk names it, says what's wrong, and can add it to the project's `.forceignore`.
+- **Deployment status** lists the org's recent and running deployments, from sfDesk, the CLI, change sets or any other tool, with who started each one, how long it took and what failed. Cancel one that's running, or quick deploy a validation that passed with tests in the last 10 days.
+
+Production orgs ask before a deploy or quick deploy. Validating doesn't change anything, so it doesn't ask.
+
+### Code Analyzer
+
+- **Scan a project folder** with Salesforce Code Analyzer. Pick the engines: PMD, Copy/Paste Detector, ESLint, RetireJS, Regex, Flow Scanner, Graph Engine, ApexGuru and UI Bundle.
+- **Tune it** with each engine's options, recommended or all rules, categories, severities, and folders to ignore. Your project's `code-analyzer.yml` is used if it has one.
+- **Results** group by file, rule, severity or engine, with the code around each problem, fixes to copy and a link to the rule's docs.
+- **Reports** save to Downloads as HTML, SARIF, CSV, JSON or XML.
+
+sfDesk installs the Code Analyzer plugin on first use, and tells you when an engine needs Java or Python.
+
+### Packages
+
+- **See your Dev Hub's packages**, unlocked and managed, with every version's status and code coverage.
+- **New version** builds one from your project and follows the build. **Release** promotes a beta that's ready, or says why it isn't.
+- **Install** any version, or any package by its 04t ID, in the active connection. Copy install links for production and sandboxes.
+- **New package** creates one for a folder of your project and adds it to `sfdx-project.json`.
+
+Packages are mostly for ISVs and teams that ship packages, so you can hide the page in Settings → General.
+
+### Org Info
+
+- **At a glance:** edition, instance and release, active users (and who hasn't signed in for 90 days), API requests and storage.
+- **Health Check:** Salesforce's Security Health Check score and every setting it checks, plus what it leaves out: admins who haven't signed in for 90 days, who can change or see all data, idle users and unassigned licenses, limits over 80%, Apex coverage under 75%, code saved at API versions over three years old, Process Builder processes still running, and Apex jobs that failed this week.
+- **Limits and licenses:** what's closest to running out, every limit by area, and licenses that are full or expiring.
+- **Installed packages** and active users by profile.
+- **Compare** sets another org next to the active one: what each is, org-wide and per-class Apex coverage, limits, licenses and installed packages, with what differs first. Handy before a deploy, or to check that a sandbox still matches production.
+- **Digital Wallet** shows Data 360 credits and other consumption cards, with their alerts. It needs Enterprise or Unlimited Edition with Data 360 and the View Consumption permission.
+
+### Everywhere
+
+- **⌘K** switches connection, opens an org, goes to a page, runs an action or loads something you saved.
+- **Code colors.** Every editor colors SOQL, Apex and GraphQL. Pick the colors in Settings → Appearance: sfDesk, Visual Studio Code, GitHub, One Light and One Dark, Xcode and Solarized follow light and dark mode; Dracula, Monokai, Nord and Tokyo Night stay dark.
+- **Saved queries and scripts.** Every editor has a **Saved** menu (⌘S saves), plus **Format** (⇧⌥F) and **Copy**. Saved items work on any org and stay on your computer.
+- **Updates** for sfDesk and the Salesforce CLI show as a card in the sidebar, only when there is one.
+- **First run:** if the Salesforce CLI isn't installed, sfDesk downloads Salesforce's official installer, checks its signature and runs it.
+- **See the commands if you want.** Turn on *Show sf commands* in Settings → Advanced (⇧⌘.) to see the `sf` command behind every button.
+- **Looks at home** on macOS 26 (Liquid Glass) and Windows 11 (Mica), in light, dark or colorful themes with six accent colors and two app icons. Fold the sidebar to icons with ⌃⌘S (Ctrl+B on Windows).
+
+## A quick tour
+
+### Connect an org
+
+Press **Add connection**, choose where you sign in (production, sandbox or your own My Domain), give the connection a name, and press **Continue in browser**. You sign in on Salesforce's own page; sfDesk never sees your password. The org then shows up in Connections with its status.
+
+<p align="center">
+  <img src="docs/screenshots/add-connection.webp" width="900" alt="The Add a connection dialog: choose Production or Developer Edition, Sandbox or a My Domain URL, then name the connection.">
+</p>
+
+### Run a query
+
+Pick the connection to work with at the top of the sidebar. Open **Query** (⌘3, or Ctrl+3 on Windows), click an object or type SOQL with autocomplete, and press **Run**. The rows show in a table you can sort, copy for Excel, or save as a workbook or CSV. The query is colored in the code colors you pick in Settings → Appearance.
+
+<p align="center">
+  <img src="docs/screenshots/query-macos.webp" width="900" alt="The Query page in dark mode on macOS: a colored SOQL query on Account and 50 rows of results with name, industry, annual revenue and owner.">
+</p>
+
+### Import a spreadsheet
+
+Open **Import & Export** (⌘5), choose what to do and the object, and drop a CSV or Excel file on the window. sfDesk matches the columns to fields and checks every row before anything is sent, so you see which rows have a problem and why. Press the button to load the rest, and sfDesk follows the job until Salesforce is done.
+
+<p align="center">
+  <img src="docs/screenshots/import-macos.webp" width="900" alt="The Import tab on macOS: the columns of a Contacts file matched to Contact fields, accounts found by their ERP ID, and a check that leaves out 2 of 2,480 rows, one with a bad email and one with a bad date.">
+</p>
+
+### Deploy a change
+
+Open **Deploy & Retrieve** (⌘9) and choose your project folder. Tick what to deploy, or open a `package.xml`, then press **Compare** to see each file the deploy changes, line by line. **Deploy…** can validate first and run just the tests you name, and sfDesk follows the deploy until Salesforce is done.
+
+<p align="center">
+  <img src="docs/screenshots/deploy-macos.webp" width="900" alt="The Deploy tab on macOS: seven picked components compared with a production org, with 3 changed files, 8 new to the org and 3 the same, and a line-by-line diff of PropertyController.cls with the org's version in red and the project's in green.">
+</p>
+
+**Deployment status** shows every recent deployment in the org, whoever started it. Pick one to see its errors and test failures, or quick deploy a validation that passed.
+
+<p align="center">
+  <img src="docs/screenshots/deploy-status-macos.webp" width="900" alt="The Deployment status tab in dark mode on macOS: ten recent deployments, one still running, with validations, failures and change sets, and the details of a passed validation with a Quick deploy button.">
+</p>
+
+### Edit a class and deploy it
+
+In the project list on **Deploy & Retrieve**, press the pencil next to an Apex class or trigger. The editor completes your org's objects and fields as you type. **Save** writes the file to your project, and **Save and deploy…** sends that class alone to the org, with the tests you choose.
+
+<p align="center">
+  <img src="docs/screenshots/apex-editor-macos.webp" width="900" alt="The Apex editor on the Deploy tab on macOS: PropertyController.cls open with colored code and line numbers, completion offering the Industry picklist field of Account, and Save and Save and deploy buttons.">
+</p>
+
+### Scan your code
+
+Open **Code Analyzer**, choose your project folder and the engines to run, and press **Scan** (⌘↵). Problems are grouped by file and colored by severity, with the code around each one and how to fix it. Save a report for your team as HTML, SARIF or CSV.
+
+<p align="center">
+  <img src="docs/screenshots/code-analyzer-macos.webp" width="900" alt="The Code Analyzer page on macOS: a project with PMD, ESLint, RetireJS, Regex and Flow Scanner turned on, and 34 violations grouped by file under critical, high, moderate, low and info counts.">
+</p>
+
+### Build and ship packages
+
+Open **Packages** to see your Dev Hub's packages and each version's status and coverage. **New version** builds one from your project, **Release** promotes it, and the **⋯** menu on a version installs it or copies its install link.
+
+<p align="center">
+  <img src="docs/screenshots/packages-macos.webp" width="900" alt="The Packages page in dark mode on macOS: three packages from a Dev Hub, and the versions of one of them with beta or released status, code coverage and build date.">
+</p>
+
+### Check an org's health
+
+Open **Org Info** and choose **Health Check**. You get Salesforce's own score and the settings that fall short, with what sfDesk finds on top, worst first. Each finding lists the people, code or jobs behind it, and **Open in Setup** takes you to Salesforce's Health Check to fix settings.
+
+<p align="center">
+  <img src="docs/screenshots/health-macos.webp" width="900" alt="The Health Check tab of Org Info on macOS: a score of 64% (Poor), 3 high-risk and 4 medium-risk settings, and findings worst first, including two admins who haven't signed in for 90 days, listed with their username, permissions and last sign-in.">
+</p>
+
+### Compare two orgs
+
+Open **Org Info**, choose **Compare** and pick the second org. sfDesk reads both and lists only what differs: the release each is on, classes whose coverage went up or down or that only one org has, limits with a different maximum, licenses and package versions. Turn on **Show what's the same** to see everything.
+
+<p align="center">
+  <img src="docs/screenshots/compare-macos.webp" width="900" alt="The Compare tab of Org Info on macOS: a production org next to its sandbox, with org-wide coverage of 78% against 82%, the 4 details that differ, such as release and instance, and Apex classes whose coverage changed or that only one org has.">
+</p>
+
+### Windows
+
+The same app follows Windows 11's design: Mica, Fluent controls and the standard window buttons.
+
+<p align="center">
+  <img src="docs/screenshots/connections-windows.webp" width="900" alt="sfDesk on Windows 11: the Connections page with the Windows title bar and window buttons.">
+</p>
+
+## How it works, and what it never does
+
+sfDesk is a thin, friendly layer over the official [Salesforce CLI](https://developer.salesforce.com/tools/salesforcecli). Every action runs a real `sf` command on your computer.
+
+- **No passwords or tokens are stored by sfDesk.** The Salesforce CLI keeps your sign-ins, encrypted, exactly as it does when you use it in Terminal. sfDesk removes tokens from sf's sign-in details before the window ever sees them.
+- **Only a fixed list of commands can run.** The window can't ask for arbitrary commands; every button maps to one named action, and every value (aliases, usernames, sign-in addresses, object names, queries, scripts) is checked first. Commands run directly, never through a shell.
+- **Sign-in happens in your browser**, on Salesforce's own page.
+- **Sign-ins leave the Salesforce CLI only when you ask.** An export with sign-ins is locked with your password (Argon2id and XChaCha20-Poly1305), and nothing in it, not even the usernames, can be read without it. sfDesk never keeps the password.
+- **Nothing is sent anywhere else.** The only network calls sfDesk makes itself are the update checks (GitHub for sfDesk, the npm registry for the CLI version, and Salesforce's download site when you choose to install the CLI).
+
+See [SECURITY.md](SECURITY.md) for details and how to report a problem.
+
+## What's new
+
+<!-- whats-new:start -->
+Release notes will appear here after the first release.
+<!-- whats-new:end -->
+
+The full history is in [CHANGELOG.md](CHANGELOG.md) and on the [releases page](https://github.com/iahmadezzat/sfdesk/releases).
+
+## Requirements
+
+- macOS 12 or later (Apple silicon or Intel), or Windows 10 or 11 (x64 or ARM)
+- The Salesforce CLI (`sf`). sfDesk can install it for you on first run.
+
+## Building from source
+
+You need [Node.js](https://nodejs.org) 20.19 or 22.12 or later, and [Rust](https://rustup.rs) 1.92 or later. On Linux, also install the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/).
+
+```sh
+npm install
+npm run tauri dev      # run the app with live reload
+npm run tauri build    # build an installer for this computer
+```
+
+To work on the interface without building the app, run `npm run dev` and open http://localhost:1420. In a plain browser sfDesk uses a pretend Salesforce CLI with sample orgs, so every button can be tried safely. These address options help when checking designs:
+
+| Option | Effect |
+| --- | --- |
+| `?view=query` | Open that page (`connections`, `schema`, `query`, `graphql`, `data`, `apex`, `tests`, `logs`, `deploy`, `analyzer`, `packages` or `org`) |
+| `?platform=mac` or `?platform=windows` | Show that platform's look |
+| `?theme=light`, `dark` or `colorful` | Start in that theme |
+| `?accent=grape` | Start with that accent color |
+| `?code=dracula` | Start with those code colors |
+| `?firstrun=1` | Start as if the Salesforce CLI isn't installed |
+| `?empty=1` | Start with no connections |
+| `?cmds=1` | Start with *Show sf commands* on |
+
+Checks:
+
+```sh
+npm run typecheck
+npm test
+cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
+```
+
+## Project layout
+
+| Path | What's there |
+| --- | --- |
+| `src/` | The interface: React and TypeScript |
+| `src/lib/orgs.ts` | Turns `sf org list` output into what the app shows |
+| `src/lib/soql-complete.ts`, `soql-lint.ts` | SOQL autocomplete, and the checks that underline mistakes as you type |
+| `src/lib/highlight.ts`, `code-themes.ts` | Code colors for Apex, SOQL and GraphQL, and the color themes |
+| `src/lib/backend.ts` | The only place the interface talks to the Rust core |
+| `src-tauri/src/sf.rs` | Finds `sf`, runs it safely, removes secrets from its sign-in output |
+| `src-tauri/src/commands.rs` | The fixed list of actions the window may ask for |
+| `src-tauri/src/pools.rs` | Scratch org pools: filling them and handing out orgs |
+| `src-tauri/src/transfer.rs` | The connections file for export and import, and its password lock |
+| `src-tauri/src/devtools.rs` | Debug logs, trace flags, Apex test runs and code coverage |
+| `src-tauri/src/analyzer.rs` | Salesforce Code Analyzer: engines, rules, its config file, runs and reports |
+| `src-tauri/src/deploy.rs` | Deploy and retrieve: metadata types, `package.xml`, comparing with the org, deploys and their status |
+| `src/lib/diff.ts` | The line-by-line diff shown when comparing files |
+| `src/lib/orgcompare.ts` | Matches two orgs' details, coverage, limits, licenses and packages for Compare |
+| `src-tauri/src/packages.rs` | Packages, versions, builds, releases and installs from a Dev Hub |
+| `src-tauri/src/orginfo.rs` | Org details, limits, licenses, installed packages and Digital Wallet |
+| `src-tauri/src/health.rs` | The Health Check: Salesforce's score and settings, and the checks sfDesk adds |
+| `src-tauri/src/records.rs` | Deleting the records picked in query results |
+| `src-tauri/src/dataio.rs` | Reading CSV and Excel files, checking their rows, and Bulk API loads and exports |
+| `src-tauri/src/guard.rs` | Checks with the org itself whether it is production before Apex runs |
+| `src-tauri/src/install.rs` | First-run download and signature check of the CLI installer |
+| `src-tauri/src/net.rs` | The few web requests sfDesk makes itself: the CLI's latest version and its installer |
+| `docs/` | The release test plan and the screenshots in this README |
+| `.github/workflows/` | Checks, releases and this README's automatic sections |
+
+## Releases
+
+Releases are automatic:
+
+1. Every pull request is squash-merged with a [Conventional Commits](https://www.conventionalcommits.org) title, such as `feat: add query tab` or `fix: keep the alias when signing in again`.
+2. A release pull request keeps itself up to date with the next version number and the changelog.
+3. Merging it tags the version and builds signed installers for macOS and Windows into a draft release.
+4. Only when every installer built and the update file covers every platform is the release published, and the Download and What's new sections above refreshed. A failed build leaves a draft nobody sees, so the app keeps offering the last good version.
+
+Before a release that changes installing, updating or signing, work through [docs/release-testing.md](docs/release-testing.md) on real computers.
+
+<details>
+<summary>One-time setup for maintainers</summary>
+
+Add these in **Settings → Secrets and variables → Actions**:
+
+| Secret | What it is |
+| --- | --- |
+| `TAURI_SIGNING_PRIVATE_KEY` | The private key that signs updates. Create it from any folder with `mkdir -p ~/.tauri && npx @tauri-apps/cli signer generate -w ~/.tauri/sfdesk.key`, then put the matching public key (`~/.tauri/sfdesk.key.pub`) in `src-tauri/tauri.conf.json` under `plugins.updater.pubkey`. |
+| `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | The password you chose for that key |
+| `APPLE_CERTIFICATE` | Your *Developer ID Application* certificate exported as .p12, then base64-encoded |
+| `APPLE_CERTIFICATE_PASSWORD` | The .p12 export password |
+| `APPLE_SIGNING_IDENTITY` | For example `Developer ID Application: Your Name (TEAMID)` |
+| `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID` | For notarization. `APPLE_PASSWORD` is an app-specific password from appleid.apple.com. |
+
+Windows installers are not code-signed yet, so Windows shows a SmartScreen notice the first time. Adding a code-signing certificate later needs only new secrets and a line in the release workflow.
+
+Keep the updater private key safe: if it is lost, installed copies can no longer verify updates.
+</details>
+
+## Contributing
+
+Bug reports, ideas and pull requests are welcome.
+
+- **Found a problem?** [Report it](https://github.com/iahmadezzat/sfdesk/issues/new?template=bug.yml).
+- **Want something added?** [Suggest a feature](https://github.com/iahmadezzat/sfdesk/issues/new?template=idea.yml).
+- **Found a security problem?** Report it privately, as [SECURITY.md](SECURITY.md) explains, not in a public issue.
+- **Want to send code?** [CONTRIBUTING.md](CONTRIBUTING.md) covers setting up, naming pull requests and the checks to run.
+
+## Credits
+
+sfDesk is made and maintained by [Ahmad Ezzat](https://ahmadezzat.me).
+
+It's built with [Tauri](https://tauri.app), [React](https://react.dev) and the official [Salesforce CLI](https://developer.salesforce.com/tools/salesforcecli), with icons by [Lucide](https://lucide.dev), and relies on the open-source packages listed in `package.json` and `src-tauri/Cargo.toml`. Thanks to everyone who reports problems, suggests ideas and sends pull requests.
+
+## License
+
+[Apache 2.0](LICENSE). Salesforce and Salesforce CLI are trademarks of Salesforce, Inc.

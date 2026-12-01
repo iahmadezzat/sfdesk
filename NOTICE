@@ -1,0 +1,11 @@
+sfDesk
+Copyright 2026 sfDesk contributors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+sfDesk is an independent project. It is not made by, endorsed by or affiliated
+with Salesforce, Inc. Salesforce and Salesforce CLI are trademarks of
+Salesforce, Inc., used here only to describe what sfDesk works with.
+
+sfDesk runs the Salesforce CLI, which is installed separately and is covered by
+its own license.

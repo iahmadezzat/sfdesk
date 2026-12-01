@@ -1,0 +1,147 @@
+name: Release
+
+# On every push to main, release-please keeps a release pull request up to date.
+# Merging that pull request tags the version and creates the GitHub release as a
+# draft. The jobs below build signed installers and upload them with their
+# updater signatures. Once every build succeeded, one job writes the updater's
+# latest.json for all platforms (builds adding their own platform at the same
+# time would race and drop one). Only when latest.json covers every platform is
+# the draft published, and only then does the README change.
+# A failed build leaves a draft that nobody sees, so the updater
+# (releases/latest/download/latest.json) and the README keep pointing at the
+# last good release.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    outputs:
+      created: ${{ steps.rp.outputs.release_created }}
+      tag: ${{ steps.rp.outputs.tag_name }}
+      id: ${{ steps.rp.outputs.id }}
+    steps:
+      - id: rp
+        uses: googleapis/release-please-action@v5
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  build:
+    name: Build (${{ matrix.name }})
+    needs: release-please
+    if: needs.release-please.outputs.created == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS Apple silicon
+            os: macos-latest
+            target: aarch64-apple-darwin
+            args: --target aarch64-apple-darwin
+          - name: macOS Intel
+            os: macos-latest
+            target: x86_64-apple-darwin
+            args: --target x86_64-apple-darwin
+          - name: Windows x64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            args: --target x86_64-pc-windows-msvc
+          - name: Windows ARM
+            os: windows-latest
+            target: aarch64-pc-windows-msvc
+            args: --target aarch64-pc-windows-msvc --bundles nsis
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: ${{ matrix.target }}
+      - uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        with:
+          releaseId: ${{ needs.release-please.outputs.id }}
+          args: ${{ matrix.args }}
+          # The publish job writes latest.json once, for every platform.
+          uploadUpdaterJson: false
+
+  publish:
+    name: Publish the release
+    needs: [release-please, build]
+    if: needs.release-please.outputs.created == 'true' && needs.build.result == 'success'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      REPO: ${{ github.repository }}
+      ID: ${{ needs.release-please.outputs.id }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Write latest.json for every platform
+        run: node scripts/updater-json.mjs
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          RELEASE_ID: ${{ needs.release-please.outputs.id }}
+      - name: Check that latest.json covers every platform
+        run: |
+          asset=$(gh api "repos/$REPO/releases/$ID/assets?per_page=100" --jq '.[] | select(.name == "latest.json") | .id')
+          if [ -z "$asset" ]; then echo "latest.json is missing from the release"; exit 1; fi
+          gh api "repos/$REPO/releases/assets/$asset" -H "Accept: application/octet-stream" > latest.json
+          for p in darwin-aarch64 darwin-x86_64 windows-x86_64 windows-aarch64; do
+            jq -e --arg p "$p" '.platforms[$p] | (.url | length > 0) and (.signature | length > 0)' latest.json > /dev/null \
+              || { echo "latest.json has no signed update for $p"; exit 1; }
+          done
+      - name: Publish
+        run: gh api -X PATCH "repos/$REPO/releases/$ID" -F draft=false -f make_latest=true > /dev/null
+
+  readme:
+    name: Refresh README
+    needs: [release-please, publish]
+    if: needs.publish.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: node scripts/update-readme.mjs
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+      - name: Commit if changed
+        run: |
+          if git diff --quiet README.md; then echo "No README changes"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md
+          git commit -m "chore(readme): update downloads for ${{ needs.release-please.outputs.tag }}"
+          git push

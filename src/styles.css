@@ -1,0 +1,290 @@
+html,
+body,
+#root {
+  margin: 0;
+  min-height: 100%;
+}
+body {
+  /* Transparent so the native window material (Liquid Glass, Mica) shows through. */
+  background: transparent;
+  -webkit-font-smoothing: antialiased;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+button {
+  cursor: pointer;
+}
+button:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+input,
+select,
+textarea,
+code {
+  user-select: text;
+  -webkit-user-select: text;
+}
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+a:focus-visible {
+  outline: 2px solid #2f7fe0;
+  outline-offset: 2px;
+}
+/* The query editor shows its focus ring around the editor and its toolbar. */
+.od-editor:has(textarea:focus) {
+  outline: 2px solid #2f7fe0;
+  outline-offset: 1px;
+}
+input::placeholder,
+textarea::placeholder {
+  color: currentColor;
+  opacity: 0.6;
+}
+input[type='search']::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+}
+@keyframes od-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes od-indet {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
+}
+@keyframes od-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.od-sort .od-sort-i {
+  opacity: 0;
+}
+.od-sort:hover .od-sort-i {
+  opacity: 0.45;
+}
+.od-sort[data-on] .od-sort-i {
+  opacity: 1;
+}
+/* The system scroll bars are hidden everywhere: the app draws slim ones that
+   show only while an area scrolls (src/lib/scrollbars.ts). Scrolling itself,
+   by trackpad, wheel or keyboard, is unchanged. */
+* {
+  scrollbar-width: none;
+}
+::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+.od-act:hover:not(:disabled) {
+  background: rgba(127, 127, 127, 0.13) !important;
+}
+/* The Dev Hub menu on Packages: its native select is invisible, so the name shows hover and focus. */
+.od-hubpick:hover {
+  background: rgba(127, 127, 127, 0.13);
+}
+.od-hubpick:has(select:focus-visible) {
+  outline: 2px solid #2f7fe0;
+  outline-offset: 1px;
+}
+/* A connection row lights up under the pointer in a neutral gray, unlike the accent of a selected row. */
+.od-row:not([data-state]):hover {
+  background: rgba(127, 127, 127, 0.09);
+}
+/* Record ids in results open the record viewer. The button that opens the
+   record in Salesforce shows when the pointer is on the id. */
+.od-idlink {
+  cursor: pointer;
+  border-radius: 3px;
+}
+.od-idlink:hover {
+  text-decoration: underline;
+}
+.od-idc-web {
+  opacity: 0;
+  cursor: pointer;
+}
+.od-idc:hover .od-idc-web,
+.od-idc-web:focus-visible {
+  opacity: 1;
+}
+.od-idc-web:hover {
+  background: rgba(127, 127, 127, 0.16) !important;
+}
+/* A field's copy button in the record viewer shows on hover. */
+.od-frow .od-frow-copy {
+  opacity: 0;
+}
+.od-frow:hover .od-frow-copy,
+.od-frow .od-frow-copy:focus-visible {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+/* Script tabs show their close button on hover, and always on the open tab. */
+.od-tab .od-tab-x {
+  opacity: 0;
+}
+.od-tab:hover .od-tab-x,
+.od-tab[aria-selected='true'] .od-tab-x,
+.od-tab .od-tab-x:focus-visible {
+  opacity: 1;
+}
+/* A badge letter trimmed to its capital height, so centering puts it in the exact middle. */
+.od-letter {
+  display: block;
+  line-height: 1;
+  text-box: trim-both cap alphabetic;
+}
+/* The Connections toolbar stays on one line. As it narrows, the search field shrinks
+   first, then Pools, New scratch org and Add connection keep only their icons. */
+.od-toolbar {
+  container-type: inline-size;
+}
+@container (max-width: 960px) {
+  .od-tb-pools {
+    width: 32px;
+    padding: 0 !important;
+  }
+  .od-tb-pools .od-tb-text {
+    display: none;
+  }
+}
+@container (max-width: 860px) {
+  .od-tb-scratch {
+    width: 32px;
+    padding: 0 !important;
+  }
+  .od-tb-scratch .od-tb-text {
+    display: none;
+  }
+}
+@container (max-width: 700px) {
+  .od-tb-add {
+    width: 32px;
+    padding: 0 !important;
+  }
+  .od-tb-add .od-tb-text {
+    display: none;
+  }
+}
+/* The bar under a code editor stays on one line. Notes (what the page runs on, the
+   Include deleted switch) shorten first; then the quiet buttons (Saved, Recent,
+   Format, Copy, Pin) keep only their icons, and last the notes and ⌘↵ go. */
+.od-codebar {
+  container-type: inline-size;
+}
+.od-codebar > * {
+  flex: 0 0 auto;
+}
+.od-codebar .od-bar-note {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@container (max-width: 680px) {
+  .od-codebar .od-bar-label {
+    display: none;
+  }
+}
+@container (max-width: 440px) {
+  .od-codebar .od-bar-hide,
+  .od-codebar .od-bar-keys {
+    display: none;
+  }
+}
+/* A saved item's Rename and Delete show on hover, and while one of its buttons has focus. */
+.od-snip .od-snip-x {
+  opacity: 0;
+}
+.od-snip:hover .od-snip-x,
+.od-snip:focus-within .od-snip-x {
+  opacity: 1;
+}
+/* The ring around a "logging on" dot. */
+@keyframes od-pulse {
+  0% {
+    transform: scale(0.6);
+    opacity: 0.5;
+  }
+  100% {
+    transform: scale(1.5);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [style*='od-pulse'] {
+    animation: none !important;
+  }
+}
+/* Colored code (CodeEditor): the text area's own letters are clear, and a
+   colored copy under it shows through. Its selection stays see-through too. */
+.od-code-hl {
+  -webkit-text-fill-color: transparent;
+}
+.od-code-hl::selection {
+  background: var(--hl-sel);
+  -webkit-text-fill-color: transparent;
+}
+.od-code-hl::placeholder {
+  color: var(--hl-ph);
+  -webkit-text-fill-color: var(--hl-ph);
+  opacity: 1;
+}
+.od-hl .hl-c {
+  color: var(--hl-c);
+}
+.od-hl .hl-s {
+  color: var(--hl-s);
+}
+.od-hl .hl-n {
+  color: var(--hl-n);
+}
+.od-hl .hl-k {
+  color: var(--hl-k);
+}
+.od-hl .hl-t {
+  color: var(--hl-t);
+}
+.od-hl .hl-f {
+  color: var(--hl-f);
+}
+.od-hl .hl-a {
+  color: var(--hl-a);
+}
+.od-hl .hl-b {
+  color: var(--hl-b);
+}
+.od-hl .hl-v {
+  color: var(--hl-v);
+}
