@@ -305,6 +305,7 @@ export function ExportPanel({ visible, org, prefs, save }: { visible: boolean; o
         ) : (
           <CodeEditor
             id="export-soql"
+            lang="soql"
             label="Query to export"
             value={text}
             onChange={setText}

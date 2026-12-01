@@ -1,9 +1,12 @@
 import { Check, CircleAlert, KeyRound, Search, SquareTerminal, Trash2, Upload, X } from 'lucide-react';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { canSignInAgain, KINDS, relTime, searchOrgs } from '../lib/orgs';
 import { highlightParts } from '../lib/palette';
 import { useStore } from '../state/store';
 import { ACCENTS, type AccentKey } from '../theme/tokens';
+import { CODE_THEME_KEYS, codePalette, codeThemeLabel, codeVars, type CodeThemeKey } from '../lib/code-themes';
+import { highlightHtml } from '../lib/highlight';
+import { Select } from './Panels';
 import { useUi } from '../theme/theme';
 import { sidebarPopLeft } from './Sidebar';
 import { APP_ICONS, AppIcon, KindAvatar, PopHeader, Popover, Spinner, srOnly, StatusDot, Switch } from './ui';
@@ -395,6 +398,30 @@ export function UpdatesPopover() {
   );
 }
 
+const CODE_SAMPLE = "@IsTest // 5 hot leads\nList<Lead> hot = [SELECT Name FROM Lead\n    WHERE Rating = 'Hot' LIMIT 5];";
+
+/** The code editors' colors, with a sample in the picked theme. */
+function CodeColors() {
+  const { s, act } = useStore();
+  const { t, dark } = useUi();
+  const pal = codePalette(s.settings.codeTheme, dark);
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <span id="od-set-code" style={{ fontSize: 12, fontWeight: 600, color: t.text2 }}>
+        Code colors
+      </span>
+      <Select<CodeThemeKey> label="Code colors" value={s.settings.codeTheme} options={CODE_THEME_KEYS.map((k) => ({ value: k, label: codeThemeLabel(k) }))} onChange={(codeTheme) => act.updateSettings({ codeTheme })} />
+      <pre
+        aria-hidden
+        className="od-hl"
+        style={{ margin: 0, padding: '8px 10px', borderRadius: t.fieldRadius, border: `1px solid ${t.divider}`, background: pal.bg ?? t.fieldBg, color: pal.fg ?? t.text, fontFamily: t.mono, fontSize: 11.5, lineHeight: 1.5, whiteSpace: 'pre', overflow: 'hidden', ...(codeVars(pal) as CSSProperties) }}
+        dangerouslySetInnerHTML={{ __html: highlightHtml(CODE_SAMPLE, 'apex') }}
+      />
+      <span style={{ fontSize: 11.5, lineHeight: 1.4, color: t.text2 }}>For Query, Anonymous Apex, GraphQL and Apex files.</span>
+    </div>
+  );
+}
+
 export function SettingsPopover() {
   const { s, act } = useStore();
   const { t, seg, dark, mac } = useUi();
@@ -406,7 +433,7 @@ export function SettingsPopover() {
     { key: 'colorful', label: 'Colorful' },
   ] as const;
   return (
-    <Popover label="Settings" style={{ left: sidebarPopLeft(mac, s.settings.sidebarCollapsed, s.buttons), bottom: 16, gap: 14 }}>
+    <Popover label="Settings" style={{ left: sidebarPopLeft(mac, s.settings.sidebarCollapsed, s.buttons), bottom: 16, gap: 14, maxHeight: 'calc(100% - 32px)', overflowY: 'auto' }}>
       <PopHeader title="Settings" onClose={() => act.set({ pop: null })} />
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         <span style={{ fontSize: 12, fontWeight: 600, color: t.text2 }}>Appearance</span>
@@ -440,6 +467,7 @@ export function SettingsPopover() {
           })}
         </div>
       </div>
+      <CodeColors />
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         <span style={{ fontSize: 12, fontWeight: 600, color: t.text2 }}>App icon</span>
         <div role="group" aria-label="App icon" style={{ display: 'flex', gap: 8 }}>

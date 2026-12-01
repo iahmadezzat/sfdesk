@@ -148,6 +148,7 @@ export function EditPanel({
       <CodeEditor
         key={file.path}
         id="deploy-edit"
+        lang="apex"
         label={`${fileName(file)}, Apex ${what}`}
         value={file.text}
         onChange={onChange}

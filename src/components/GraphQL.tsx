@@ -248,6 +248,7 @@ export function GraphqlView({ visible }: { visible: boolean }) {
             format={formatGraphql}
             copyWhat="query"
             id="graphql"
+            lang="graphql"
             label="GraphQL query"
             editorRef={editor}
             value={saved.text}

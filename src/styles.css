@@ -247,3 +247,44 @@ input[type='search']::-webkit-search-cancel-button {
     animation: none !important;
   }
 }
+/* Colored code (CodeEditor): the text area's own letters are clear, and a
+   colored copy under it shows through. Its selection stays see-through too. */
+.od-code-hl {
+  -webkit-text-fill-color: transparent;
+}
+.od-code-hl::selection {
+  background: var(--hl-sel);
+  -webkit-text-fill-color: transparent;
+}
+.od-code-hl::placeholder {
+  color: var(--hl-ph);
+  -webkit-text-fill-color: var(--hl-ph);
+  opacity: 1;
+}
+.od-hl .hl-c {
+  color: var(--hl-c);
+}
+.od-hl .hl-s {
+  color: var(--hl-s);
+}
+.od-hl .hl-n {
+  color: var(--hl-n);
+}
+.od-hl .hl-k {
+  color: var(--hl-k);
+}
+.od-hl .hl-t {
+  color: var(--hl-t);
+}
+.od-hl .hl-f {
+  color: var(--hl-f);
+}
+.od-hl .hl-a {
+  color: var(--hl-a);
+}
+.od-hl .hl-b {
+  color: var(--hl-b);
+}
+.od-hl .hl-v {
+  color: var(--hl-v);
+}

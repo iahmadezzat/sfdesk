@@ -25,6 +25,7 @@ import { DAY, type RawOrg } from './orgs';
 import { oneLine, parseSelect } from './soql';
 import type { ImportItem } from './transfer';
 import { DEFAULT_SETTINGS, type CliInfo, type Ran, type SfError, type Settings } from './types';
+import { isCodeTheme, type CodeThemeKey } from './code-themes';
 
 const LATEST_CLI = '2.159.7';
 const APP_VERSION = '0.1.0';
@@ -101,6 +102,7 @@ export function mockBackend(): Backend {
     theme: (p.get('theme') as Settings['theme']) || DEFAULT_SETTINGS.theme,
     accent: (p.get('accent') as Settings['accent']) || DEFAULT_SETTINGS.accent,
     showCommands: p.get('cmds') === '1',
+    codeTheme: isCodeTheme(p.get('code')) ? (p.get('code') as CodeThemeKey) : DEFAULT_SETTINGS.codeTheme,
   };
   let appVersion = APP_VERSION;
   let loginCancelled = false;

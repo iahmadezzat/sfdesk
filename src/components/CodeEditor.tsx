@@ -3,6 +3,8 @@
 
 import { Box, Calendar, CircleX, Code, Copy, Fingerprint, Hash, Key, Layers, Link2, List, Package, Quote, Sigma, SquareFunction, ToggleLeft, TriangleAlert, Type, Braces, Variable, WandSparkles, type LucideIcon } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
+import { codePalette, codeVars } from '../lib/code-themes';
+import { highlightHtml, MAX_HIGHLIGHT, type Lang } from '../lib/highlight';
 import type { Completion, Suggestion } from '../lib/soql-complete';
 import { useStore } from '../state/store';
 import { useUi } from '../theme/theme';
@@ -49,6 +51,8 @@ interface Props {
   problemsNote?: string;
   /** ⌘S (Ctrl+S): save the text, see SavedButton. */
   onSave?: () => void;
+  /** Colors the code (with the theme picked in Settings). */
+  lang?: Lang;
   style?: CSSProperties;
 }
 
@@ -134,9 +138,13 @@ function insertText(ta: HTMLTextAreaElement, from: number, to: number, text: str
   }
 }
 
-export function CodeEditor({ id, label, value, onChange, onRun, placeholder, height, indent, lineNumbers, markLine, noWrap, complete, onNeed, opensOn, editorRef, toolbar, format, copyWhat, problems, problemsNote, onSave, style }: Props) {
+export function CodeEditor({ id, label, value, onChange, onRun, placeholder, height, indent, lineNumbers, markLine, noWrap, complete, onNeed, opensOn, editorRef, toolbar, format, copyWhat, problems, problemsNote, onSave, lang, style }: Props) {
   const { t, a, dark, selBg, mac, tone } = useUi();
-  const { act } = useStore();
+  const { s: app, act } = useStore();
+  const pal = codePalette(app.settings.codeTheme, dark);
+  /** The colored copy of the text, drawn under the text area (whose own letters are clear). */
+  const colored = useMemo(() => (lang && value.length <= MAX_HIGHLIGHT ? highlightHtml(value, lang) : null), [lang, value]);
+  const paint = useRef<HTMLDivElement | null>(null);
   const ownRef = useRef<HTMLTextAreaElement | null>(null);
   const ta = editorRef ?? ownRef;
   const gutter = useRef<HTMLDivElement | null>(null);
@@ -245,10 +253,12 @@ export function CodeEditor({ id, label, value, onChange, onRun, placeholder, hei
   // The underlines are drawn by a copy of the text with clear letters, kept over the text area as it scrolls and wraps.
   const syncMirror = () => {
     const el = ta.current;
-    const m = mirror.current;
-    if (!el || !m) return;
-    m.style.width = `${el.clientWidth}px`;
-    m.style.transform = `translate(${-el.scrollLeft}px, ${-el.scrollTop}px)`;
+    if (!el) return;
+    for (const m of [mirror.current, paint.current]) {
+      if (!m) continue;
+      m.style.width = `${el.clientWidth}px`;
+      m.style.transform = `translate(${-el.scrollLeft}px, ${-el.scrollTop}px)`;
+    }
   };
   useLayoutEffect(syncMirror);
   useEffect(() => {
@@ -304,19 +314,22 @@ export function CodeEditor({ id, label, value, onChange, onRun, placeholder, hei
   const lines = useMemo(() => (lineNumbers ? value.split('\n').length : 0), [lineNumbers, value]);
   const fontSize = 13;
   const lineHeight = 1.55;
-  const padLeft = lineNumbers ? 14 + String(Math.max(lines, 9)).length * 8 + 14 : 12;
+  // Line numbers sit beside the text area, not over its padding, so text
+  // scrolled sideways goes under the edge instead of over the numbers.
+  const gutterW = lineNumbers ? 18 + String(Math.max(lines, 9)).length * 8 : 0;
+  const padLeft = lineNumbers ? 10 : 12;
 
   return (
-    <div className="od-editor" style={{ position: 'relative', display: 'flex', flexDirection: 'column', borderRadius: t.cardRadius, border: `1px solid ${t.divider}`, background: t.fieldBg, ...style }}>
+    <div className="od-editor" style={{ position: 'relative', display: 'flex', flexDirection: 'column', borderRadius: t.cardRadius, border: `1px solid ${t.divider}`, background: t.fieldBg, ...(lang ? (codeVars(pal) as CSSProperties) : null), ...style }}>
       <label htmlFor={id} style={srOnly}>
         {label}
       </label>
-      <div style={{ position: 'relative', flex: height ? '0 0 auto' : '1 1 auto', minHeight: 0, display: 'flex' }}>
+      <div style={{ position: 'relative', flex: height ? '0 0 auto' : '1 1 auto', minHeight: 0, display: 'flex', background: (lang && pal.bg) || undefined, borderRadius: `calc(${t.cardRadius} - 1px) calc(${t.cardRadius} - 1px) 0 0` }}>
         {lineNumbers && (
           <div
             ref={gutter}
             aria-hidden
-            style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: padLeft - 10, overflow: 'hidden', padding: '10px 0', boxSizing: 'border-box', borderRight: `1px solid ${t.divider}`, color: t.text2, fontFamily: t.mono, fontSize: 12, lineHeight: `${fontSize * lineHeight}px`, textAlign: 'right', userSelect: 'none', pointerEvents: 'none' }}
+            style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: gutterW, overflow: 'hidden', padding: '10px 0', boxSizing: 'border-box', borderRight: `1px solid ${lang && pal.bg ? `${pal.gutter}40` : t.divider}`, color: lang && pal.bg ? pal.gutter : t.text2, fontFamily: t.mono, fontSize: 12, lineHeight: `${fontSize * lineHeight}px`, textAlign: 'right', userSelect: 'none', pointerEvents: 'none' }}
           >
             {Array.from({ length: lines }, (_, i) => (
               <div key={i} style={{ paddingRight: 8, color: markLine === i + 1 ? t.danger : undefined, fontWeight: markLine === i + 1 ? 700 : undefined, background: markLine === i + 1 ? (dark ? 'rgba(255,69,58,0.14)' : 'rgba(224,68,58,0.1)') : undefined }}>
@@ -325,8 +338,17 @@ export function CodeEditor({ id, label, value, onChange, onRun, placeholder, hei
             ))}
           </div>
         )}
+        {colored !== null && (
+          <div aria-hidden className="od-hl" style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: gutterW, overflow: 'hidden', pointerEvents: 'none' }}>
+            <div
+              ref={paint}
+              style={{ boxSizing: 'border-box', padding: `10px 12px 10px ${padLeft}px`, fontFamily: t.mono, fontSize, lineHeight, tabSize: 4, whiteSpace: noWrap ? 'pre' : 'pre-wrap', overflowWrap: noWrap ? 'normal' : 'break-word', color: pal.fg ?? t.text }}
+              dangerouslySetInnerHTML={{ __html: colored }}
+            />
+          </div>
+        )}
         {shown.length > 0 && (
-          <div aria-hidden style={{ position: 'absolute', inset: 0, overflow: 'hidden', pointerEvents: 'none' }}>
+          <div aria-hidden style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: gutterW, overflow: 'hidden', pointerEvents: 'none' }}>
             <div
               ref={mirror}
               style={{ boxSizing: 'border-box', padding: `10px 12px 10px ${padLeft}px`, fontFamily: t.mono, fontSize, lineHeight, tabSize: 4, whiteSpace: noWrap ? 'pre' : 'pre-wrap', overflowWrap: noWrap ? 'normal' : 'break-word', color: 'transparent' }}
@@ -339,6 +361,7 @@ export function CodeEditor({ id, label, value, onChange, onRun, placeholder, hei
           id={id}
           ref={ta}
           value={value}
+          className={colored !== null ? 'od-code-hl' : undefined}
           wrap={noWrap ? 'off' : 'soft'}
           role={complete ? 'combobox' : undefined}
           aria-autocomplete={complete ? 'list' : undefined}
@@ -486,7 +509,8 @@ export function CodeEditor({ id, label, value, onChange, onRun, placeholder, hei
           style={{
             display: 'block',
             flex: '1 1 auto',
-            width: '100%',
+            width: `calc(100% - ${gutterW}px)`,
+            marginLeft: gutterW,
             boxSizing: 'border-box',
             height: height ?? '100%',
             minHeight: 64,
@@ -496,7 +520,8 @@ export function CodeEditor({ id, label, value, onChange, onRun, placeholder, hei
             border: 0,
             outline: 'none',
             background: 'transparent',
-            color: t.text,
+            color: colored !== null ? 'transparent' : t.text,
+            caretColor: (lang && pal.fg) || t.text,
             fontFamily: t.mono,
             fontSize,
             lineHeight,

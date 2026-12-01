@@ -43,7 +43,23 @@ pub struct Settings {
     /// project (Deploy & Retrieve, Code Analyzer, Packages) open it when that
     /// connection is the active one.
     pub projects: BTreeMap<String, String>,
+    /// The code editors' colors, one of CODE_THEMES.
+    pub code_theme: String,
 }
+
+/// The code editors' color themes (src/lib/code-themes.ts).
+pub const CODE_THEMES: [&str; 10] = [
+    "sfdesk",
+    "vscode",
+    "github",
+    "one",
+    "xcode",
+    "solarized",
+    "dracula",
+    "monokai",
+    "nord",
+    "tokyo-night",
+];
 
 impl Default for Settings {
     fn default() -> Self {
@@ -64,6 +80,7 @@ impl Default for Settings {
             show_packages: true,
             show_pools: true,
             projects: BTreeMap::new(),
+            code_theme: "sfdesk".into(),
         }
     }
 }
@@ -135,6 +152,9 @@ impl Settings {
         if !crate::icon::CHOICES.contains(&self.app_icon.as_str()) {
             self.app_icon = crate::icon::DEFAULT.into();
         }
+        if !CODE_THEMES.contains(&self.code_theme.as_str()) {
+            self.code_theme = "sfdesk".into();
+        }
         self.categories.retain(|_, v| v == "prod" || v == "dev");
         if !REMINDER_DAYS.contains(&self.expiry_reminder_days) {
             self.expiry_reminder_days = 3;
@@ -161,6 +181,7 @@ mod tests {
         let mut s = Settings {
             theme: "neon".into(),
             app_icon: "../../evil".into(),
+            code_theme: "__proto__".into(),
             ..Settings::default()
         };
         s.categories.insert("a@b.c".into(), "dev".into());
@@ -177,6 +198,7 @@ mod tests {
         let back = Settings::load(&dir);
         assert_eq!(back.theme, "system");
         assert_eq!(back.app_icon, "orgs");
+        assert_eq!(back.code_theme, "sfdesk");
         assert_eq!(back.categories.len(), 1);
         assert_eq!(back.projects.len(), 1);
         assert_eq!(back.projects["a@b.c"], home);
@@ -190,6 +212,9 @@ mod tests {
         assert!(s.auto_update_check);
         assert!(s.group_by_type);
         assert_eq!(s.app_icon, "orgs");
+        assert_eq!(s.code_theme, "sfdesk");
+        let d: Settings = serde_json::from_str("{\"codeTheme\":\"dracula\"}").unwrap();
+        assert_eq!(d.sanitized().code_theme, "dracula");
         assert!(!s.sidebar_collapsed);
         assert_eq!(s.expiry_reminder_days, 3);
         assert!(s.expiry_dismissed.is_empty());

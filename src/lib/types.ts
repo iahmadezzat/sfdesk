@@ -1,5 +1,7 @@
 // Shapes shared by the UI and the backend wrappers.
 
+import type { CodeThemeKey } from './code-themes';
+
 export type Kind = 'prod' | 'dev' | 'sandbox' | 'scratch';
 
 export type StatusKey =
@@ -118,6 +120,8 @@ export interface Settings {
   showPools: boolean;
   /** Each connection's project folder, by username. Pages that work on a project open it for the active connection. */
   projects: Record<string, string>;
+  /** The code editors' colors (lib/code-themes.ts). */
+  codeTheme: CodeThemeKey;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -137,6 +141,7 @@ export const DEFAULT_SETTINGS: Settings = {
   showPackages: true,
   showPools: true,
   projects: {},
+  codeTheme: 'sfdesk',
 };
 
 /** A downloadable new version of sfDesk itself. */

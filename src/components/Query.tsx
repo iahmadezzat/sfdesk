@@ -427,6 +427,7 @@ export function QueryView({ visible }: { visible: boolean }) {
               format={(q) => formatSoql(q)}
               copyWhat="query"
               id="soql"
+              lang="soql"
               label="SOQL query"
               editorRef={editor}
               value={text}

@@ -349,6 +349,7 @@ export function ApexView({ visible }: { visible: boolean }) {
             <CodeEditor
               key={tab.id}
               id="apex"
+              lang="apex"
               format={formatApex}
               copyWhat="script"
               label={`Apex script, ${tab.title}`}
