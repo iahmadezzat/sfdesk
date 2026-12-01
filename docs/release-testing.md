@@ -93,6 +93,20 @@ Needs two published releases, N and N+1.
       computers.
 - [ ] Query, GraphQL and Apex on each kind of org. A production org asks before
       Apex runs even when its category in sfDesk is changed to Developer.
+- [ ] Record panel: open a record from Query and from GraphQL results, follow a
+      lookup and come back, edit a text, number, checkbox, date, picklist and
+      lookup field, and see a validation rule's message. A production org asks
+      before saving. Open in Salesforce opens the right record.
+- [ ] Schema: an object with many fields, a custom object, a Tooling API object,
+      and Query this object.
+- [ ] Pools: fill a pool of two from a Dev Hub, take one, replace one that
+      expires tomorrow, and delete one. A Dev Hub at its daily limit says so
+      before creating anything.
+- [ ] Expiry reminders: a scratch org that expires within the chosen window shows
+      the banner, and a system notification while sfDesk is in the background,
+      on macOS and on Windows.
+- [ ] Saved queries, scripts and the ⌘K palette (Ctrl+K on Windows) work after
+      a restart.
 
 ## Results
 
