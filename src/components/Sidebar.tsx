@@ -13,8 +13,8 @@ export const PAGES: { view: View; label: string; Icon: typeof Table2 }[] = [
   { view: 'query', label: 'Query', Icon: Table2 },
   { view: 'graphql', label: 'GraphQL', Icon: GraphqlIcon },
   { view: 'apex', label: 'Anonymous Apex', Icon: SquareCode },
-  { view: 'logs', label: 'Debug Logs', Icon: ScrollText },
   { view: 'tests', label: 'Apex Tests', Icon: TestTubes },
+  { view: 'logs', label: 'Debug Logs', Icon: ScrollText },
   { view: 'org', label: 'Org Info', Icon: Gauge },
 ];
 
