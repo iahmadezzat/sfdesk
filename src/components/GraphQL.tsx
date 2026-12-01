@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { formatGraphql } from '../lib/format';
 import { graphqlErrors, graphqlProblem, graphqlTables, jsonName, STARTER_GRAPHQL } from '../lib/graphql';
 import { offsetOf } from '../lib/apex';
+import { idColumns } from '../lib/record-view';
 import type { Cell } from '../lib/soql';
 import { isSfError } from '../lib/types';
 import type { Snippet } from '../lib/snippets';
@@ -15,6 +16,7 @@ import { useUi } from '../theme/theme';
 import { CodeEditor } from './CodeEditor';
 import { GraphqlIcon } from './icons';
 import { SavedButton, type SavedHandle } from './Snippets';
+import { openInSalesforce, PANEL_WIDTH, RecordViewer, useRoomFor, type Viewing } from './RecordViewer';
 import { DataTable, ErrorAlert, MenuButton, NoConnection, NoMatches, PageShell, Placeholder, ResultSearch, RunButton, RunError, ShowSaved, ToolButton, Working, copyItems, matchText, rowsText, saveItems, seconds, useCopy, useFindShortcut, useRemembered, useTableExport, useTableView, type MenuGroup, type MenuItem, type TableSort } from './Page';
 import { Spinner } from './ui';
 
@@ -35,7 +37,12 @@ interface Response {
   body: unknown;
   ms: number;
   org: string;
+  /** The connection it ran on. Records open from it there. */
+  username: string;
 }
+
+/** The page width the record viewer fits beside: room for the results, and the viewer. */
+const VIEWER_ROOM = 560 + PANEL_WIDTH;
 
 export function GraphqlView({ visible }: { visible: boolean }) {
   const { s, act } = useStore();
@@ -62,6 +69,13 @@ export function GraphqlView({ visible }: { visible: boolean }) {
   /** The saved query the editor's text came from, and the Saved menu, for ⌘S. */
   const [origin, setOrigin] = useState<string | null>(null);
   const savedMenu = useRef<SavedHandle | null>(null);
+  // The record viewer, opened from an id in the results.
+  const [viewing, setViewing] = useState<Viewing | null>(null);
+  const viewSeq = useRef(0);
+  const body = useRef<HTMLDivElement | null>(null);
+  const viewOrg = viewing ? (s.orgs.find((o) => o.username === viewing.username) ?? null) : null;
+  const viewBeside = useRoomFor(body, VIEWER_ROOM, !!viewOrg);
+  useEffect(() => setViewing(null), [active?.username]);
 
   const loadSnippet = (sn: Snippet) => {
     save({ text: sn.text });
@@ -83,6 +97,7 @@ export function GraphqlView({ visible }: { visible: boolean }) {
   const hasTable = view === 'table' && !!table && table.rows.length > 0;
   const searching = hasTable && rows.searching;
   const found = rows.matching.length;
+  const idCols = useMemo(() => (table ? idColumns(table.columns, table.rows) : []), [table]);
   useFindShortcut(visible && hasTable && !running, searchBox);
   // A new search starts at the top of the table.
   useEffect(() => {
@@ -134,7 +149,7 @@ export function GraphqlView({ visible }: { visible: boolean }) {
       const r = await act.runGraphql(active, saved.text);
       if (id !== runId.current) return;
       const out = (r.result ?? {}) as { statusCode?: number; body?: unknown };
-      setRes({ status: out.statusCode ?? 200, body: out.body ?? null, ms: r.ms, org: active.name });
+      setRes({ status: out.statusCode ?? 200, body: out.body ?? null, ms: r.ms, org: active.name, username: active.username });
       setTableIndex(0);
       setSort(null);
       setSearch('');
@@ -167,6 +182,18 @@ export function GraphqlView({ visible }: { visible: boolean }) {
   const records = tables.reduce((n, x) => n + x.rows.length, 0);
   const httpError = res && res.status >= 400;
   const errorLine = errors.find((e) => e.line !== null)?.line ?? null;
+  // Record ids open the record viewer on the connection the response came from. The
+  // table's name can be an alias, so the id's key prefix finds the object.
+  const from = res ? (s.orgs.find((o) => o.username === res.username) ?? null) : null;
+  const idLinks =
+    res && from && idCols.some(Boolean)
+      ? {
+          cols: idCols,
+          open: viewOrg ? (viewing?.id ?? null) : null,
+          onOpen: (row: Cell[], col: number) => setViewing({ id: String(row[col]), object: null, tooling: false, username: res.username, seq: ++viewSeq.current }),
+          onBrowser: (row: Cell[], col: number) => openInSalesforce(act, from, String(row[col])),
+        }
+      : undefined;
 
   // While searching, Copy and Save offer the matching records first, and every record below them.
   const scoped = (scope: 'matching' | 'all') => {
@@ -214,8 +241,8 @@ export function GraphqlView({ visible }: { visible: boolean }) {
   ) : null;
 
   return (
-    <PageShell visible={visible} title="GraphQL" org={active}>
-      <div style={{ flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column', borderTop: `1px solid ${t.divider}` }}>
+    <PageShell visible={visible} title="GraphQL" org={active} inset={viewOrg && viewBeside ? PANEL_WIDTH : 0}>
+      <div ref={body} style={{ flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column', borderTop: `1px solid ${t.divider}` }}>
         <div style={{ padding: '14px 18px 0' }}>
           <CodeEditor
             format={formatGraphql}
@@ -353,7 +380,7 @@ export function GraphqlView({ visible }: { visible: boolean }) {
                 ) : searching && !rows.shown.length ? (
                   <NoMatches search={search} what="records" onClear={clearSearch} />
                 ) : (
-                  <DataTable columns={table.columns} rows={rows.shown} max={SHOW_ROWS} sort={sort} onSort={setSort} marks={rows.terms} />
+                  <DataTable columns={table.columns} rows={rows.shown} max={SHOW_ROWS} sort={sort} onSort={setSort} marks={rows.terms} ids={idLinks} />
                 )
               ) : (
                 <JsonView text={json} />
@@ -362,6 +389,7 @@ export function GraphqlView({ visible }: { visible: boolean }) {
           )}
         </section>
       </div>
+      {viewing && viewOrg && <RecordViewer org={viewOrg} start={viewing} overlay={!viewBeside} onClose={() => setViewing(null)} />}
     </PageShell>
   );
 }

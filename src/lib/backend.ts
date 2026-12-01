@@ -28,7 +28,8 @@ export interface Backend {
 
   orgList(checkStatus: boolean): Promise<Ran>;
   orgDisplay(target: string): Promise<Ran>;
-  orgOpen(target: string, page: 'home' | 'setup', privateWindow: boolean): Promise<Ran>;
+  /** Opens the org in the browser: its home page, Setup, or the record `recordId` (page 'record'). */
+  orgOpen(target: string, page: 'home' | 'setup' | 'record', privateWindow: boolean, recordId?: string): Promise<Ran>;
   orgLoginWeb(instanceUrl: string, alias: string | null, setDefault: boolean): Promise<Ran>;
   orgLoginCancel(): Promise<void>;
   orgLogout(target: string): Promise<Ran>;
@@ -54,6 +55,16 @@ export interface Backend {
   recordsDelete(target: string, ids: string[], onProgress?: (done: number, total: number) => void): Promise<Ran>;
   /** Stops a running records delete before its next batch. */
   recordsDeleteStop(): Promise<void>;
+  /** One record with every field (`sf data get record`). The result is the record. */
+  recordGet(target: string, object: string, id: string, tooling: boolean): Promise<Ran>;
+  /**
+   * Saves changed fields of a Data API record. `lookups` names the fields whose value is a
+   * record id. Result: {saved, errors: [{message, code, fields}]}. On a production org it
+   * saves only when `confirmed` names that org; otherwise it fails with kind 'production'.
+   */
+  recordUpdate(target: string, object: string, id: string, values: Record<string, string | number | boolean | null>, lookups: string[], confirmed: string | null): Promise<Ran>;
+  /** Which object each key prefix belongs to: {prefix: object}. */
+  sobjectPrefixes(target: string, tooling: boolean): Promise<Ran>;
   /** Who has debug logs turned on, and until when. */
   traceList(target: string): Promise<Ran>;
   traceStart(target: string, entityId: string, minutes: number, level: string): Promise<Ran>;
@@ -178,7 +189,7 @@ async function tauriBackend(): Promise<Backend> {
 
     orgList: (checkStatus) => invoke('org_list', { checkStatus }),
     orgDisplay: (target) => invoke('org_display', { target }),
-    orgOpen: (target, page, privateWindow) => invoke('org_open', { target, page, private: privateWindow }),
+    orgOpen: (target, page, privateWindow, recordId) => invoke('org_open', { target, page, private: privateWindow, record: recordId ?? null }),
     orgLoginWeb: (instanceUrl, alias, setDefault) => invoke('org_login_web', { instanceUrl, alias, setDefault }),
     orgLoginCancel: () => invoke('org_login_cancel'),
     orgLogout: (target) => invoke('org_logout', { target }),
@@ -207,6 +218,9 @@ async function tauriBackend(): Promise<Backend> {
       }
     },
     recordsDeleteStop: () => invoke('records_delete_stop'),
+    recordGet: (target, object, id, tooling) => invoke('record_get', { target, object, id, tooling }),
+    recordUpdate: (target, object, id, values, lookups, confirmed) => invoke('record_update', { target, object, id, values, lookups, confirmed }),
+    sobjectPrefixes: (target, tooling) => invoke('sobject_prefixes', { target, tooling }),
     traceList: (target) => invoke('trace_list', { target }),
     traceStart: (target, entityId, minutes, level) => invoke('trace_start', { target, entityId, minutes, level }),
     traceStop: (target, id) => invoke('trace_stop', { target, id }),

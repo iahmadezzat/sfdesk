@@ -1,6 +1,7 @@
 // Pretend objects, fields and query results for the Query page in the browser
 // preview. The real app gets all of this from sf.
 
+import { idSuffix } from './record-view';
 import { isApiName, parseSelect, TOOLING_OBJECTS, type ChildRelationship, type FieldInfo, type ObjectInfo, type RecordTypeInfo } from './soql';
 
 type F = [name: string, type: string, ref?: string, rel?: string];
@@ -198,7 +199,29 @@ export function sfId(object: string, n: number): string {
     s = chars[v % 62] + s;
     v = Math.floor(v / 62);
   }
-  return `${prefix}5j00000${s}AAQ`.slice(0, 18);
+  // The last three letters follow from the first fifteen, as in a real id.
+  const id15 = `${prefix}5j00000${s}`.slice(0, 15);
+  return id15 + idSuffix(id15);
+}
+
+/** Which pretend record an id names: the row number sfId made it from, or null. */
+export function mockIndex(id: string): number | null {
+  const chars = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+  if (!/^[A-Za-z0-9]{3}5j00000[A-Za-z0-9]{5}/.test(id)) return null;
+  let v = 0;
+  for (const c of id.slice(10, 15)) v = v * 62 + chars.indexOf(c);
+  return v >= 1 ? v - 1 : null;
+}
+
+/** Key prefix → object, as the org's global describe lists them. Custom objects share one in the preview, so the first wins. */
+export function mockPrefixes(tooling: boolean): Record<string, string> {
+  const names = tooling ? TOOLING_OBJECTS : DATA_OBJECTS;
+  const out: Record<string, string> = {};
+  for (const n of names) {
+    const p = PREFIX[n] ?? (!tooling && n.endsWith('__c') ? 'a0X' : null);
+    if (p && p !== '000' && !(p in out)) out[p] = n;
+  }
+  return out;
 }
 
 export function fieldsFor(object: string, tooling: boolean): FieldInfo[] {

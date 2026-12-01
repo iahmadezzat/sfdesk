@@ -1,6 +1,8 @@
-//! Deleting records picked in the Query page's results.
+//! Records picked in the Query and GraphQL results: deleting them, and the record
+//! viewer (reading one record, saving changes to it, and finding which object an
+//! id belongs to).
 //!
-//! The ids go to Salesforce's sObject Collections delete (`DELETE
+//! Deleting: the ids go to Salesforce's sObject Collections delete (`DELETE
 //! composite/sobjects?ids=…&allOrNone=false`) through `sf api request rest`, up to
 //! 200 per request. Each record succeeds or fails on its own, so one locked record
 //! doesn't stop the others. Salesforce moves deleted records to the org's Recycle
@@ -9,11 +11,16 @@
 //! Every id is checked first: letters and digits only, 15 or 18 long, all of one
 //! object (one key prefix), and at most `MAX_DELETE` of them. Only the Data API is
 //! used; the Query page doesn't offer delete for Tooling API results.
+//!
+//! Saving: the changed fields go to `PATCH sobjects/{Object}/{Id}` as a JSON body
+//! that is built here from checked field names and plain values, written to a
+//! temporary file and passed as `--body @file`. On a production org the save runs
+//! only once the person confirmed that org (see `guard`), as for anonymous Apex.
 
-use crate::commands::{args, get_sf, AppState, R};
+use crate::commands::{args, get_sf, org_class, AppState, TempFile, QUICK, R};
 use crate::devtools::check_id;
 use crate::sf::{self, Ran, SfError};
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -30,6 +37,16 @@ const API: &str = "services/data/v60.0/composite/sobjects";
 /// Set by `records_delete_stop`; the running delete stops before its next batch.
 static STOP: AtomicBool = AtomicBool::new(false);
 
+/// One record id: letters and digits, 15 or 18 long, with a key prefix.
+pub fn check_record_id(id: &str) -> R<String> {
+    let id = check_id(id, "", "record")?;
+    // An empty key prefix is not a record of any object.
+    if id.starts_with("000") {
+        return Err(SfError::Invalid("That isn't a valid record id.".into()));
+    }
+    Ok(id)
+}
+
 /// The ids to delete, checked: each a record id, repeats dropped (a 15-letter id
 /// and its 18-letter form are the same record), all of one object, and not too many.
 pub fn check_ids(ids: &[String]) -> R<Vec<String>> {
@@ -44,11 +61,7 @@ pub fn check_ids(ids: &[String]) -> R<Vec<String>> {
     let mut seen = HashSet::new();
     let mut out = Vec::with_capacity(ids.len());
     for id in ids {
-        let id = check_id(id, "", "record")?;
-        // An empty key prefix is not a record of any object.
-        if id.starts_with("000") {
-            return Err(SfError::Invalid("That isn't a valid record id.".into()));
-        }
+        let id = check_record_id(id)?;
         if seen.insert(id[..15].to_owned()) {
             out.push(id);
         }
@@ -284,6 +297,299 @@ pub fn records_delete_stop() -> R<()> {
     Ok(())
 }
 
+// ---------------------------------------------------------------------------
+// The record viewer
+// ---------------------------------------------------------------------------
+
+const DATA_API: &str = "services/data/v60.0";
+/// Most fields one save changes. An object has at most a few hundred.
+const MAX_FIELDS: usize = 800;
+/// Longest text value: a long text area holds up to 131,072 characters.
+const MAX_TEXT: usize = 131_072;
+
+/// A field's API name, such as Name, AccountId or ns__Amount__c.
+pub fn check_field(name: &str) -> R<String> {
+    sf::check_api_name(name)
+        .map_err(|_| SfError::Invalid(format!("\"{name}\" isn't a field name.")))
+}
+
+/// One record with every field it has (`sf data get record`). The Tooling API
+/// reads metadata records, such as an Apex class.
+#[tauri::command]
+pub async fn record_get(
+    state: State<'_, AppState>,
+    target: String,
+    object: String,
+    id: String,
+    tooling: bool,
+) -> R<Ran> {
+    let t = sf::check_target(&target)?;
+    let object = sf::check_api_name(&object)?;
+    let id = check_record_id(&id)?;
+    let mut a = args(&[
+        "data",
+        "get",
+        "record",
+        "--sobject",
+        &object,
+        "--record-id",
+        &id,
+        "--target-org",
+        &t,
+    ]);
+    if tooling {
+        a.push("--use-tooling-api".into());
+    }
+    a.push("--json".into());
+    let s = get_sf(&state).await?;
+    s.run_data(&a, QUICK).await
+}
+
+/// The REST path that lists every object with its key prefix.
+fn sobjects_path(tooling: bool) -> String {
+    if tooling {
+        format!("{DATA_API}/tooling/sobjects")
+    } else {
+        format!("{DATA_API}/sobjects")
+    }
+}
+
+/// `{prefix: object}` from the org's global describe, so an id whose object isn't
+/// known can be opened. The first object listed for a prefix wins, as Salesforce
+/// lists the main object before others that share it.
+pub fn prefix_map(body: &Value) -> Value {
+    let mut out = Map::new();
+    let list = body
+        .get("sobjects")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    for o in list {
+        let prefix = o.get("keyPrefix").and_then(Value::as_str).unwrap_or("");
+        let Some(name) = o.get("name").and_then(Value::as_str) else {
+            continue;
+        };
+        let ok = prefix.len() == 3
+            && prefix != "000"
+            && prefix.chars().all(|c| c.is_ascii_alphanumeric())
+            && sf::check_api_name(name).is_ok();
+        if ok && !out.contains_key(prefix) {
+            out.insert(prefix.to_owned(), Value::String(name.to_owned()));
+        }
+    }
+    Value::Object(out)
+}
+
+/// Which object each key prefix belongs to, from `GET sobjects` (the Tooling API's
+/// list when `tooling`). The response headers and everything but the prefixes are
+/// left out. The page keeps the answer for the session.
+#[tauri::command]
+pub async fn sobject_prefixes(state: State<'_, AppState>, target: String, tooling: bool) -> R<Ran> {
+    let t = sf::check_target(&target)?;
+    let path = sobjects_path(tooling);
+    let a = args(&[
+        "api",
+        "request",
+        "rest",
+        &path,
+        "--method",
+        "GET",
+        "--target-org",
+        &t,
+        "--json",
+    ]);
+    let s = get_sf(&state).await?;
+    let raw = s.run_raw(&a, QUICK).await?;
+    let Some(response) = http_response(raw.json.as_ref()) else {
+        return Err(raw.error());
+    };
+    let status = response
+        .get("statusCode")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let body = response.get("body").unwrap_or(&Value::Null);
+    if !(200..300).contains(&status) {
+        let (message, name) = http_error(body, status);
+        return Err(SfError::Command { message, name });
+    }
+    Ok(Ran {
+        command: sf::display_command("sf", &a),
+        ms: raw.ms,
+        result: prefix_map(body),
+    })
+}
+
+/// The HTTP response in `sf api request rest --json` output, if there is one.
+fn http_response(json: Option<&Value>) -> Option<&Value> {
+    json?
+        .get("result")
+        .filter(|r| r.get("statusCode").is_some())
+}
+
+/// The JSON body of a save: the changed fields and their new values. Names must
+/// be field names (not Id), values plain text, numbers, true or false, or null to
+/// clear a field. `lookups` names the fields whose value is a record id, which is
+/// checked like any other id.
+pub fn update_body(values: &Map<String, Value>, lookups: &[String]) -> R<String> {
+    if values.is_empty() {
+        return Err(SfError::Invalid("Change a field first.".into()));
+    }
+    if values.len() > MAX_FIELDS {
+        return Err(SfError::Invalid(
+            "That's too many fields for one save.".into(),
+        ));
+    }
+    let mut body = Map::new();
+    for (name, value) in values {
+        let name = check_field(name)?;
+        if name.eq_ignore_ascii_case("id") {
+            return Err(SfError::Invalid("A record's Id can't be changed.".into()));
+        }
+        let value = match value {
+            Value::Null | Value::Bool(_) | Value::Number(_) => value.clone(),
+            Value::String(s) if s.contains('\0') => {
+                return Err(SfError::Invalid(format!(
+                    "{name} has a character Salesforce doesn't take."
+                )))
+            }
+            Value::String(s) if s.chars().count() > MAX_TEXT => {
+                return Err(SfError::Invalid(format!("{name} is too long.")))
+            }
+            Value::String(_) => value.clone(),
+            _ => return Err(SfError::Invalid(format!("{name} must be a single value."))),
+        };
+        body.insert(name, value);
+    }
+    for name in lookups {
+        let value = values
+            .get(name)
+            .ok_or_else(|| SfError::Invalid(format!("{name} isn't being changed.")))?;
+        match value {
+            Value::Null => {}
+            Value::String(id) => {
+                check_record_id(id).map_err(|_| {
+                    SfError::Invalid(format!(
+                        "{name} needs a record id, 15 or 18 letters and digits."
+                    ))
+                })?;
+            }
+            _ => {
+                return Err(SfError::Invalid(format!(
+                    "{name} needs a record id, 15 or 18 letters and digits."
+                )))
+            }
+        }
+    }
+    serde_json::to_string(&Value::Object(body)).map_err(|e| SfError::Invalid(e.to_string()))
+}
+
+/// What a save returned: `{saved: true}`, or `{saved: false, errors: [{message,
+/// code, fields}]}` with Salesforce's reasons (a validation rule, a required
+/// field), which the page shows next to each field. A request that failed as a
+/// whole, such as an expired session, is an error.
+pub fn save_result(response: &Value) -> R<Value> {
+    let status = response
+        .get("statusCode")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let body = response.get("body").unwrap_or(&Value::Null);
+    if (200..300).contains(&status) {
+        return Ok(json!({ "saved": true, "errors": [] }));
+    }
+    let items = body.as_array().filter(|list| {
+        !list.is_empty()
+            && list
+                .iter()
+                .all(|e| e.get("message").and_then(Value::as_str).is_some())
+    });
+    match items {
+        Some(items) if status != 401 => {
+            let errors: Vec<Value> = items
+                .iter()
+                .map(|e| {
+                    let fields: Vec<Value> = e
+                        .get("fields")
+                        .and_then(Value::as_array)
+                        .map(|f| f.iter().filter(|x| x.is_string()).cloned().collect())
+                        .unwrap_or_default();
+                    json!({
+                        "message": e.get("message").and_then(Value::as_str).unwrap_or("").trim(),
+                        "code": e.get("errorCode").and_then(Value::as_str),
+                        "fields": fields,
+                    })
+                })
+                .collect();
+            Ok(json!({ "saved": false, "errors": errors }))
+        }
+        _ => {
+            let (message, name) = http_error(body, status);
+            Err(SfError::Command { message, name })
+        }
+    }
+}
+
+/// The command shown for a save, with the body file named as people would.
+fn update_args(path: &str, body: &str, target: &str) -> Vec<String> {
+    args(&[
+        "api",
+        "request",
+        "rest",
+        path,
+        "--method",
+        "PATCH",
+        "--body",
+        body,
+        "--target-org",
+        target,
+        "--json",
+    ])
+}
+
+/// Saves changed fields of one Data API record with `PATCH sobjects/{object}/{id}`.
+///
+/// On a production org, or one that can't be checked, it saves only when
+/// `confirmed` names that org (see `guard`); otherwise it returns
+/// `SfError::Production` for the page to ask. The page passes the username as
+/// `target`, which always means the same org, unlike an alias.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn record_update(
+    state: State<'_, AppState>,
+    target: String,
+    object: String,
+    id: String,
+    values: Map<String, Value>,
+    lookups: Vec<String>,
+    confirmed: Option<String>,
+) -> R<Ran> {
+    let t = sf::check_target(&target)?;
+    let object = sf::check_api_name(&object)?;
+    let id = check_record_id(&id)?;
+    let body = update_body(&values, &lookups)?;
+    let s = get_sf(&state).await?;
+    let org = org_class(&state, &s, &t).await?;
+    if !org.allows(&t, confirmed.as_deref()) {
+        let confirm = org.key(&t);
+        return Err(SfError::Production { org, confirm });
+    }
+    let path = format!("{DATA_API}/sobjects/{object}/{id}");
+    let file = TempFile::write("record", "json", &body)?;
+    // `sf api request rest` reads a file only when the value starts with `@`.
+    let a = update_args(&path, &format!("@{}", file.arg()), &t);
+    let shown = update_args(&path, "@record.json", &t);
+    let raw = s.run_raw(&a, QUICK).await;
+    drop(file);
+    let raw = raw?;
+    let Some(response) = http_response(raw.json.as_ref()) else {
+        return Err(raw.error());
+    };
+    Ok(Ran {
+        command: sf::display_command("sf", &shown),
+        ms: raw.ms,
+        result: save_result(response)?,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -436,5 +742,153 @@ mod tests {
         assert_eq!(rest.len(), 2);
         assert_eq!(rest[1]["id"], "0015j00000BBBBB");
         assert_eq!(rest[1]["message"], "Timed out");
+    }
+
+    fn values(v: Value) -> Map<String, Value> {
+        v.as_object().unwrap().clone()
+    }
+
+    #[test]
+    fn checks_one_record_id() {
+        assert_eq!(
+            check_record_id("0015j00000ABCDeEAG").unwrap(),
+            "0015j00000ABCDeEAG"
+        );
+        assert!(check_record_id("0015j00000ABCDe").is_ok());
+        assert!(check_record_id("000000000000000AAA").is_err());
+        assert!(check_record_id("--json").is_err());
+        assert!(check_record_id("0015j00000ABCDeEAG/x").is_err());
+        assert!(check_record_id("").is_err());
+    }
+
+    #[test]
+    fn builds_a_save_body_from_plain_values() {
+        let body = update_body(
+            &values(json!({
+                "Name": "Acme \"West\"",
+                "AnnualRevenue": 1250000.5,
+                "NumberOfEmployees": 42,
+                "Active__c": true,
+                "Description": null,
+                "ParentId": "0015j00000ABCDeEAG",
+                "OwnerId": null
+            })),
+            &ids(&["ParentId", "OwnerId"]),
+        )
+        .unwrap();
+        let back: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(back["Name"], "Acme \"West\"");
+        assert_eq!(back["AnnualRevenue"], 1250000.5);
+        assert_eq!(back["Active__c"], true);
+        assert_eq!(back["Description"], Value::Null);
+        assert_eq!(back["ParentId"], "0015j00000ABCDeEAG");
+        // The order the fields came in is kept.
+        assert!(body.starts_with("{\"Name\":"));
+    }
+
+    #[test]
+    fn refuses_bad_save_bodies() {
+        let none: Vec<String> = vec![];
+        assert!(update_body(&Map::new(), &none).is_err());
+        assert!(update_body(&values(json!({"Bad Name": "x"})), &none).is_err());
+        assert!(update_body(&values(json!({"Name\"": "x"})), &none).is_err());
+        assert!(update_body(&values(json!({"--json": "x"})), &none).is_err());
+        assert!(update_body(&values(json!({"Id": "0015j00000ABCDeEAG"})), &none).is_err());
+        assert!(update_body(&values(json!({"Owner": {"Id": "x"}})), &none).is_err());
+        assert!(update_body(&values(json!({"Tags__c": ["a", "b"]})), &none).is_err());
+        assert!(update_body(&values(json!({"Notes__c": "a\u{0}b"})), &none).is_err());
+        let long = "x".repeat(MAX_TEXT + 1);
+        assert!(update_body(&values(json!({ "Notes__c": long })), &none).is_err());
+        let fine = "é".repeat(MAX_TEXT);
+        assert!(update_body(&values(json!({ "Notes__c": fine })), &none).is_ok());
+        let many: Map<String, Value> = (0..=MAX_FIELDS)
+            .map(|i| (format!("F{i}__c"), Value::Bool(true)))
+            .collect();
+        assert!(update_body(&many, &none).is_err());
+    }
+
+    #[test]
+    fn checks_lookup_values() {
+        let lookups = ids(&["ParentId"]);
+        assert!(update_body(&values(json!({"ParentId": "0015j00000ABCDeEAG"})), &lookups).is_ok());
+        assert!(update_body(&values(json!({"ParentId": null})), &lookups).is_ok());
+        assert!(update_body(&values(json!({"ParentId": "Acme Corp"})), &lookups).is_err());
+        assert!(update_body(&values(json!({"ParentId": "000000000000000AAA"})), &lookups).is_err());
+        assert!(update_body(&values(json!({"ParentId": 5})), &lookups).is_err());
+        // A lookup that isn't among the changes can't be checked, so it's refused.
+        assert!(update_body(&values(json!({"Name": "x"})), &lookups).is_err());
+    }
+
+    #[test]
+    fn reads_a_save() {
+        let ok = json!({"statusCode": 204, "headers": {"x": "y"}, "body": ""});
+        assert_eq!(
+            save_result(&ok).unwrap(),
+            json!({"saved": true, "errors": []})
+        );
+
+        let invalid = json!({"statusCode": 400, "body": [
+            {"message": "Amount can't be negative.", "errorCode": "FIELD_CUSTOM_VALIDATION_EXCEPTION", "fields": ["Amount"]},
+            {"message": "Required fields are missing: [Name]", "errorCode": "REQUIRED_FIELD_MISSING", "fields": ["Name"]},
+            {"message": " Close date is in the past ", "errorCode": "FIELD_CUSTOM_VALIDATION_EXCEPTION", "fields": []}
+        ]});
+        let r = save_result(&invalid).unwrap();
+        assert_eq!(r["saved"], false);
+        assert_eq!(r["errors"][0]["fields"], json!(["Amount"]));
+        assert_eq!(r["errors"][1]["code"], "REQUIRED_FIELD_MISSING");
+        assert_eq!(r["errors"][2]["message"], "Close date is in the past");
+
+        let gone = json!({"statusCode": 404, "body": [{"message": "The requested resource does not exist", "errorCode": "NOT_FOUND"}]});
+        assert_eq!(
+            save_result(&gone).unwrap()["errors"][0]["fields"],
+            json!([])
+        );
+
+        let expired = json!({"statusCode": 401, "body": [{"message": "Session expired or invalid", "errorCode": "INVALID_SESSION_ID"}]});
+        assert!(matches!(
+            save_result(&expired),
+            Err(SfError::Command { message, name }) if message == "Session expired or invalid" && name.as_deref() == Some("INVALID_SESSION_ID")
+        ));
+
+        let down = json!({"statusCode": 503, "body": "Service Unavailable"});
+        assert!(
+            matches!(save_result(&down), Err(SfError::Command { message, .. }) if message == "Service Unavailable")
+        );
+    }
+
+    #[test]
+    fn maps_key_prefixes_to_objects() {
+        let body = json!({"encoding": "UTF-8", "sobjects": [
+            {"name": "Account", "keyPrefix": "001", "label": "Account"},
+            {"name": "AccountShare", "keyPrefix": "00r"},
+            {"name": "AccountFeed", "keyPrefix": null},
+            {"name": "Invoice__c", "keyPrefix": "a0X"},
+            {"name": "Other__c", "keyPrefix": "a0X"},
+            {"name": "EntityDefinition", "keyPrefix": "000"},
+            {"name": "Bad Name", "keyPrefix": "a0Y"},
+            {"name": "Odd", "keyPrefix": "a/Z"}
+        ]});
+        assert_eq!(
+            prefix_map(&body),
+            json!({"001": "Account", "00r": "AccountShare", "a0X": "Invoice__c"})
+        );
+        assert_eq!(prefix_map(&json!({})), json!({}));
+        assert_eq!(sobjects_path(false), "services/data/v60.0/sobjects");
+        assert_eq!(sobjects_path(true), "services/data/v60.0/tooling/sobjects");
+    }
+
+    #[test]
+    fn shows_the_save_command_without_the_temp_file() {
+        let line = sf::display_command(
+            "sf",
+            &update_args(
+                "services/data/v60.0/sobjects/Account/0015j00000ABCDeEAG",
+                "@record.json",
+                "me@acme.example",
+            ),
+        );
+        assert_eq!(line, "sf api request rest services/data/v60.0/sobjects/Account/0015j00000ABCDeEAG --method PATCH --body @record.json --target-org me@acme.example --json");
+        assert!(http_response(Some(&json!({"result": {"statusCode": 204}}))).is_some());
+        assert!(http_response(Some(&json!({"status": 1, "message": "No org"}))).is_none());
     }
 }
