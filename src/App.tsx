@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Header, Filters, ExpiredBanner, OrgTable } from './components/Connections';
 import { AboutDialog, AddDialog, RemoveDialog, ScratchDialog } from './components/Dialogs';
 import { ExportDialog, ImportDialog } from './components/Transfer';
@@ -11,6 +11,8 @@ import { OrgInfoView } from './components/OrgInfo';
 import { GraphqlView } from './components/GraphQL';
 import { QueryView } from './components/Query';
 import { ActivePicker, BulkBar, LastCommand, SettingsPopover, Toast, UpdatesPopover } from './components/Overlays';
+import { CommandPalette } from './components/Palette';
+import { isCommandsShortcut, isPaletteShortcut } from './lib/palette';
 import { Sidebar, SidebarToggle, isSidebarShortcut, pageForShortcut, sidebarWidth } from './components/Sidebar';
 import { AppIcon } from './components/ui';
 import { getBackend } from './lib/backend';
@@ -98,6 +100,35 @@ function Shell() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [s.firstRun, mac, collapsed, act]);
+
+  // Command-K (Ctrl+K) opens or closes the command palette, from anywhere: also from a
+  // code editor or a field that keeps its keys to itself, so it listens before them.
+  // Shift-Command-period (Ctrl+Shift+period) shows or hides the sf commands.
+  const [palette, setPalette] = useState(false);
+  const closePalette = useCallback(() => setPalette(false), []);
+  const showCommands = s.settings.showCommands;
+  useEffect(() => {
+    if (s.firstRun) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (isPaletteShortcut(e, mac)) {
+        e.preventDefault();
+        if (palette) setPalette(false);
+        // Not over another dialog: that one finishes first.
+        else if (!s.dialog && !document.querySelector('[aria-modal="true"]')) {
+          act.set({ pop: null });
+          setPalette(true);
+        }
+        return;
+      }
+      if (isCommandsShortcut(e, mac)) {
+        e.preventDefault();
+        act.updateSettings({ showCommands: !showCommands });
+        act.toast(showCommands ? 'sf commands are hidden' : 'sf commands show at the bottom of the window');
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [s.firstRun, s.dialog, mac, palette, showCommands, act]);
 
   // Escape or a click outside closes the open popover.
   useEffect(() => {
@@ -263,6 +294,7 @@ function Shell() {
       {s.dialog === 'about' && <AboutDialog />}
       {s.dialog === 'export' && <ExportDialog />}
       {s.dialog === 'import' && <ImportDialog />}
+      {palette && !s.firstRun && <CommandPalette onClose={closePalette} />}
       {s.firstRun && <Toast />}
     </div>
   );

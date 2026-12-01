@@ -29,9 +29,11 @@ import {
 } from '../lib/soql';
 import { completeSoql, opensSuggestions, type DescribeLookup } from '../lib/soql-complete';
 import { errorText, isSfError, type Org } from '../lib/types';
-import { useStore } from '../state/store';
+import type { Snippet } from '../lib/snippets';
+import { useRequest, useStore } from '../state/store';
 import { useUi } from '../theme/theme';
 import { CodeEditor } from './CodeEditor';
+import { SavedButton, type SavedHandle } from './Snippets';
 import { DeleteRecordsDialog, SelectionBar } from './DeleteRecords';
 import { DataTable, ErrorAlert, MenuButton, NoConnection, NoMatches, PageShell, Placeholder, ResultSearch, RunButton, ShowSaved, SignInAgain, Working, copyItems, matchText, needsSignIn, rowsText, saveItems, seconds, useFindShortcut, useTableExport, useTableView, type MenuGroup, type MenuItem, type TableFormat, type TableSort } from './Page';
 import { PopHeader, Popover, SecondaryButton, Spinner, srOnly } from './ui';
@@ -132,6 +134,21 @@ export function QueryView({ visible }: { visible: boolean }) {
   /** The query sfDesk wrote when an object was picked; it gets the name field once the fields load. */
   const autoText = useRef<string | null>(null);
   const editor = useRef<HTMLTextAreaElement | null>(null);
+  /** The saved query the editor's text came from, and the Saved menu, for ⌘S. */
+  const [origin, setOrigin] = useState<string | null>(null);
+  const savedMenu = useRef<SavedHandle | null>(null);
+
+  const loadSnippet = (sn: Snippet) => {
+    save({ text: sn.text, tooling: sn.tooling });
+    autoText.current = null;
+    setOrigin(sn.id);
+    setError(null);
+    setTimeout(() => editor.current?.focus(), 0);
+  };
+  // Saved queries opened from the command palette.
+  useRequest('query', (r) => {
+    if (r.what === 'snippet') loadSnippet(r.snippet);
+  });
 
   const descKey = (o: Org, name: string, tool: boolean) => `${o.username}|${tool ? 't' : 'd'}|${lower(name)}`;
 
@@ -220,6 +237,7 @@ export function QueryView({ visible }: { visible: boolean }) {
     const q = starterQuery(name, cached?.state === 'ready' ? starterFields(cached.value) : ['Id']);
     autoText.current = cached?.state === 'ready' ? null : q;
     save({ text: q });
+    setOrigin(null);
     setError(null);
   };
 
@@ -367,23 +385,26 @@ export function QueryView({ visible }: { visible: boolean }) {
               complete={completeAt}
               onNeed={fetchFields}
               opensOn={opensSuggestions}
+              onSave={() => savedMenu.current?.save()}
               toolbar={
                 <>
                   <RunButton running={running} onRun={run} onStop={stop} />
                   {tooling ? (
-                    <span style={{ fontSize: 12.5, color: t.text2 }}>Tooling API: metadata like Apex classes, flows and fields</span>
+                    <span className="od-bar-note od-bar-hide" style={{ fontSize: 12.5, color: t.text2 }}>Tooling API: metadata like Apex classes, flows and fields</span>
                   ) : (
-                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 12.5, color: t.text }}>
-                      <input type="checkbox" checked={allRows} onChange={() => save({ allRows: !allRows })} style={{ width: 14, height: 14, margin: 0, accentColor: t.accent }} />
-                      Include deleted and archived records
+                    <label className="od-bar-note" title="Include deleted and archived records" style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 12.5, color: t.text }}>
+                      <input type="checkbox" checked={allRows} onChange={() => save({ allRows: !allRows })} style={{ flex: '0 0 auto', width: 14, height: 14, margin: 0, accentColor: t.accent }} />
+                      <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>Include deleted and archived records</span>
                     </label>
                   )}
                   <span style={{ flex: 1 }} />
+                  <SavedButton visible={visible} kind="soql" text={text} tooling={tooling} origin={origin} onOrigin={setOrigin} onLoad={loadSnippet} handle={savedMenu} />
                   <RecentButton
                     recent={saved.recent}
                     onPick={(r) => {
                       save({ text: r.query, tooling: r.tooling, allRows: r.allRows });
                       autoText.current = null;
+                      setOrigin(null);
                       act.set({ pop: null });
                       editor.current?.focus();
                     }}
@@ -647,10 +668,12 @@ function RecentButton({ recent, onPick, onClear }: { recent: RecentQuery[]; onPi
         onClick={() => act.set({ pop: open ? null : 'recent' })}
         aria-haspopup="dialog"
         aria-expanded={open}
+        aria-label="Recent queries"
+        title="Recent queries"
         style={{ display: 'inline-flex', alignItems: 'center', gap: 6, height: 28, padding: '0 10px', border: 0, borderRadius: t.btnRadius, background: 'transparent', color: t.text, fontSize: 12.5 }}
       >
         <History size={14} strokeWidth={2} aria-hidden />
-        Recent
+        <span className="od-bar-label">Recent</span>
       </button>
       {open && (
         <Popover label="Recent queries" style={{ right: 0, top: 34, width: 420, maxWidth: 'min(420px, 60vw)', maxHeight: 380, overflow: 'auto', gap: 8, padding: 12 }}>

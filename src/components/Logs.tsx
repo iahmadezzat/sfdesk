@@ -48,7 +48,7 @@ import {
   traceTitle,
 } from '../lib/logs';
 import { errorText, type Org } from '../lib/types';
-import { cmd, useStore } from '../state/store';
+import { cmd, useRequest, useStore } from '../state/store';
 import { useUi } from '../theme/theme';
 import { DebugLines, FullLog } from './Apex';
 import { Field, Footer, Modal, Note } from './Dialogs';
@@ -104,6 +104,10 @@ export function LogsView({ visible }: { visible: boolean }) {
   const orgRef = useRef(org);
   orgRef.current = org;
   useTick(30_000);
+  // "Turn on debug logs" from the command palette.
+  useRequest('logs', (r) => {
+    if (r.what === 'turnOnLogs' && active) setLogging({ preset: null });
+  });
 
   const load = useCallback(
     async (quiet = false) => {

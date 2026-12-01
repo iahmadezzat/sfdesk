@@ -137,7 +137,7 @@ export function RunButton({ running, onRun, onStop, disabled, label = 'Run', tit
           {label}
         </PrimaryButton>
       )}
-      <span aria-hidden style={{ fontSize: 12, color: t.text2 }}>
+      <span aria-hidden className="od-bar-keys" style={{ flex: '0 0 auto', fontSize: 12, color: t.text2, whiteSpace: 'nowrap' }}>
         {keys}
       </span>
     </>
