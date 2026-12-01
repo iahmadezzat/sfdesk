@@ -14,6 +14,7 @@ import { mockApex, mockGraphql } from './mock-scripts';
 import { mockSnippets } from './mock-snippets';
 import { classId, COVERED, FAILURES, mockLines, mockLogBody, mockCode, mockLogs, mockSource, mockSpecialUsers, mockUsers, ORG_ONLY, TEST_CLASSES, triggerId, type MockLog } from './mock-devtools';
 import { mockLicenses, mockLimits, mockOverview, mockPackages, mockWallet } from './mock-orginfo';
+import { mockPools, poolSeedOrgs } from './mock-pools';
 import { DAY, type RawOrg } from './orgs';
 import { oneLine } from './soql';
 import type { ImportItem } from './transfer';
@@ -54,6 +55,7 @@ function seed(): MockOrg[] {
     { username: 'me@my-dev-ed.example', alias: 'my-dev-ed', orgId: '00D8d00000DevEdEAA', instanceUrl: 'https://my-dev-ed.develop.my.salesforce.com', health: 'Connected', lastUsed: ago(143) },
     { username: 'learner@playground.example', alias: 'trailhead-pg', orgId: '00D8d00000TrlPgEAB', instanceUrl: 'https://curious-fox-3x9k.trailblaze.my.salesforce.com', health: 'Down (Maintenance)', lastUsed: ago(4) },
     { username: 'demo@partner-demo.example', alias: 'partner-demo', orgId: '00D3k00000PdemEEAQ', instanceUrl: 'https://partner-demo.my.salesforce.com', health: 'Connected', lastUsed: ago(210) },
+    ...poolSeedOrgs(day, ago),
   ];
 }
 
@@ -171,6 +173,7 @@ export function mockBackend(): Backend {
   const touch = (o: MockOrg) => {
     o.lastUsed = new Date().toISOString();
   };
+  const pools = mockPools({ orgs: () => orgs, setOrgs: (next) => (orgs = next), find, day, fail });
   const listResult = (check: boolean) => {
     const strip = ({ health, scratch, ...rest }: MockOrg): RawOrg => ({ ...rest, connectedStatus: check ? health : 'Unknown' });
     const non = orgs.filter((o) => !o.scratch).map(strip);
@@ -627,7 +630,7 @@ export function mockBackend(): Backend {
     async orgLimits(target) {
       needCli();
       const o = signedIn(target);
-      return ran(`sf org list limits --target-org ${target} --json`, 1200, mockLimits(o));
+      return ran(`sf org list limits --target-org ${target} --json`, 1200, pools.limits(o.username, mockLimits(o)));
     },
     async orgLicenses(target) {
       needCli();
@@ -719,5 +722,6 @@ export function mockBackend(): Backend {
     },
 
     ...mockSnippets(),
+    ...pools.calls,
   };
 }

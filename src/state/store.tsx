@@ -275,6 +275,8 @@ export interface Actions {
   set(patch: Partial<State>): void;
   toast(msg: string, tone?: 'ok' | 'error'): void;
   refresh(): void;
+  /** Reads the connection list again without status checks, after something added or removed an org. */
+  reloadOrgs(): Promise<void>;
   openOrg(o: Org, page?: 'home' | 'setup', priv?: boolean): void;
   setActive(username: string): void;
   checkOne(o: Org): void;
@@ -568,6 +570,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
       async refresh() {
         await loadOrgs(true);
+      },
+
+      async reloadOrgs() {
+        await loadOrgs(false);
       },
 
       async openOrg(o, page = 'home', priv = false) {

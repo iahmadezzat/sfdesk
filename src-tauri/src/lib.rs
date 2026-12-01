@@ -5,6 +5,7 @@ mod guard;
 mod icon;
 mod install;
 mod orginfo;
+mod pools;
 mod records;
 mod settings;
 mod sf;
@@ -21,6 +22,8 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        // Used from Rust only (pools::expiry_notify); the window can't call it directly.
+        .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             let dir = app.path().app_config_dir()?;
             let settings = Settings::load(&dir);
@@ -104,6 +107,15 @@ pub fn run() {
             snippets::snippets_save,
             snippets::snippets_rename,
             snippets::snippets_delete,
+            pools::pools_list,
+            pools::pool_save,
+            pools::pool_delete,
+            pools::pool_take,
+            pools::pool_forget,
+            pools::pool_create_org,
+            pools::pool_fill_stop,
+            pools::pool_delete_org,
+            pools::expiry_notify,
             commands::settings_get,
             commands::settings_set,
         ])

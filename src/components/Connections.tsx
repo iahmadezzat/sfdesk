@@ -7,13 +7,17 @@ import { useUi } from '../theme/theme';
 import { Chip, IconButton, KindAvatar, PrimaryButton, SecondaryButton, Spinner, StatusPill, SwitchTrack, srOnly } from './ui';
 import { MenuButton, useHeaderPad } from './Page';
 import { useImportPicker } from './Transfer';
+import { PoolsButton } from './Pools';
+import { usePools } from '../state/pools';
 
 const GRID = '28px minmax(210px, 2.4fr) minmax(120px, 1.1fr) minmax(150px, 184px) minmax(90px, 0.8fr) 72px';
 
 export function useVisibleOrgs(): Org[] {
   const { s } = useStore();
+  const { only } = usePools();
   const q = s.query.trim().toLowerCase();
   return s.orgs.filter((o) => {
+    if (only && !only.includes(o.username)) return false;
     if (q && !`${o.alias ?? ''} ${o.username}`.toLowerCase().includes(q)) return false;
     return matches(o, s.filter);
   });
@@ -89,6 +93,7 @@ export function Header() {
           { label: 'Export connections…', onPick: () => act.openExport(), disabled: !s.orgs.some((o) => o.status !== 'expired') },
         ]}
       />
+      <PoolsButton />
       {devHubs(s.orgs).length > 0 && (
         <SecondaryButton className="od-tb-scratch" onClick={() => act.openScratch()} aria-label="New scratch org" title="New scratch org" style={{ flex: '0 0 auto', padding: '0 12px 0 10px' }}>
           <FlaskConical size={15} strokeWidth={2} aria-hidden />
@@ -106,6 +111,8 @@ export function Header() {
 export function Filters() {
   const { s, act } = useStore();
   const { t, seg, switchStyle } = useUi();
+  const pools = usePools();
+  const only = pools.only;
   // Tabs with nothing in them are hidden; if the open one empties (say after a clean up), go back to All.
   const counts = Object.fromEntries(FILTERS.map((f) => [f.key, s.orgs.filter((o) => matches(o, f.key)).length]));
   const emptyOpen = s.filter !== 'all' && s.loaded && !counts[s.filter];
@@ -117,14 +124,24 @@ export function Filters() {
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px 14px', padding: '0 18px 12px' }}>
       <div role="group" aria-label="Show" style={{ display: 'flex', flexWrap: 'wrap', gap: 2, padding: t.segPad, borderRadius: t.segRadius, background: t.segTrack }}>
+        {only && (
+          // From the expiry reminder's Show. Any other choice shows everything again.
+          <button type="button" aria-pressed style={{ height: 28, padding: '0 10px', display: 'inline-flex', alignItems: 'center', gap: 6, border: 0, borderRadius: t.segItemRadius, fontSize: 12.5, ...seg(true) }}>
+            Expiring soon
+            <span style={{ fontSize: 11.5, opacity: 0.8 }}>{s.orgs.filter((o) => only.includes(o.username)).length}</span>
+          </button>
+        )}
         {FILTERS.filter((f) => f.key === 'all' || counts[f.key] > 0).map((f) => {
-          const on = s.filter === f.key;
+          const on = !only && s.filter === f.key;
           const count = counts[f.key];
           return (
             <button
               key={f.key}
               type="button"
-              onClick={() => act.set({ filter: f.key })}
+              onClick={() => {
+                if (only) pools.act.showAll();
+                act.set({ filter: f.key });
+              }}
               aria-pressed={on}
               style={{ height: 28, padding: '0 10px', display: 'inline-flex', alignItems: 'center', gap: 6, border: 0, borderRadius: t.segItemRadius, fontSize: 12.5, ...seg(on) }}
             >
@@ -178,6 +195,7 @@ export function ExpiredBanner() {
 function Row({ o }: { o: Org }) {
   const { s, act } = useStore();
   const { t, selBg, inspBg, inspRing } = useUi();
+  const { members } = usePools();
   const sel = !!s.selected[o.username];
   const insp = s.inspect === o.username;
   const live = liveStatus(s, o);
@@ -216,6 +234,7 @@ function Row({ o }: { o: Org }) {
             {s.settings.activeUsername === o.username && <Chip solid>Active</Chip>}
             {o.isDefault && s.settings.showCommands && <Chip>CLI default</Chip>}
             {o.isDevHubDefault && <Chip>Dev Hub</Chip>}
+            {members.has(o.username) && <Chip>In pool</Chip>}
           </span>
           <span style={{ fontSize: 12, color: t.text2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{o.username}</span>
         </span>

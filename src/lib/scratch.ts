@@ -109,6 +109,13 @@ export function withoutFeature(list: string[], feature: string): string[] {
   return list.filter((f) => featureBase(f).toLowerCase() !== base);
 }
 
+/** Turns a feature on or off. A listed feature that takes a number starts at 1. */
+export function toggledFeatures(list: string[], name: string): string[] {
+  if (chosen(list, featureBase(name))) return withoutFeature(list, name);
+  const entry = !name.includes(':') && findFeature(name)?.number ? `${name}:1` : name;
+  return withFeature(list, entry);
+}
+
 /** The chosen entry for a listed feature, like MaxCustomLabels:5, or undefined when it isn't chosen. */
 export function chosen(list: string[], name: string): string | undefined {
   const base = name.toLowerCase();
