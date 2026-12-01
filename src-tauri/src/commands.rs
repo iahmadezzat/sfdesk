@@ -14,9 +14,9 @@ use std::time::Duration;
 use tauri::{AppHandle, Emitter, State};
 use zeroize::Zeroizing;
 
-type R<T> = Result<T, SfError>;
+pub(crate) type R<T> = Result<T, SfError>;
 
-const QUICK: Duration = Duration::from_secs(90);
+pub(crate) const QUICK: Duration = Duration::from_secs(90);
 const LONG: Duration = Duration::from_secs(15 * 60);
 
 pub struct AppState {
@@ -67,7 +67,7 @@ fn join_err(e: impl std::fmt::Display) -> SfError {
     SfError::Invalid(format!("Internal error: {e}"))
 }
 
-async fn get_sf(state: &AppState) -> R<Sf> {
+pub(crate) async fn get_sf(state: &AppState) -> R<Sf> {
     let mut cached = state.sf.lock().await;
     if let Some(s) = cached.as_ref() {
         return Ok(s.clone());
@@ -80,7 +80,7 @@ async fn get_sf(state: &AppState) -> R<Sf> {
     Ok(found)
 }
 
-fn args(list: &[&str]) -> Vec<String> {
+pub(crate) fn args(list: &[&str]) -> Vec<String> {
     list.iter().map(|s| s.to_string()).collect()
 }
 
@@ -369,10 +369,10 @@ pub fn org_login_cancel(state: State<'_, AppState>) -> R<()> {
 }
 
 /// A file sfDesk writes for one sf run (a scratch org definition, a query), removed afterwards.
-struct TempFile(PathBuf);
+pub(crate) struct TempFile(PathBuf);
 
 impl TempFile {
-    fn write(prefix: &str, ext: &str, text: &str) -> R<Self> {
+    pub(crate) fn write(prefix: &str, ext: &str, text: &str) -> R<Self> {
         use std::io::Write;
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -393,7 +393,7 @@ impl TempFile {
         Ok(file)
     }
 
-    fn arg(&self) -> String {
+    pub(crate) fn arg(&self) -> String {
         self.0.to_string_lossy().into_owned()
     }
 }
@@ -1118,7 +1118,7 @@ pub async fn apex_run(
 /// Asks the org what it is, once per session. An org that can't be asked (no
 /// access to its Organization record, say) counts as production and isn't
 /// remembered, so the next run asks again.
-async fn org_class(state: &AppState, s: &Sf, target: &str) -> R<guard::OrgClass> {
+pub(crate) async fn org_class(state: &AppState, s: &Sf, target: &str) -> R<guard::OrgClass> {
     if let Some(known) = state.org_classes.lock().map_err(join_err)?.get(target) {
         return Ok(known.clone());
     }

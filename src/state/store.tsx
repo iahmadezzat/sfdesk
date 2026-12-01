@@ -12,8 +12,8 @@ import { DEFAULT_BUTTONS, DEFAULT_SETTINGS, errorText, isSfError, type AppUpdate
 export type FirstRun = 'checking' | 'missing' | 'locate' | 'installing' | 'done' | 'found';
 export type AddEnv = 'prod' | 'sandbox' | 'custom';
 export type Pop = 'picker' | 'upd' | 'settings' | 'recent' | null;
-export type View = 'connections' | 'query' | 'graphql' | 'apex';
-const VIEWS: readonly View[] = ['connections', 'query', 'graphql', 'apex'];
+export type View = 'connections' | 'query' | 'graphql' | 'apex' | 'logs' | 'tests' | 'org';
+const VIEWS: readonly View[] = ['connections', 'query', 'graphql', 'apex', 'logs', 'tests', 'org'];
 
 export interface AppUpdState {
   state: 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'restarting' | 'current' | 'error';
@@ -227,6 +227,28 @@ export const cmd = {
   apex: (target: string) => `sf apex run --file script.apex --target-org ${target} --debug-level DETAIL --json`,
   signIn: (target: string) => `sf org display --target-org ${target} --verbose --json`,
   importOne: (alias: string | null) => `sf org login sfdx-url --sfdx-url-file sign-in.txt${alias ? ` --alias ${alias}` : ''} --json`,
+  logs: (target: string) => `sf data query --query "SELECT Id, LogUser.Name, Operation, Status, DurationMilliseconds, LogLength, StartTime FROM ApexLog ORDER BY StartTime DESC" --target-org ${target} --use-tooling-api --json`,
+  log: (target: string, id: string) => `sf apex get log --log-id ${id} --target-org ${target} --json`,
+  logsDelete: (target: string) => `sf api request rest "services/data/v60.0/composite/sobjects?ids=…" --method DELETE --target-org ${target} --json`,
+  recordsDelete: (target: string) => `sf api request rest "services/data/v60.0/composite/sobjects?ids=…&allOrNone=false" --method DELETE --target-org ${target} --json`,
+  traces: (target: string) => `sf data query --query "SELECT Id, TracedEntityId, StartDate, ExpirationDate FROM TraceFlag WHERE LogType = 'USER_DEBUG'" --target-org ${target} --use-tooling-api --json`,
+  traceStart: (target: string) => `sf data create record --sobject TraceFlag --values "TracedEntityId=… LogType=USER_DEBUG …" --use-tooling-api --target-org ${target} --json`,
+  traceStop: (target: string, id: string) => `sf data delete record --sobject TraceFlag --record-id ${id} --use-tooling-api --target-org ${target} --json`,
+  users: (target: string) => `sf data query --query "SELECT Id, Name, Username FROM User WHERE IsActive = true …" --target-org ${target} --json`,
+  testClasses: (target: string) => `sf data query --query "SELECT Id, Name, Body FROM ApexClass WHERE NamespacePrefix = null" --target-org ${target} --use-tooling-api --json`,
+  testRun: (target: string, classes: string[], all: boolean) =>
+    `sf apex run test --target-org ${target} ${all ? '--test-level RunLocalTests' : `--test-level RunSpecifiedTests ${classes.map((c) => `--class-names ${c}`).join(' ')}`} --code-coverage --json`,
+  testProgress: (target: string, id: string) => `sf data query --query "SELECT ApexClass.Name, Status FROM ApexTestQueueItem WHERE ParentJobId = '${id}'" --target-org ${target} --json`,
+  testResult: (target: string, id: string) => `sf apex get test --test-run-id ${id} --code-coverage --target-org ${target} --json`,
+  testAbort: (target: string) => `sf apex run --file stop-test-run.apex --target-org ${target} --json`,
+  testRuns: (target: string) => `sf data query --query "SELECT AsyncApexJobId, StartTime, Status FROM ApexTestRunResult ORDER BY StartTime DESC LIMIT 25" --target-org ${target} --json`,
+  coverage: (target: string) => `sf data query --query "SELECT ApexClassOrTrigger.Name, NumLinesCovered, NumLinesUncovered FROM ApexCodeCoverageAggregate" --target-org ${target} --use-tooling-api --json`,
+  coverageOf: (target: string, id: string) => `sf data query --query "SELECT Coverage FROM ApexCodeCoverageAggregate WHERE ApexClassOrTriggerId = '${id}'" --target-org ${target} --use-tooling-api --json`,
+  orgOverview: (target: string) =>
+    `sf data query --query "SELECT Id, Name, OrganizationType, InstanceName, IsSandbox, TrialExpirationDate, NamespacePrefix, LanguageLocaleKey, DefaultLocaleSidKey, TimeZoneSidKey, CreatedDate, City, State, Country, FiscalYearStartMonth FROM Organization" --target-org ${target} --json`,
+  orgLimits: (target: string) => `sf org list limits --target-org ${target} --json`,
+  orgLicenses: (target: string) => `sf data query --query "SELECT Id, Name, Status, TotalLicenses, UsedLicenses FROM UserLicense ORDER BY Name" --target-org ${target} --json`,
+  orgPackages: (target: string) => `sf package installed list --target-org ${target} --json`,
 };
 
 export interface Actions {
@@ -282,6 +304,11 @@ export interface Actions {
    */
   runApex(o: Org, code: string, confirmed: string | null): Promise<Ran>;
   cancelApex(): void;
+  /**
+   * Runs one of the Debug Logs or Apex Tests calls on a connection, by its username.
+   * `quiet` leaves the last-command line alone, for calls that repeat (a run's progress).
+   */
+  tool(o: Org, line: string, call: (b: Backend, target: string) => Promise<Ran>, quiet?: boolean): Promise<Ran>;
   /** Saves a file in Downloads. Returns the file name, or null if it failed (a toast says why). */
   saveFile(name: string, ext: SaveKind, content: string): Promise<string | null>;
   /** Saves a table as an Excel workbook in Downloads. Returns the file name, or null if it failed. */
@@ -1006,6 +1033,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         } catch (e) {
           if (isSfError(e) && e.kind === 'production') set({ last: null });
           else failed(line, e);
+          throw e;
+        }
+      },
+
+      async tool(o, line, call, quiet) {
+        if (!quiet) started(line);
+        try {
+          const r = await call(b(), o.username);
+          if (!quiet) {
+            record(r);
+            touch(o.username);
+          }
+          return r;
+        } catch (e) {
+          if (!quiet || (isSfError(e) && e.kind === 'notFound')) failed(line, e);
           throw e;
         }
       },

@@ -1,8 +1,11 @@
 mod chrome;
 mod commands;
+mod devtools;
 mod guard;
 mod icon;
 mod install;
+mod orginfo;
+mod records;
 mod settings;
 mod sf;
 mod transfer;
@@ -72,6 +75,27 @@ pub fn run() {
             commands::connections_open,
             commands::connections_import,
             commands::connections_close,
+            devtools::logs_list,
+            devtools::log_body,
+            devtools::logs_delete,
+            devtools::trace_list,
+            devtools::trace_start,
+            devtools::trace_stop,
+            devtools::users_find,
+            devtools::test_classes,
+            devtools::test_run,
+            devtools::test_progress,
+            devtools::test_result,
+            devtools::test_abort,
+            devtools::test_runs,
+            devtools::coverage_list,
+            devtools::coverage_detail,
+            records::records_delete,
+            records::records_delete_stop,
+            orginfo::org_overview,
+            orginfo::org_limits,
+            orginfo::org_licenses,
+            orginfo::org_packages,
             commands::settings_get,
             commands::settings_set,
         ])

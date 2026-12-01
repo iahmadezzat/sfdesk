@@ -31,10 +31,22 @@ describe('Apex autocomplete', () => {
   it('offers methods of system classes', () => {
     const c = at('System.deb|');
     expect(c?.items[0].label).toBe('debug(msg)');
-    expect(c?.items[0].insert).toBe('debug()');
-    expect(c?.items[0].back).toBe(1);
+    // A statement of its own ends with a semicolon; the caret goes inside the parentheses.
+    expect(c?.items[0].insert).toBe('debug();');
+    expect(c?.items[0].back).toBe(2);
     expect(c?.from).toBe(7);
     expect(labels('UserInfo.getUs|')).toContain('getUserId()');
+  });
+
+  it('ends a statement with a semicolon, but not inside an expression', () => {
+    const first = (t: string) => at(t)?.items[0];
+    expect(first('List<Account> rows;\nInteger n = rows.si|')).toMatchObject({ insert: 'size();', back: 1 });
+    expect(first('if (ok) {\n  System.deb|\n}')?.insert).toBe('debug();');
+    expect(first('List<Account> rows;\nfor (Integer i = 0; i < rows.si|')?.insert).toBe('size()');
+    expect(first('List<Account> rows;\nSystem.debug(rows.si|')?.insert).toBe('size()');
+    expect(first('List<Account> rows;\nInteger n = rows.si|) + 1;')?.insert).toBe('size()');
+    expect(first('List<Account> rows;\nSet<Integer> s = new Set<Integer>{ rows.si|')?.insert).toBe('size()');
+    expect(first('List<Account> rows;\nrows.add(new Account());\nrows.cl|')?.insert).toBe('clear();');
   });
 
   it('offers the fields of a record variable and of related records', () => {

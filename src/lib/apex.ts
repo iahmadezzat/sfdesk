@@ -53,6 +53,8 @@ export interface LogEntry {
   /** Index in the log, for keys. */
   n: number;
   time: string | null;
+  /** Nanoseconds since the transaction started, from the time stamp. */
+  ns: number | null;
   event: string | null;
   /** The Apex line, for events that name one. */
   line: number | null;
@@ -62,7 +64,7 @@ export interface LogEntry {
   text: string;
 }
 
-const STAMP = /^(\d{2}:\d{2}:\d{2}\.\d{1,3}) \(\d+\)\|([A-Z_]+)(?:\|(.*))?$/;
+const STAMP = /^(\d{2}:\d{2}:\d{2}\.\d{1,3}) \((\d+)\)\|([A-Z_]+)(?:\|(.*))?$/;
 
 /**
  * Splits a debug log into entries. Each entry starts with a time stamp and an
@@ -77,7 +79,7 @@ export function parseLog(log: string): LogEntry[] {
     const m = STAMP.exec(raw);
     if (m) {
       stamped = true;
-      const [, time, event, rest = ''] = m;
+      const [, time, nanos, event, rest = ''] = m;
       let line: number | null = null;
       let level: string | null = null;
       let text = rest;
@@ -90,11 +92,11 @@ export function parseLog(log: string): LogEntry[] {
           text = d[3];
         }
       }
-      out.push({ n: out.length, time, event, line, level, text });
+      out.push({ n: out.length, time, ns: Number(nanos), event, line, level, text });
     } else if (stamped && out.length) {
       out[out.length - 1].text += `\n${raw}`;
     } else if (raw.trim()) {
-      out.push({ n: out.length, time: null, event: null, line: null, level: null, text: raw });
+      out.push({ n: out.length, time: null, ns: null, event: null, line: null, level: null, text: raw });
     }
   }
   // A log ends with a line break, which leaves an empty continuation behind.

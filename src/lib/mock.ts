@@ -9,7 +9,10 @@
 
 import type { Backend } from './backend';
 import { mockDescribe, mockObjects, mockQuery } from './mock-query';
+import { mockDeleteRecords, withoutDeleted } from './mock-records';
 import { mockApex, mockGraphql } from './mock-scripts';
+import { classId, COVERED, FAILURES, mockLines, mockLogBody, mockLogs, mockSource, mockUsers, ORG_ONLY, TEST_CLASSES, triggerId, type MockLog } from './mock-devtools';
+import { mockLicenses, mockLimits, mockOverview, mockPackages } from './mock-orginfo';
 import { DAY, type RawOrg } from './orgs';
 import { oneLine } from './soql';
 import type { ImportItem } from './transfer';
@@ -91,6 +94,59 @@ export function mockBackend(): Backend {
   let importing: ImportItem[] = [];
   let scratchCancelled = false;
   let queryCancelled = false;
+  // Records deleted from the Query page, per connection.
+  const deletedRecords = new Map<string, Set<string>>();
+  const deletedOf = (o: MockOrg) => {
+    if (!deletedRecords.has(o.username)) deletedRecords.set(o.username, new Set());
+    return deletedRecords.get(o.username) as Set<string>;
+  };
+  let deleteStopped = false;
+
+  // Debug logs, trace flags and test runs, per connection.
+  const logs = new Map<string, MockLog[]>();
+  const logsOf = (o: MockOrg) => {
+    if (!logs.has(o.username)) logs.set(o.username, mockLogs(o.username));
+    return logs.get(o.username) as MockLog[];
+  };
+  const traces = new Map<string, { id: string; userId: string; user: string; username: string; start: string; expires: string; level: string }[]>();
+  const tracesOf = (o: MockOrg) => {
+    if (!traces.has(o.username)) {
+      const u = mockUsers(o.username);
+      const now = Date.now();
+      traces.set(o.username, [
+        { id: '7tf5j00000Trc01AAC', userId: u[1].id, user: u[1].name, username: u[1].username, start: new Date(now - 18 * 60_000).toISOString(), expires: new Date(now + 42 * 60_000).toISOString(), level: 'sfDesk_Standard' },
+        { id: '7tf5j00000Trc02AAC', userId: u[4].id, user: u[4].name, username: u[4].username, start: new Date(now - 30 * 3_600_000).toISOString(), expires: new Date(now - 6 * 3_600_000).toISOString(), level: 'SFDC_DevConsole' },
+      ]);
+    }
+    return traces.get(o.username) as { id: string; userId: string; user: string; username: string; start: string; expires: string; level: string }[];
+  };
+  const runs = new Map<string, { classes: string[]; started: number; aborted: number | null; user: string }>([
+    // The two earlier runs the history lists, so they open like real ones.
+    ['7075j00000Past1AAA', { classes: TEST_CLASSES.map((c) => c.name), started: Date.now() - 3 * 3_600_000, aborted: null, user: '' }],
+    ['7075j00000Past2AAA', { classes: ['AccountRollupBatchTest', 'BillingCalloutTest', 'OpportunityServiceTest'], started: Date.now() - 26 * 3_600_000, aborted: null, user: '' }],
+  ]);
+  /** Where a pretend run is: each class takes a moment, a few at a time. */
+  const runState = (runId: string) => {
+    const r = runs.get(runId) ?? fail('That test run isn\u2019t in this org.');
+    const elapsed = Date.now() - r.started;
+    const queue = r.classes.map((name, i) => {
+      const begins = 900 + Math.floor(i / 3) * 1700;
+      const ends = begins + 1500 + (i % 3) * 350;
+      const stopped = r.aborted !== null && r.aborted < r.started + ends;
+      const status = stopped && (r.aborted as number) < r.started + begins ? 'Aborted' : elapsed >= ends && !stopped ? (name === 'BillingCalloutTest' || name === 'OpportunityServiceTest' ? 'Failed' : 'Completed') : stopped ? 'Aborted' : elapsed >= begins ? 'Processing' : 'Queued';
+      return { classId: classId(name), class: name, status, detail: status === 'Failed' ? '(1/' + (TEST_CLASSES.find((c) => c.name === name)?.methods.length ?? 1) + ') failed' : '' };
+    });
+    const results = queue
+      .filter((q) => q.status === 'Completed' || q.status === 'Failed')
+      .flatMap((q) =>
+        (TEST_CLASSES.find((c) => c.name === q.class)?.methods ?? []).map((m, j) => {
+          const f = FAILURES[`${q.class}.${m}`];
+          return { class: q.class, method: m, outcome: f ? 'Fail' : 'Pass', runTime: 40 + ((q.class.length * 37 + j * 211) % 1900), message: f?.message ?? null, stackTrace: f?.stack ?? null };
+        }),
+      );
+    return { queue, results, run: r };
+  };
+  const coverageItems = () => [...COVERED, ...ORG_ONLY].map((c) => ({ ...c, id: c.trigger ? triggerId(c.name) : classId(c.name) }));
 
   const ran = async (command: string, ms: number, result: unknown = null): Promise<Ran> => {
     await wait(ms);
@@ -306,7 +362,7 @@ export function mockBackend(): Backend {
         throw e;
       }
       touch(o);
-      return { command: cmd, ms, result: mockQuery(q, tooling) };
+      return { command: cmd, ms, result: tooling ? mockQuery(q, tooling) : withoutDeleted(mockQuery(q, tooling), deletedOf(o)) };
     },
     dataQueryCancel: async () => {
       queryCancelled = true;
@@ -367,6 +423,200 @@ export function mockBackend(): Backend {
     },
     apexCancel: async () => {
       queryCancelled = true;
+    },
+    async logsList(target, limit) {
+      needCli();
+      const o = signedIn(target);
+      const all = logsOf(o);
+      const bytes = all.reduce((n, l) => n + l.size, 0) + 214_000_000;
+      return ran(`sf data query --query "SELECT Id, LogUserId, LogUser.Name, Operation, Request, Application, Status, DurationMilliseconds, LogLength, StartTime, Location FROM ApexLog ORDER BY StartTime DESC LIMIT ${limit}" --target-org ${target} --use-tooling-api --json`, 900, {
+        logs: all.slice(0, limit),
+        total: all.length,
+        bytes,
+      });
+    },
+    async logBody(target, id) {
+      needCli();
+      const o = signedIn(target);
+      const l = logsOf(o).find((x) => x.id === id) ?? fail('No log found with that id.');
+      return ran(`sf apex get log --log-id ${id} --target-org ${target} --json`, 700, { log: mockLogBody(l) });
+    },
+    async logsDelete(target, ids) {
+      needCli();
+      const o = signedIn(target);
+      const gone = new Set(ids);
+      logs.set(o.username, logsOf(o).filter((l) => !gone.has(l.id)));
+      return ran(`sf api request rest "services/data/v60.0/composite/sobjects?ids=${ids.slice(0, 2).join(',')}…" --method DELETE --target-org ${target} --json`, 600 + ids.length * 8, { deleted: ids, failed: [] });
+    },
+    async recordsDelete(target, ids, onProgress) {
+      needCli();
+      const o = signedIn(target);
+      deleteStopped = false;
+      const started = Date.now();
+      const result = await mockDeleteRecords(deletedOf(o), ids, onProgress, () => deleteStopped);
+      const requests = Math.ceil(ids.length / 200);
+      return {
+        command: `sf api request rest "services/data/v60.0/composite/sobjects?ids=${ids[0]}${ids.length > 1 ? ',…' : ''}&allOrNone=false" --method DELETE --target-org ${target} --json${requests > 1 ? `   (${requests} requests of up to 200 records)` : ''}`,
+        ms: Date.now() - started,
+        result,
+      };
+    },
+    recordsDeleteStop: async () => {
+      deleteStopped = true;
+    },
+    async traceList(target) {
+      needCli();
+      const o = signedIn(target);
+      return ran(`sf data query --query "SELECT Id, TracedEntityId, StartDate, ExpirationDate, DebugLevelId FROM TraceFlag WHERE LogType = 'USER_DEBUG' ORDER BY ExpirationDate DESC" --target-org ${target} --use-tooling-api --json`, 600, tracesOf(o));
+    },
+    async traceStart(target, userId, minutes, level) {
+      needCli();
+      const o = signedIn(target);
+      const u = mockUsers(o.username).find((x) => x.id === userId) ?? fail('That user isn\u2019t in this org.');
+      const list = tracesOf(o);
+      const now = Date.now();
+      const name = level === 'debug' ? 'sfDesk_DebugOnly' : level === 'finest' ? 'sfDesk_Everything' : 'sfDesk_Standard';
+      const existing = list.find((f) => f.userId === userId);
+      const flag = { id: existing?.id ?? `7tf5j00000Trc${String(list.length + 1).padStart(2, '0')}AAC`, userId, user: u.name, username: u.username, start: new Date(now).toISOString(), expires: new Date(now + minutes * 60_000).toISOString(), level: name };
+      traces.set(o.username, [flag, ...list.filter((f) => f.userId !== userId)]);
+      return ran(`sf data ${existing ? 'update' : 'create'} record --sobject TraceFlag --values "…" --use-tooling-api --target-org ${target} --json`, 1100, { id: flag.id, expires: flag.expires });
+    },
+    async traceStop(target, id) {
+      needCli();
+      const o = signedIn(target);
+      traces.set(o.username, tracesOf(o).filter((f) => f.id !== id));
+      return ran(`sf data delete record --sobject TraceFlag --record-id ${id} --use-tooling-api --target-org ${target} --json`, 600, { id, success: true });
+    },
+    async usersFind(target, search) {
+      needCli();
+      const o = signedIn(target);
+      const q = search.trim().toLowerCase();
+      const list = mockUsers(o.username).filter((u) => !q || u.name.toLowerCase().includes(q) || u.username.toLowerCase().includes(q));
+      return ran(`sf data query --query "SELECT Id, Name, Username, Profile.Name, LastLoginDate FROM User WHERE IsActive = true …" --target-org ${target} --json`, 450, list);
+    },
+    async testClasses(target) {
+      needCli();
+      signedIn(target);
+      return ran(`sf data query --query "SELECT Id, Name, Body FROM ApexClass WHERE NamespacePrefix = null ORDER BY Name" --target-org ${target} --use-tooling-api --json`, 1400, {
+        classes: TEST_CLASSES.map((c) => ({ id: classId(c.name), name: c.name, methods: c.methods.length })),
+        allClasses: 61,
+      });
+    },
+    async testRun(target, classes, all) {
+      needCli();
+      const o = signedIn(target);
+      const names = all ? TEST_CLASSES.map((c) => c.name) : classes;
+      if (!names.length) fail('Pick the test classes to run.');
+      const runId = `7075j00000Run${String(runs.size + 1).padStart(2, '0')}AAA`.slice(0, 18);
+      runs.set(runId, { classes: names, started: Date.now(), aborted: null, user: o.username });
+      return ran(`sf apex run test --target-org ${target} --test-level ${all ? 'RunLocalTests' : `RunSpecifiedTests ${names.map((n) => `--class-names ${n}`).join(' ')}`} --code-coverage --json`, 1200, { testRunId: runId });
+    },
+    async testProgress(target, runId) {
+      needCli();
+      signedIn(target);
+      const { queue, results } = runState(runId);
+      return ran(`sf data query --query "SELECT Id, ApexClassId, ApexClass.Name, Status, ExtendedStatus FROM ApexTestQueueItem WHERE ParentJobId = '${runId}'" --target-org ${target} --json`, 500, { queue, results });
+    },
+    async testResult(target, runId) {
+      needCli();
+      signedIn(target);
+      const { queue, results, run } = runState(runId);
+      const ran_ = new Set(queue.filter((q) => q.status !== 'Aborted').map((q) => q.class.replace(/Test$/, '')));
+      const coverage = COVERED.filter((c) => [...ran_].some((r) => c.name.startsWith(r) || r.startsWith(c.name.replace(/Controller$|Handler$/, '')))).map((c) => {
+        const cid = c.trigger ? triggerId(c.name) : classId(c.name);
+        const lines = mockLines(mockSource(c.name, !!c.trigger), c.pct);
+        const map: Record<string, number> = {};
+        lines.covered.forEach((n) => (map[n] = 1));
+        lines.uncovered.forEach((n) => (map[n] = 0));
+        const total = lines.covered.length + lines.uncovered.length;
+        return { id: cid, name: c.name, totalLines: total, totalCovered: lines.covered.length, coveredPercent: Math.floor((lines.covered.length / total) * 100), lines: map };
+      });
+      const failing = results.filter((r) => r.outcome === 'Fail').length;
+      const totalLines = coverage.reduce((n, c) => n + c.totalLines, 0);
+      const coveredLines = coverage.reduce((n, c) => n + c.totalCovered, 0);
+      const exec = results.reduce((n, r) => n + r.runTime, 0);
+      return ran(`sf apex get test --test-run-id ${runId} --code-coverage --target-org ${target} --json`, 1500, {
+        summary: {
+          outcome: failing ? 'Failed' : 'Passed',
+          testsRan: results.length,
+          passing: results.length - failing,
+          failing,
+          skipped: 0,
+          passRate: `${results.length ? Math.round(((results.length - failing) / results.length) * 100) : 0}%`,
+          failRate: `${results.length ? Math.round((failing / results.length) * 100) : 0}%`,
+          testStartTime: new Date(run.started).toISOString(),
+          testExecutionTime: `${exec} ms`,
+          testTotalTime: `${exec + 4100} ms`,
+          commandTime: '812 ms',
+          orgWideCoverage: '78%',
+          testRunCoverage: `${totalLines ? Math.round((coveredLines / totalLines) * 100) : 0}%`,
+          testRunId: runId,
+          username: run.user,
+        },
+        tests: results,
+        coverage,
+      });
+    },
+    async testAbort(target, runId) {
+      needCli();
+      signedIn(target);
+      const r = runs.get(runId) ?? fail('That test run isn\u2019t in this org.');
+      r.aborted = Date.now();
+      return ran(`sf apex run --file stop-test-run.apex --target-org ${target} --json`, 900, { success: true, compiled: true });
+    },
+    async testRuns(target) {
+      needCli();
+      const o = signedIn(target);
+      const now = Date.now();
+      const past = [
+        { id: '7075j00000Past1AAA', start: new Date(now - 3 * 3_600_000).toISOString(), end: new Date(now - 3 * 3_600_000 + 412_000).toISOString(), status: 'Completed', classes: 12, classesDone: 12, methods: 38, methodsDone: 38, failed: 0, testTime: 41_200, allTests: true, user: 'Alex Morgan' },
+        { id: '7075j00000Past2AAA', start: new Date(now - 26 * 3_600_000).toISOString(), end: new Date(now - 26 * 3_600_000 + 96_000).toISOString(), status: 'Completed', classes: 3, classesDone: 3, methods: 11, methodsDone: 11, failed: 2, testTime: 9_800, allTests: false, user: 'Maya Chen' },
+      ];
+      const mine = [...runs.entries()].filter(([, r]) => r.user === o.username).map(([rid, r]) => {
+        const st = runState(rid);
+        const done = st.queue.every((q) => ['Completed', 'Failed', 'Aborted'].includes(q.status));
+        return { id: rid, start: new Date(r.started).toISOString(), end: done ? new Date().toISOString() : null, status: done ? (r.aborted ? 'Aborted' : 'Completed') : 'Processing', classes: r.classes.length, classesDone: st.queue.filter((q) => ['Completed', 'Failed', 'Aborted'].includes(q.status)).length, methods: st.results.length, methodsDone: st.results.length, failed: st.results.filter((x) => x.outcome === 'Fail').length, testTime: null, allTests: r.classes.length === TEST_CLASSES.length, user: 'Alex Morgan' };
+      });
+      return ran(`sf data query --query "SELECT AsyncApexJobId, StartTime, … FROM ApexTestRunResult ORDER BY StartTime DESC LIMIT 25" --target-org ${target} --json`, 700, [...mine.reverse(), ...past]);
+    },
+    async coverageList(target) {
+      needCli();
+      signedIn(target);
+      return ran(`sf data query --query "SELECT ApexClassOrTriggerId, ApexClassOrTrigger.Name, NumLinesCovered, NumLinesUncovered FROM ApexCodeCoverageAggregate" --target-org ${target} --use-tooling-api --json`, 1100, {
+        orgWide: 78,
+        items: coverageItems().map((c) => {
+          const lines = mockLines(mockSource(c.name, !!c.trigger), c.pct);
+          return { id: c.id, name: c.name, trigger: !!c.trigger, covered: lines.covered.length, uncovered: lines.uncovered.length };
+        }),
+      });
+    },
+    async coverageDetail(target, cid) {
+      needCli();
+      signedIn(target);
+      const c = coverageItems().find((x) => x.id === cid) ?? fail('That class isn\u2019t in the org any more.');
+      const body = mockSource(c.name, !!c.trigger);
+      const lines = mockLines(body, c.pct);
+      return ran(`sf data query --query "SELECT Coverage FROM ApexCodeCoverageAggregate WHERE ApexClassOrTriggerId = '${cid}'" --target-org ${target} --use-tooling-api --json`, 800, { name: c.name, body, ...lines });
+    },
+    async orgOverview(target) {
+      needCli();
+      const o = signedIn(target);
+      return ran(`sf data query --query "SELECT Id, Name, OrganizationType, InstanceName, IsSandbox, … FROM Organization" --target-org ${target} --json`, 900, mockOverview(o));
+    },
+    async orgLimits(target) {
+      needCli();
+      const o = signedIn(target);
+      return ran(`sf org list limits --target-org ${target} --json`, 1200, mockLimits(o));
+    },
+    async orgLicenses(target) {
+      needCli();
+      const o = signedIn(target);
+      return ran(`sf data query --query "SELECT Id, Name, Status, TotalLicenses, UsedLicenses FROM UserLicense ORDER BY Name" --target-org ${target} --json`, 1000, mockLicenses(o));
+    },
+    async orgPackages(target) {
+      needCli();
+      const o = signedIn(target);
+      return ran(`sf package installed list --target-org ${target} --json`, 1300, mockPackages(o));
     },
     async saveFile(name, ext, content) {
       // The preview downloads the file the way a browser does.

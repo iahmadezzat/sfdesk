@@ -206,6 +206,34 @@ function elementOf(type: string): string | null {
 // Completion
 // ---------------------------------------------------------------------------
 
+/**
+ * The word from `from` to `to` ends a statement: nothing follows it on its line,
+ * and no parenthesis or bracket is open since the block began. So a method
+ * chosen there gets its semicolon: "System.debug();", but not inside
+ * "for (...", "foo(bar(" or a collection initializer like "new Set<String>{".
+ * `code` is the text up to the caret with comments, strings and queries blanked.
+ */
+export function endsStatement(code: string, text: string, from: number, to: number): boolean {
+  const eol = text.indexOf('\n', to);
+  if (text.slice(to, eol < 0 ? text.length : eol).trim()) return false;
+  let depth = 0;
+  for (let i = Math.min(from, code.length) - 1; i >= 0; i--) {
+    const c = code[i];
+    if (c === ')' || c === ']') depth++;
+    else if (c === '(' || c === '[') {
+      if (!depth) return false;
+      depth--;
+    } else if (c === '}' && !depth) return true;
+    else if (c === '{' && !depth) {
+      let p = i - 1;
+      while (p >= 0 && /\s/.test(code[p])) p--;
+      // "new List<Integer>{" or "new String[]{" starts values, not a block.
+      return code[p] !== '>' && code[p] !== ']';
+    }
+  }
+  return true;
+}
+
 export function completeApex(text: string, caret: number, opts: CompleteOptions): Completion | null {
   const { where, code } = apexContext(text, caret);
   if (where.kind === 'comment' || where.kind === 'string') return null;
@@ -258,13 +286,15 @@ export function completeApex(text: string, caret: number, opts: CompleteOptions)
     p = s;
   }
 
+  const statementEnd = endsStatement(code, text, from, to);
   const finish = (items: Suggestion[]): Completion | null => {
     const ranked = items
+      .map((s) => (statementEnd && s.kind === 'method' ? { ...s, insert: `${s.insert};`, back: (s.back ?? 0) + 1 } : s))
       .map((s, i) => ({ s, i, r: score(s, prefix) }))
       .filter((x) => x.r > 0)
       .sort((a, b) => b.r - a.r || (prefix ? a.s.label.localeCompare(b.s.label, undefined, { sensitivity: 'base' }) : 0) || a.i - b.i)
       .map((x) => x.s);
-    const word = (s: Suggestion) => s.insert.replace(/\(\)$/, '');
+    const word = (s: Suggestion) => s.insert.replace(/\(\);?$/, '');
     if (ranked.length === 1 && word(ranked[0]) === prefix && !ranked[0].again) return loading ? { from, to, prefix, items: [], need: [...need], loading } : null;
     if (!ranked.length && !loading) return null;
     return { from, to, prefix, items: ranked.slice(0, 300), need: [...need], loading };

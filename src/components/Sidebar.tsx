@@ -1,5 +1,5 @@
 import { Fragment, type CSSProperties, type ReactNode } from 'react';
-import { ChevronsUpDown, Cloud, Download, Info, Menu, PanelLeft, Settings as Gear, SquareCode, SquareTerminal, Table2 } from 'lucide-react';
+import { ChevronsUpDown, Cloud, Download, Gauge, Info, Menu, PanelLeft, ScrollText, Settings as Gear, SquareCode, SquareTerminal, Table2, TestTubes } from 'lucide-react';
 import { GraphqlIcon } from './icons';
 import { useStore, type View } from '../state/store';
 import { useUi } from '../theme/theme';
@@ -7,12 +7,15 @@ import { nameBreaks } from '../lib/orgs';
 import type { WindowButtons } from '../lib/types';
 import { AppIcon, KindAvatar, StatusDot } from './ui';
 
-/** Every page, in sidebar order. Command-1 to Command-4 (Ctrl+1 to Ctrl+4 on Windows) open them. */
+/** Every page, in sidebar order. Command-1 to Command-7 (Ctrl+1 to Ctrl+7 on Windows) open them. */
 export const PAGES: { view: View; label: string; Icon: typeof Table2 }[] = [
   { view: 'connections', label: 'Connections', Icon: Cloud },
   { view: 'query', label: 'Query', Icon: Table2 },
   { view: 'graphql', label: 'GraphQL', Icon: GraphqlIcon },
   { view: 'apex', label: 'Anonymous Apex', Icon: SquareCode },
+  { view: 'logs', label: 'Debug Logs', Icon: ScrollText },
+  { view: 'tests', label: 'Apex Tests', Icon: TestTubes },
+  { view: 'org', label: 'Org Info', Icon: Gauge },
 ];
 
 /**
@@ -40,7 +43,7 @@ export function isSidebarShortcut(e: KeyboardEvent, mac: boolean): boolean {
   return mac ? e.metaKey && e.ctrlKey && e.code === 'KeyS' : e.ctrlKey && !e.metaKey && e.code === 'KeyB';
 }
 
-/** The page a Command-1…4 (Ctrl+1…4) press opens, if it is one. */
+/** The page a Command-1…7 (Ctrl+1…7) press opens, if it is one. */
 export function pageForShortcut(e: KeyboardEvent, mac: boolean): View | null {
   if (e.altKey || e.shiftKey || (mac ? !e.metaKey || e.ctrlKey : !e.ctrlKey || e.metaKey)) return null;
   const n = /^Digit([1-9])$/.exec(e.code);

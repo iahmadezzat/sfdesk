@@ -2,10 +2,11 @@
 // active connection with `sf data query`. The Tooling API switch changes the
 // object list, the field list and the query together.
 
-import { ChevronLeft, Copy, Download, History, Search, Table2 } from 'lucide-react';
+import { ChevronLeft, Copy, Download, History, Info, Search, Table2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { formatSoql } from '../lib/format';
 import { plural, relTime } from '../lib/orgs';
+import { deletable, pickedIds, rowId, withoutIds } from '../lib/records';
 import {
   addRecent,
   flattenRecords,
@@ -15,6 +16,7 @@ import {
   selectedFields,
   soqlProblem,
   sortFields,
+  sortRows,
   starterFields,
   starterQuery,
   toggleField,
@@ -30,11 +32,12 @@ import { errorText, isSfError, type Org } from '../lib/types';
 import { useStore } from '../state/store';
 import { useUi } from '../theme/theme';
 import { CodeEditor } from './CodeEditor';
-import { DataTable, ErrorAlert, MenuButton, NoConnection, PageShell, Placeholder, RunButton, ShowSaved, SignInAgain, Working, copyItems, needsSignIn, rowsText, saveItems, seconds, useTableExport, type TableFormat } from './Page';
+import { DeleteRecordsDialog, SelectionBar } from './DeleteRecords';
+import { DataTable, ErrorAlert, MenuButton, NoConnection, PageShell, Placeholder, RunButton, ShowSaved, SignInAgain, Working, copyItems, needsSignIn, rowsText, saveItems, seconds, useTableExport, type TableFormat, type TableSort } from './Page';
 import { PopHeader, Popover, SecondaryButton, Spinner, srOnly } from './ui';
 
 const STORE_KEY = 'sfdesk.query';
-/** Rows drawn in the table. Copy and Save CSV always include every row. */
+/** Rows drawn in the table. Copy, Save and Select all always cover every row. */
 const SHOW_ROWS = 500;
 /** Objects drawn in the list before typing narrows it down. */
 const SHOW_OBJECTS = 400;
@@ -81,13 +84,23 @@ function useSaved(): [Saved, (patch: Partial<Saved>) => void] {
 }
 
 interface Result {
+  /** Which run this is, so a delete that ends after a new run leaves the new results alone. */
+  run: number;
   columns: string[];
   rows: Cell[][];
+  /** The records as sf returned them, one per row, for JSON. */
+  records: Record<string, unknown>[];
   totalSize: number;
   fetched: number;
   ms: number;
   org: string;
+  /** The connection the query ran on. Deleting goes there, whatever is active now. */
+  username: string;
   object: string | null;
+  query: string;
+  tooling: boolean;
+  /** Records deleted from these results so far. */
+  deleted: number;
 }
 
 type Load<T> = { state: 'loading' } | { state: 'ready'; value: T } | { state: 'error'; error: string };
@@ -111,6 +124,8 @@ export function QueryView({ visible }: { visible: boolean }) {
   const [signInFix, setSignInFix] = useState(false);
   const [result, setResult] = useState<Result | null>(null);
   const [savedFile, setSavedFile] = useState<string | null>(null);
+  const [checked, setChecked] = useState<Set<string>>(new Set());
+  const [sort, setSort] = useState<TableSort>(null);
   const table = useTableExport(setSavedFile);
   const runId = useRef(0);
   /** The query sfDesk wrote when an object was picked; it gets the name field once the fields load. */
@@ -211,7 +226,9 @@ export function QueryView({ visible }: { visible: boolean }) {
       const records = Array.isArray(res.records) ? res.records : [];
       const { columns, rows: cells } = flattenRecords(records);
       const totalSize = typeof res.totalSize === 'number' ? res.totalSize : records.length;
-      setResult({ columns, rows: cells, totalSize, fetched: records.length, ms: r.ms, org: active.name, object: parseSelect(text)?.object ?? null });
+      setResult({ run: id, columns, rows: cells, records, totalSize, fetched: records.length, ms: r.ms, org: active.name, username: active.username, object: parseSelect(text)?.object ?? null, query: text, tooling, deleted: 0 });
+      setChecked(new Set());
+      setSort(null);
       setSavedFile(null);
       // The query worked, so a failed object list (say, before signing in again) can load now.
       if (!tooling && objects[active.username]?.state === 'error') loadObjects(active);
@@ -364,8 +381,23 @@ export function QueryView({ visible }: { visible: boolean }) {
             org={active}
             signIn={signInFix && active.kind !== 'scratch'}
             savedFile={savedFile}
-            onCopy={(as) => result && table.copy(as, result.columns, result.rows, rowsText(result.rows.length))}
-            onSave={(as) => result && table.save(as, result.object, result.columns, result.rows)}
+            onCopy={(as) => result && table.copy(as, result.columns, result.rows, rowsText(result.rows.length), result.records)}
+            onSave={(as) => result && table.save(as, result.object, result.columns, result.rows, result.records)}
+            picked={checked}
+            setPicked={setChecked}
+            sort={sort}
+            setSort={setSort}
+            onDeleted={(run, idCol, gone) => {
+              if (!gone.length) return;
+              const set = new Set(gone);
+              setResult((p) => {
+                if (!p || p.run !== run) return p;
+                const left = withoutIds(p.rows, p.records, idCol, set);
+                const n = p.rows.length - left.rows.length;
+                return { ...p, ...left, totalSize: Math.max(0, p.totalSize - n), fetched: Math.max(0, p.fetched - n), deleted: p.deleted + n };
+              });
+              setChecked((prev) => new Set([...prev].filter((x) => !set.has(x))));
+            }}
           />
         </div>
       </div>
@@ -633,6 +665,11 @@ function Results({
   savedFile,
   onCopy,
   onSave,
+  picked,
+  setPicked,
+  sort,
+  setSort,
+  onDeleted,
 }: {
   result: Result | null;
   running: boolean;
@@ -642,9 +679,32 @@ function Results({
   savedFile: string | null;
   onCopy: (as: TableFormat) => void;
   onSave: (as: TableFormat) => void;
+  picked: Set<string>;
+  setPicked: (next: Set<string>) => void;
+  sort: TableSort;
+  setSort: (next: TableSort) => void;
+  onDeleted: (run: number, idCol: number, ids: string[]) => void;
 }) {
+  const { s } = useStore();
   const { t, mac } = useUi();
+  const [deleting, setDeleting] = useState<{ run: number; ids: string[]; hidden: number; unfetched: number } | null>(null);
   const count = result ? (result.columns.length ? result.rows.length : result.totalSize) : 0;
+
+  // Deleting goes to the connection the results came from, and only for records of one Data API object.
+  const from = result ? (s.orgs.find((o) => o.username === result.username) ?? null) : null;
+  const can = useMemo(() => (result ? deletable(result) : null), [result]);
+  const idCol = can?.ok && from ? can.idCol : -1;
+  const allIds = useMemo(() => (result && idCol >= 0 ? [...new Set(result.rows.map((r) => rowId(r, idCol)).filter((x): x is string => x !== null))] : []), [result, idCol]);
+  // The rows the table draws, in its order, so the bar can say how many picked rows it doesn't show.
+  const drawn = useMemo(() => {
+    if (!result || idCol < 0) return new Set<string>();
+    const order = sort ? sortRows(result.rows, sort.col, sort.dir) : result.rows;
+    return new Set(order.slice(0, SHOW_ROWS).map((r) => rowId(r, idCol)).filter((x): x is string => x !== null));
+  }, [result, idCol, sort]);
+  const ids = useMemo(() => (result && idCol >= 0 ? pickedIds(result.rows, idCol, picked) : []), [result, idCol, picked]);
+  const hidden = ids.filter((id) => !drawn.has(id)).length;
+  const allDrawn = drawn.size > 0 && [...drawn].every((id) => picked.has(id));
+  const hint = can && !can.ok && result?.rows.length ? can.hint : null;
 
   const status = running ? (
     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
@@ -654,6 +714,7 @@ function Results({
   ) : result ? (
     <span>
       <strong style={{ color: t.text, fontWeight: 600 }}>{rowsText(count)}</strong> from {result.org} · {seconds(result.ms)}
+      {result.deleted > 0 && ` · ${result.deleted.toLocaleString()} deleted`}
       {result.columns.length > 0 && result.rows.length > SHOW_ROWS && ` · showing the first ${SHOW_ROWS}. Copy or save to get all of them.`}
       {result.totalSize > result.fetched && result.fetched > 0 && ` · Salesforce found ${result.totalSize.toLocaleString()}; sf fetched the first ${result.fetched.toLocaleString()}.`}
     </span>
@@ -663,12 +724,18 @@ function Results({
     <section aria-label="Results" style={{ flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column', gap: 8, padding: '12px 18px 12px' }}>
       {running && <Working />}
       {(status || result) && (
-        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px 10px', minHeight: 28, fontSize: 12.5, color: t.text2 }}>
+        <div style={{ flex: '0 0 auto', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px 10px', minHeight: 28, fontSize: 12.5, color: t.text2 }}>
           <span role="status" style={{ flex: '1 1 240px', minWidth: 0 }}>
             {status}
           </span>
-          {result && !running && result.columns.length > 0 && (
-            <span style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+          {result && !running && result.columns.length > 0 && result.rows.length > 0 && (
+            <span style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+              {hint && (
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, marginRight: 4, fontSize: 12, color: t.text2 }}>
+                  <Info size={13} strokeWidth={2} aria-hidden />
+                  {hint}
+                </span>
+              )}
               {savedFile && <ShowSaved />}
               <MenuButton Icon={Copy} label="Copy" items={copyItems(onCopy)} />
               <MenuButton Icon={Download} label="Save" items={saveItems(onSave)} />
@@ -677,6 +744,18 @@ function Results({
         </div>
       )}
       {error && !running && <ErrorAlert action={signIn ? <SignInAgain org={org} /> : undefined}>{error}</ErrorAlert>}
+      {result && !running && can?.ok && ids.length > 0 && (
+        <SelectionBar
+          object={can.object}
+          count={ids.length}
+          hidden={hidden}
+          allDrawn={allDrawn}
+          total={allIds.length}
+          onSelectAll={() => setPicked(new Set(allIds))}
+          onClear={() => setPicked(new Set())}
+          onDelete={() => setDeleting({ run: result.run, ids, hidden, unfetched: ids.length === allIds.length ? Math.max(0, result.totalSize - result.fetched) : 0 })}
+        />
+      )}
 
       {(result || !error || running) && (
         <div style={{ flex: '1 1 auto', minHeight: 0, overflow: 'auto', borderRadius: t.cardRadius, border: `1px solid ${t.divider}` }}>
@@ -699,10 +778,26 @@ function Results({
             ) : (
               <Placeholder>No rows match this query.</Placeholder>
             )
+          ) : !result.rows.length ? (
+            <Placeholder>{result.deleted > 0 ? 'You deleted every record in these results.' : 'No rows match this query.'}</Placeholder>
           ) : (
-            <DataTable columns={result.columns} rows={result.rows} max={SHOW_ROWS} />
+            <DataTable columns={result.columns} rows={result.rows} max={SHOW_ROWS} sort={sort} onSort={setSort} pick={idCol >= 0 ? { keyOf: (r) => rowId(r, idCol), picked, onChange: setPicked } : undefined} />
           )}
         </div>
+      )}
+      {deleting && result && from && can?.ok && (
+        <DeleteRecordsDialog
+          org={from}
+          object={can.object}
+          ids={deleting.ids}
+          columns={result.columns}
+          rows={result.rows}
+          idCol={can.idCol}
+          hidden={deleting.hidden}
+          unfetched={deleting.unfetched}
+          onClose={() => setDeleting(null)}
+          onDeleted={(gone) => onDeleted(deleting.run, can.idCol, gone)}
+        />
       )}
     </section>
   );

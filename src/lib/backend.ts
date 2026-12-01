@@ -44,6 +44,35 @@ export interface Backend {
   /** On a production org it runs only when `confirmed` names that org; otherwise it fails with kind 'production'. */
   apexRun(target: string, code: string, confirmed: string | null): Promise<Ran>;
   apexCancel(): Promise<void>;
+  /** The newest debug logs, with the org's log count and total size. */
+  logsList(target: string, limit: number): Promise<Ran>;
+  logBody(target: string, id: string): Promise<Ran>;
+  logsDelete(target: string, ids: string[]): Promise<Ran>;
+  /** Deletes Data API records by id, 200 per request. Result: {deleted, failed: [{id, message}], stopped, skipped}. */
+  recordsDelete(target: string, ids: string[], onProgress?: (done: number, total: number) => void): Promise<Ran>;
+  /** Stops a running records delete before its next batch. */
+  recordsDeleteStop(): Promise<void>;
+  /** Who has debug logs turned on, and until when. */
+  traceList(target: string): Promise<Ran>;
+  traceStart(target: string, userId: string, minutes: number, level: string): Promise<Ran>;
+  traceStop(target: string, id: string): Promise<Ran>;
+  usersFind(target: string, search: string): Promise<Ran>;
+  testClasses(target: string): Promise<Ran>;
+  /** Starts a test run in the org; the result is its id. */
+  testRun(target: string, classes: string[], all: boolean): Promise<Ran>;
+  testProgress(target: string, runId: string): Promise<Ran>;
+  testResult(target: string, runId: string): Promise<Ran>;
+  testAbort(target: string, runId: string): Promise<Ran>;
+  testRuns(target: string): Promise<Ran>;
+  coverageList(target: string): Promise<Ran>;
+  coverageDetail(target: string, id: string): Promise<Ran>;
+  /** The org's details (edition, instance, locale…) and the release it runs. */
+  orgOverview(target: string): Promise<Ran>;
+  /** The org's limits: [{name, max, remaining}]. */
+  orgLimits(target: string): Promise<Ran>;
+  /** User and permission set licenses, active users per profile, and users who haven't signed in for 90 days. */
+  orgLicenses(target: string): Promise<Ran>;
+  orgPackages(target: string): Promise<Ran>;
   /** Saves a CSV, JSON or log file in the Downloads folder and returns its file name. */
   saveFile(name: string, ext: SaveKind, content: string): Promise<string>;
   /** Saves a table as an Excel workbook (.xlsx) in the Downloads folder and returns its file name. */
@@ -136,6 +165,34 @@ async function tauriBackend(): Promise<Backend> {
     graphqlCancel: () => invoke('graphql_cancel'),
     apexRun: (target, code, confirmed) => invoke('apex_run', { target, code, confirmed }),
     apexCancel: () => invoke('apex_cancel'),
+    logsList: (target, limit) => invoke('logs_list', { target, limit }),
+    logBody: (target, id) => invoke('log_body', { target, id }),
+    logsDelete: (target, ids) => invoke('logs_delete', { target, ids }),
+    async recordsDelete(target, ids, onProgress) {
+      const stop = await listen<{ done: number; total: number }>('records-delete-progress', (e) => onProgress?.(e.payload.done, e.payload.total));
+      try {
+        return await invoke<Ran>('records_delete', { target, ids });
+      } finally {
+        stop();
+      }
+    },
+    recordsDeleteStop: () => invoke('records_delete_stop'),
+    traceList: (target) => invoke('trace_list', { target }),
+    traceStart: (target, userId, minutes, level) => invoke('trace_start', { target, userId, minutes, level }),
+    traceStop: (target, id) => invoke('trace_stop', { target, id }),
+    usersFind: (target, search) => invoke('users_find', { target, search }),
+    testClasses: (target) => invoke('test_classes', { target }),
+    testRun: (target, classes, all) => invoke('test_run', { target, classes, all }),
+    testProgress: (target, runId) => invoke('test_progress', { target, runId }),
+    testResult: (target, runId) => invoke('test_result', { target, runId }),
+    testAbort: (target, runId) => invoke('test_abort', { target, runId }),
+    testRuns: (target) => invoke('test_runs', { target }),
+    coverageList: (target) => invoke('coverage_list', { target }),
+    coverageDetail: (target, id) => invoke('coverage_detail', { target, id }),
+    orgOverview: (target) => invoke('org_overview', { target }),
+    orgLimits: (target) => invoke('org_limits', { target }),
+    orgLicenses: (target) => invoke('org_licenses', { target }),
+    orgPackages: (target) => invoke('org_packages', { target }),
     saveFile: (name, ext, content) => invoke('save_file', { name, ext, content }),
     saveXlsx: (name, sheet, columns, rows) => invoke('save_xlsx', { name, sheet, columns, rows }),
     revealSaved: () => invoke('reveal_saved'),

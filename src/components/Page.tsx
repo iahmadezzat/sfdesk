@@ -4,6 +4,7 @@
 import { ArrowDown, ArrowUp, ChevronDown, FolderOpen, Play, Square, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { KINDS } from '../lib/orgs';
+import { jsonText, keyRange, recordsJson, rowsJson } from '../lib/records';
 import { cellText, resultName, sortRows, toCsv, toTsv, type Cell } from '../lib/soql';
 import { errorText, isSfError, type Org } from '../lib/types';
 import { useStore } from '../state/store';
@@ -305,19 +306,83 @@ export function ShowSaved() {
   );
 }
 
-/** A results table with sortable columns. Draws the first `max` rows. */
-export function DataTable({ columns, rows, max }: { columns: string[]; rows: Cell[][]; max: number }) {
-  const { t } = useUi();
-  const [sort, setSort] = useState<{ col: number; dir: 'asc' | 'desc' } | null>(null);
-  useEffect(() => setSort(null), [rows]);
+export type TableSort = { col: number; dir: 'asc' | 'desc' } | null;
+
+/** Checkboxes on a table's rows, keyed by something unique in each row, like a record Id. */
+export interface RowPicker {
+  /** The row's key, or null when the row can't be picked. */
+  keyOf: (row: Cell[]) => string | null;
+  picked: ReadonlySet<string>;
+  onChange: (next: Set<string>) => void;
+}
+
+/**
+ * A results table with sortable columns. Draws the first `max` rows. The sort is the
+ * table's own unless `onSort` is given. With `pick`, each row gets a checkbox: the
+ * header one picks the drawn rows, and Shift-click picks a run of them.
+ */
+export function DataTable({ columns, rows, max, sort: sortIn, onSort, pick }: { columns: string[]; rows: Cell[][]; max: number; sort?: TableSort; onSort?: (s: TableSort) => void; pick?: RowPicker }) {
+  const { t, selBg } = useUi();
+  const [ownSort, setOwnSort] = useState<TableSort>(null);
+  useEffect(() => setOwnSort(null), [rows]);
+  const sort = onSort ? (sortIn ?? null) : ownSort;
+  const setSort = onSort ?? setOwnSort;
   const sorted = useMemo(() => (sort ? sortRows(rows, sort.col, sort.dir) : rows), [rows, sort]);
   const shown = sorted.slice(0, max);
+  const keys = pick ? shown.map(pick.keyOf) : [];
+  const pickable = keys.filter((k): k is string => k !== null);
+  const pickedShown = pick ? pickable.filter((k) => pick.picked.has(k)).length : 0;
+  const allShown = pickable.length > 0 && pickedShown === pickable.length;
+  const allBox = useRef<HTMLInputElement | null>(null);
+  const anchor = useRef<number | null>(null);
+  useEffect(() => {
+    if (allBox.current) allBox.current.indeterminate = pickedShown > 0 && !allShown;
+  });
+  useEffect(() => {
+    anchor.current = null;
+  }, [rows, sort]);
+  const toggle = (i: number, shift: boolean) => {
+    const key = keys[i];
+    if (!pick || !key) return;
+    const on = !pick.picked.has(key);
+    const next = new Set(pick.picked);
+    for (const k of shift && anchor.current !== null ? keyRange(keys, anchor.current, i) : [key]) {
+      if (on) next.add(k);
+      else next.delete(k);
+    }
+    anchor.current = i;
+    pick.onChange(next);
+  };
+  const toggleShown = () => {
+    if (!pick) return;
+    const next = new Set(pick.picked);
+    for (const k of pickable) {
+      if (allShown) next.delete(k);
+      else next.add(k);
+    }
+    pick.onChange(next);
+  };
   const th: CSSProperties = { position: 'sticky', top: 0, zIndex: 1, padding: 0, background: t.dlgFootSticky, borderBottom: `1px solid ${t.divider}`, textAlign: 'left', fontWeight: 500, whiteSpace: 'nowrap' };
   const td: CSSProperties = { maxWidth: 320, padding: '5px 12px', borderBottom: `1px solid ${t.divider}`, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', verticalAlign: 'top' };
+  const box: CSSProperties = { display: 'block', width: 14, height: 14, margin: 0, accentColor: t.accent };
   return (
     <table style={{ borderCollapse: 'separate', borderSpacing: 0, minWidth: '100%', fontSize: 12.5, userSelect: 'text', WebkitUserSelect: 'text' }}>
       <thead>
         <tr>
+          {pick && (
+            <th scope="col" style={{ ...th, width: 1, padding: '0 2px 0 12px' }}>
+              <input
+                ref={allBox}
+                type="checkbox"
+                checked={allShown}
+                disabled={!pickable.length}
+                onChange={toggleShown}
+                aria-label={rows.length > shown.length ? `Select the ${shown.length.toLocaleString()} rows shown` : 'Select all rows'}
+                title={rows.length > shown.length ? `Select the ${shown.length.toLocaleString()} rows shown` : 'Select all rows'}
+                style={box}
+              />
+            </th>
+          )}
           <th scope="col" style={{ ...th, width: 1, padding: '6px 10px', color: t.text2, fontSize: 11.5 }}>
             <span style={srOnly}>Row</span>
           </th>
@@ -343,56 +408,82 @@ export function DataTable({ columns, rows, max }: { columns: string[]; rows: Cel
         </tr>
       </thead>
       <tbody>
-        {shown.map((r, ri) => (
-          <tr key={ri}>
-            <td style={{ ...td, padding: '5px 10px', color: t.text2, fontSize: 11.5, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{ri + 1}</td>
-            {r.map((v, ci) => {
-              const text = cellText(v);
-              return (
-                <td key={ci} title={text.length > 30 ? text : undefined} style={{ ...td, color: v === null ? t.text2 : t.text, fontVariantNumeric: typeof v === 'number' ? 'tabular-nums' : undefined, textAlign: typeof v === 'number' ? 'right' : 'left' }}>
-                  {v === null ? '' : text}
+        {shown.map((r, ri) => {
+          const key = pick ? keys[ri] : null;
+          const on = !!key && !!pick?.picked.has(key);
+          return (
+            <tr key={ri} className={pick ? 'od-row' : undefined} data-state={on ? 'selected' : undefined} style={on ? { background: selBg } : undefined}>
+              {pick && (
+                <td style={{ ...td, padding: '5px 2px 5px 12px' }}>
+                  {key && (
+                    <input
+                      type="checkbox"
+                      checked={on}
+                      onChange={() => {}}
+                      onClick={(e) => toggle(ri, e.shiftKey)}
+                      aria-label={`Select row ${ri + 1}`}
+                      style={{ ...box, marginTop: 1 }}
+                    />
+                  )}
                 </td>
-              );
-            })}
-          </tr>
-        ))}
+              )}
+              <td style={{ ...td, padding: '5px 10px', color: t.text2, fontSize: 11.5, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{ri + 1}</td>
+              {r.map((v, ci) => {
+                const text = cellText(v);
+                return (
+                  <td key={ci} title={text.length > 30 ? text : undefined} style={{ ...td, color: v === null ? t.text2 : t.text, fontVariantNumeric: typeof v === 'number' ? 'tabular-nums' : undefined, textAlign: typeof v === 'number' ? 'right' : 'left' }}>
+                    {v === null ? '' : text}
+                  </td>
+                );
+              })}
+            </tr>
+          );
+        })}
       </tbody>
     </table>
   );
 }
 
-export type TableFormat = 'excel' | 'csv';
+export type TableFormat = 'excel' | 'csv' | 'json';
 
 export const copyItems = (onCopy: (as: TableFormat) => void): MenuItem[] => [
   { label: 'Copy for Excel', onPick: () => onCopy('excel') },
   { label: 'Copy as CSV', onPick: () => onCopy('csv') },
+  { label: 'Copy as JSON', onPick: () => onCopy('json') },
 ];
 
 export const saveItems = (onSave: (as: TableFormat) => void): MenuItem[] => [
   { label: 'Save as Excel (.xlsx)', onPick: () => onSave('excel') },
   { label: 'Save as CSV', onPick: () => onSave('csv') },
+  { label: 'Save as JSON', onPick: () => onSave('json') },
 ];
 
 /**
  * Copy and Save for a table of results. "For Excel" copies tab-separated text, which
  * pastes into Excel, Numbers or Google Sheets as cells; saving as Excel writes a
- * workbook with each value as its own type.
+ * workbook with each value as its own type. JSON is an array of records: built from
+ * `records` (the query's own records) when given, otherwise from the rows, with
+ * dotted columns nested.
  */
 export function useTableExport(onSaved: (file: string) => void) {
   const { act } = useStore();
   const copy = useCopy();
+  const json = (columns: string[], rows: Cell[][], records?: readonly unknown[]) => jsonText(records ? recordsJson(records) : rowsJson(columns, rows));
   return {
-    copy(as: TableFormat, columns: string[], rows: Cell[][], what: string) {
+    copy(as: TableFormat, columns: string[], rows: Cell[][], what: string, records?: readonly unknown[]) {
       if (as === 'excel') copy(toTsv(columns, rows), `${what} for Excel`);
+      else if (as === 'json') copy(json(columns, rows, records), `${what} as JSON`);
       else copy(toCsv(columns, rows), `${what} as CSV`);
     },
-    async save(as: TableFormat, object: string | null, columns: string[], rows: Cell[][]) {
+    async save(as: TableFormat, object: string | null, columns: string[], rows: Cell[][], records?: readonly unknown[]) {
       const name = resultName(object, new Date());
       const file =
         as === 'excel'
           ? await act.saveXlsx(name, object ?? 'Results', columns, rows)
-          : // The byte order mark tells Excel the file is UTF-8, so accents and other scripts show correctly.
-            await act.saveFile(name, 'csv', `﻿${toCsv(columns, rows)}`);
+          : as === 'json'
+            ? await act.saveFile(name, 'json', json(columns, rows, records))
+            : // The byte order mark tells Excel the file is UTF-8, so accents and other scripts show correctly.
+              await act.saveFile(name, 'csv', `﻿${toCsv(columns, rows)}`);
       if (file) onSaved(file);
     },
   };

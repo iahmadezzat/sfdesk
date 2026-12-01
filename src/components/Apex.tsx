@@ -584,7 +584,8 @@ function LogPanel({
 
 const LEVEL_TONE: Record<string, 'red' | 'amber' | 'slate' | 'gray' | 'green'> = { ERROR: 'red', WARN: 'amber', INFO: 'slate', DEBUG: 'gray', FINE: 'gray', FINER: 'gray', FINEST: 'gray' };
 
-function DebugLines({ entries, onGoTo }: { entries: LogEntry[]; onGoTo: (l: number, c: number) => void }) {
+/** System.debug lines: time, line, level and message. With `onGoTo`, the line is a button that goes there in the script. */
+export function DebugLines({ entries, onGoTo }: { entries: LogEntry[]; onGoTo?: (l: number, c: number) => void }) {
   const { t, tone } = useUi();
   return (
     <ol style={{ listStyle: 'none', margin: 0, padding: '4px 0', fontSize: 12.5, userSelect: 'text', WebkitUserSelect: 'text' }}>
@@ -593,7 +594,9 @@ function DebugLines({ entries, onGoTo }: { entries: LogEntry[]; onGoTo: (l: numb
         return (
           <li key={e.n} style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '4px 12px', borderBottom: `1px solid ${t.divider}` }}>
             <span style={{ flex: '0 0 auto', width: 74, fontFamily: t.mono, fontSize: 11.5, lineHeight: '20px', color: t.text2 }}>{e.time}</span>
-            {e.line !== null ? (
+            {e.line !== null && !onGoTo ? (
+              <span style={{ flex: '0 0 auto', width: 52, fontSize: 11.5, lineHeight: '20px', color: t.text2 }}>Line {e.line}</span>
+            ) : e.line !== null && onGoTo ? (
               <button type="button" className="od-act" onClick={() => onGoTo(e.line ?? 1, 1)} title={`Go to line ${e.line}`} style={{ flex: '0 0 auto', width: 52, height: 20, padding: '0 4px', border: 0, borderRadius: 4, background: 'transparent', color: t.accentText, fontSize: 11.5, fontWeight: 600, textAlign: 'left' }}>
                 Line {e.line}
               </button>
@@ -609,8 +612,14 @@ function DebugLines({ entries, onGoTo }: { entries: LogEntry[]; onGoTo: (l: numb
   );
 }
 
-function FullLog({ entries }: { entries: LogEntry[] }) {
+/** The whole log, colored by event. `focus` scrolls to that entry and marks it. */
+export function FullLog({ entries, focus }: { entries: LogEntry[]; focus?: number | null }) {
   const { t, dark } = useUi();
+  const box = useRef<HTMLPreElement | null>(null);
+  useEffect(() => {
+    if (focus === null || focus === undefined) return;
+    box.current?.querySelector(`[data-n="${focus}"]`)?.scrollIntoView({ block: 'center' });
+  }, [focus, entries]);
   const color = (event: string | null) => {
     if (!event) return t.text2;
     if (event === 'USER_DEBUG') return t.accentText;
@@ -621,9 +630,9 @@ function FullLog({ entries }: { entries: LogEntry[] }) {
     return t.text2;
   };
   return (
-    <pre style={{ margin: 0, padding: '8px 12px', fontFamily: t.mono, fontSize: 12, lineHeight: 1.55, color: t.text, userSelect: 'text', WebkitUserSelect: 'text', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+    <pre ref={box} style={{ margin: 0, padding: '8px 12px', fontFamily: t.mono, fontSize: 12, lineHeight: 1.55, color: t.text, userSelect: 'text', WebkitUserSelect: 'text', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
       {entries.map((e) => (
-        <div key={e.n} style={{ background: e.event === 'FATAL_ERROR' ? (dark ? 'rgba(255,69,58,0.12)' : 'rgba(224,68,58,0.07)') : undefined }}>
+        <div key={e.n} data-n={e.n} style={{ background: e.n === focus ? t.selBg : e.event === 'FATAL_ERROR' || e.event === 'EXCEPTION_THROWN' ? (dark ? 'rgba(255,69,58,0.12)' : 'rgba(224,68,58,0.07)') : undefined, borderRadius: e.n === focus ? 4 : undefined }}>
           {e.time && <span style={{ color: t.text2 }}>{e.time} </span>}
           {e.event && <span style={{ color: color(e.event), fontWeight: e.event === 'USER_DEBUG' || e.event === 'FATAL_ERROR' ? 700 : 500 }}>{e.event}</span>}
           {e.event ? (e.text ? ` ${e.event === 'USER_DEBUG' ? `[${e.line ?? ''}] ${e.level} ${e.text}` : e.text}` : '') : <span style={{ color: t.text2 }}>{e.text}</span>}

@@ -127,6 +127,8 @@ export function CodeEditor({ id, label, value, onChange, onRun, placeholder, hei
   const [active, setActive] = useState(0);
   const [at, setAt] = useState<{ top: number; left: number; above: boolean } | null>(null);
   const accepting = useRef(false);
+  /** Where the line starts on which a suggestion last added ")" or ";", so typing them steps over. */
+  const autoTail = useRef<number | null>(null);
   const [scrolled, setScrolled] = useState(0);
 
   const comp = open && complete ? complete(value, caret) : null;
@@ -182,6 +184,7 @@ export function CodeEditor({ id, label, value, onChange, onRun, placeholder, hei
     insertText(el, comp.from, comp.to, text, onChange);
     accepting.current = false;
     const pos = comp.from + text.length - (s.back ?? 0);
+    autoTail.current = /[);]$/.test(text) && s.back ? el.value.lastIndexOf('\n', pos - 1) + 1 : null;
     el.setSelectionRange(pos, pos);
     setCaret(pos);
     setOpen(!!s.again);
@@ -286,6 +289,27 @@ export function CodeEditor({ id, label, value, onChange, onRun, placeholder, hei
               setCaret(el.selectionStart);
               setOpen(true);
               return;
+            }
+            // After a suggestion added "();", typing ")" or ";" steps over the one it added,
+            // and Enter starts the next line after the ";" rather than before it.
+            if ((e.key === ')' || e.key === ';' || (e.key === 'Enter' && !showList)) && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && autoTail.current !== null) {
+              const at = el.selectionStart;
+              const eol = el.value.indexOf('\n', at);
+              const end = eol < 0 ? el.value.length : eol;
+              const rest = el.value.slice(at, end);
+              if (at === el.selectionEnd && el.value.lastIndexOf('\n', at - 1) + 1 === autoTail.current && (rest === ')' || rest === ');' || rest === ';')) {
+                if (e.key === 'Enter') {
+                  autoTail.current = null;
+                  el.setSelectionRange(end, end);
+                } else if (rest[0] === e.key) {
+                  e.preventDefault();
+                  if (rest.length === 1) autoTail.current = null;
+                  el.setSelectionRange(at + 1, at + 1);
+                  setCaret(at + 1);
+                  setOpen(false);
+                  return;
+                }
+              }
             }
             if (showList && items.length) {
               const move = (n: number) => {
