@@ -29,6 +29,8 @@
 There is no release yet. The first one will appear here automatically.
 <!-- download:end -->
 
+The Mac app is signed and notarized, so it opens without a warning. The Windows installers aren't code-signed yet, so the first time Windows may show a SmartScreen notice: choose **More info**, then **Run anyway**.
+
 The app updates itself: it checks once a day, or whenever you press **Check for updates** in the About window (ⓘ in the sidebar) or ⌘K.
 
 ## What it does
@@ -158,7 +160,7 @@ Press **Add connection**, choose where you sign in (production, sandbox or your 
 
 ### Run a query
 
-Pick the connection to work with at the top of the sidebar. Open **Query** (⌘3, or Ctrl+3 on Windows), click an object or type SOQL with autocomplete, and press **Run**. The rows show in a table you can sort, copy for Excel, or save as a workbook or CSV. The query is colored in the theme you pick in Settings.
+Pick the connection to work with at the top of the sidebar. Open **Query** (⌘3, or Ctrl+3 on Windows), click an object or type SOQL with autocomplete, and press **Run**. The rows show in a table you can sort, copy for Excel, or save as a workbook or CSV. The query is colored in the code colors you pick in Settings → Appearance.
 
 <p align="center">
   <img src="docs/screenshots/query-macos.webp" width="900" alt="The Query page in dark mode on macOS: a colored SOQL query on Account and 50 rows of results with name, industry, annual revenue and owner.">
@@ -261,7 +263,7 @@ The full history is in [CHANGELOG.md](CHANGELOG.md) and on the [releases page](h
 
 ## Building from source
 
-You need [Node.js](https://nodejs.org) 20 or later and [Rust](https://rustup.rs) 1.80 or later. On Linux, also install the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/).
+You need [Node.js](https://nodejs.org) 20.19 or 22.12 or later, and [Rust](https://rustup.rs) 1.92 or later. On Linux, also install the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/).
 
 ```sh
 npm install
@@ -273,9 +275,11 @@ To work on the interface without building the app, run `npm run dev` and open ht
 
 | Option | Effect |
 | --- | --- |
+| `?view=query` | Open that page (`connections`, `schema`, `query`, `graphql`, `data`, `apex`, `tests`, `logs`, `deploy`, `analyzer`, `packages` or `org`) |
 | `?platform=mac` or `?platform=windows` | Show that platform's look |
 | `?theme=light`, `dark` or `colorful` | Start in that theme |
 | `?accent=grape` | Start with that accent color |
+| `?code=dracula` | Start with those code colors |
 | `?firstrun=1` | Start as if the Salesforce CLI isn't installed |
 | `?empty=1` | Start with no connections |
 | `?cmds=1` | Start with *Show sf commands* on |
@@ -294,9 +298,12 @@ cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings &
 | --- | --- |
 | `src/` | The interface: React and TypeScript |
 | `src/lib/orgs.ts` | Turns `sf org list` output into what the app shows |
+| `src/lib/soql-complete.ts`, `soql-lint.ts` | SOQL autocomplete, and the checks that underline mistakes as you type |
+| `src/lib/highlight.ts`, `code-themes.ts` | Code colors for Apex, SOQL and GraphQL, and the color themes |
 | `src/lib/backend.ts` | The only place the interface talks to the Rust core |
 | `src-tauri/src/sf.rs` | Finds `sf`, runs it safely, removes secrets from its sign-in output |
 | `src-tauri/src/commands.rs` | The fixed list of actions the window may ask for |
+| `src-tauri/src/pools.rs` | Scratch org pools: filling them and handing out orgs |
 | `src-tauri/src/transfer.rs` | The connections file for export and import, and its password lock |
 | `src-tauri/src/devtools.rs` | Debug logs, trace flags, Apex test runs and code coverage |
 | `src-tauri/src/analyzer.rs` | Salesforce Code Analyzer: engines, rules, its config file, runs and reports |
@@ -310,6 +317,7 @@ cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings &
 | `src-tauri/src/dataio.rs` | Reading CSV and Excel files, checking their rows, and Bulk API loads and exports |
 | `src-tauri/src/guard.rs` | Checks with the org itself whether it is production before Apex runs |
 | `src-tauri/src/install.rs` | First-run download and signature check of the CLI installer |
+| `src-tauri/src/net.rs` | The few web requests sfDesk makes itself: the CLI's latest version and its installer |
 | `docs/` | The release test plan and the screenshots in this README |
 | `.github/workflows/` | Checks, releases and this README's automatic sections |
 
