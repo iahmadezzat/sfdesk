@@ -6,7 +6,7 @@
 
 <p align="center">
   A friendly desktop app for the Salesforce CLI.<br>
-  Work with your orgs, data, Apex, logs and packages using buttons instead of commands, on macOS and Windows.
+  Work with your orgs, data, Apex, logs, deployments and packages using buttons instead of commands, on macOS and Windows.
 </p>
 
 <p align="center">
@@ -45,11 +45,12 @@ sfDesk shows every Salesforce org your computer is signed in to, and gives you a
 | **Anonymous Apex** | Run Apex scripts in tabs and read their debug log | ⌘6 |
 | **Apex Tests** | Run tests, follow them live and check code coverage | ⌘7 |
 | **Debug Logs** | Read and clean up logs, and turn logging on for a user | ⌘8 |
-| **Code Analyzer** | Scan a project with PMD, ESLint, RetireJS and more | ⌘9 |
-| **Packages** | Build, release and install package versions | ⌘0 |
+| **Deploy & Retrieve** | Compare your project with the org, deploy or retrieve, and follow every deployment | ⌘9 |
+| **Code Analyzer** | Scan a project with PMD, ESLint, RetireJS and more | ⌘0 |
+| **Packages** | Build, release and install package versions | |
 | **Org Info** | Check security health, limits, storage, licenses and installed packages | |
 
-Shortcuts are shown for macOS. On Windows, use Ctrl for ⌘, Alt for ⌥ and Enter for ↵. Page shortcuts follow the pages you show, so hiding Packages makes Org Info ⌘0.
+Shortcuts are shown for macOS. On Windows, use Ctrl for ⌘, Alt for ⌥ and Enter for ↵. Page shortcuts follow the pages you show: ⌘1 to ⌘9, then ⌘0 for the tenth.
 
 ### Connections
 
@@ -94,6 +95,16 @@ Production orgs ask before the first Apex run and before saving a record edit.
 - **Insights** show what matters first: the exception that stopped the run, queries in a loop, limits used and the slowest code.
 - **Turn logging on** for a user, the Automated Process user or the Platform Integration user, from 30 minutes to 24 hours. Trace one Apex class or trigger, and stop any trace with one click.
 - **Clean up** the logs you picked or all of them, and see how much of the org's 1,000 MB of log storage is used.
+
+### Deploy and retrieve
+
+- **Pick what to move** from your project or straight from the org, type by type, or open a `package.xml` from the project. Copy or save what you picked as a `package.xml`.
+- **Compare before anything changes.** sfDesk fetches the org's copy of what you picked and lists every file that is new, changed or only on one side, with a line-by-line diff. Nothing changes in the org or in your project.
+- **Deploy or validate** with the tests you need: none, the ones you name, local tests or all tests. Follow components and tests as they run, then see errors at their file and line, test failures and coverage warnings.
+- **Retrieve** writes the org's versions into your project and lists what was created and what changed.
+- **Deployment status** lists the org's recent and running deployments, from sfDesk, the CLI, change sets or any other tool, with who started each one, how long it took and what failed. Cancel one that's running, or quick deploy a validation that passed with tests in the last 10 days.
+
+Production orgs ask before a deploy or quick deploy. Validating doesn't change anything, so it doesn't ask.
 
 ### Code Analyzer
 
@@ -154,6 +165,20 @@ Open **Import & Export** (⌘5), choose what to do and the object, and drop a CS
 
 <p align="center">
   <img src="docs/screenshots/import-macos.webp" width="900" alt="The Import tab on macOS: the columns of a Contacts file matched to Contact fields, accounts found by their ERP ID, and a check that leaves out 2 of 2,480 rows, one with a bad email and one with a bad date.">
+</p>
+
+### Deploy a change
+
+Open **Deploy & Retrieve** (⌘9) and choose your project folder. Tick what to deploy, or open a `package.xml`, then press **Compare** to see each file the deploy changes, line by line. **Deploy…** can validate first and run just the tests you name, and sfDesk follows the deploy until Salesforce is done.
+
+<p align="center">
+  <img src="docs/screenshots/deploy-macos.webp" width="900" alt="The Deploy tab on macOS: seven picked components compared with a production org, with 3 changed files, 8 new to the org and 3 the same, and a line-by-line diff of PropertyController.cls with the org's version in red and the project's in green.">
+</p>
+
+**Deployment status** shows every recent deployment in the org, whoever started it. Pick one to see its errors and test failures, or quick deploy a validation that passed.
+
+<p align="center">
+  <img src="docs/screenshots/deploy-status-macos.webp" width="900" alt="The Deployment status tab in dark mode on macOS: ten recent deployments, one still running, with validations, failures and change sets, and the details of a passed validation with a Quick deploy button.">
 </p>
 
 ### Scan your code
@@ -254,6 +279,8 @@ cd src-tauri && cargo test
 | `src-tauri/src/transfer.rs` | The connections file for export and import, and its password lock |
 | `src-tauri/src/devtools.rs` | Debug logs, trace flags, Apex test runs and code coverage |
 | `src-tauri/src/analyzer.rs` | Salesforce Code Analyzer: engines, rules, its config file, runs and reports |
+| `src-tauri/src/deploy.rs` | Deploy and retrieve: metadata types, `package.xml`, comparing with the org, deploys and their status |
+| `src/lib/diff.ts` | The line-by-line diff shown when comparing files |
 | `src-tauri/src/packages.rs` | Packages, versions, builds, releases and installs from a Dev Hub |
 | `src-tauri/src/orginfo.rs` | Org details, limits, licenses, installed packages and Digital Wallet |
 | `src-tauri/src/health.rs` | The Health Check: Salesforce's score and settings, and the checks sfDesk adds |

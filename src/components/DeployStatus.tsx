@@ -268,6 +268,7 @@ export function DeployStatusView({ org, visible, refreshKey, focus, onRunning }:
     [list],
   );
 
+  const freshness = rows && rows.org === who ? (running ? 'Updating every 5 seconds' : `Updated ${ago(new Date(rows.at).toISOString(), now)}`) : '';
   const toolbar = (
     <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, padding: '0 18px 10px' }}>
       <Tabs<HistoryFilter>
@@ -284,14 +285,20 @@ export function DeployStatusView({ org, visible, refreshKey, focus, onRunning }:
       />
       <SearchField value={search} onChange={setSearch} placeholder="Find by name, person or ID" width={220} />
       <span style={{ flex: 1 }} />
-      {rows && rows.org === who && <span style={{ fontSize: 12, color: t.text2 }}>{running ? 'Updating every 5 seconds' : `Updated ${ago(new Date(rows.at).toISOString(), now)}`}</span>}
-      <IconButton label="Refresh" onClick={() => load()} disabled={loading} style={{ width: 30, height: 30, border: t.btnBorder, background: t.btnBg }}>
+      {freshness && width >= 1060 && <span style={{ fontSize: 12, color: t.text2, whiteSpace: 'nowrap' }}>{freshness}</span>}
+      <IconButton label="Refresh" title={freshness ? `Refresh. ${freshness}.` : 'Refresh'} onClick={() => load()} disabled={loading} style={{ width: 30, height: 30, border: t.btnBorder, background: t.btnBg }}>
         {loading ? <Spinner size={13} /> : <RefreshCw size={14} strokeWidth={2} />}
       </IconButton>
-      <SecondaryButton onClick={() => act.openOrg(org, 'deploys')} title={`Open Deployment Status in ${org.name}’s Setup`} style={{ height: 30, fontSize: 12.5 }}>
-        <ExternalLink size={13} strokeWidth={2} aria-hidden />
-        Open in Setup
-      </SecondaryButton>
+      {width >= 760 ? (
+        <SecondaryButton onClick={() => act.openOrg(org, 'deploys')} title={`Open Deployment Status in ${org.name}’s Setup`} style={{ height: 30, fontSize: 12.5, whiteSpace: 'nowrap' }}>
+          <ExternalLink size={13} strokeWidth={2} aria-hidden />
+          Open in Setup
+        </SecondaryButton>
+      ) : (
+        <IconButton label={`Open Deployment Status in ${org.name}’s Setup`} onClick={() => act.openOrg(org, 'deploys')} style={{ width: 30, height: 30, border: t.btnBorder, background: t.btnBg }}>
+          <ExternalLink size={14} strokeWidth={2} />
+        </IconButton>
+      )}
     </div>
   );
 

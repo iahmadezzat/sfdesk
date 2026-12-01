@@ -130,6 +130,18 @@ Needs two published releases, N and N+1.
   and without code coverage, with a key, and one that fails. Release a version
   that's ready. Install one in a scratch org, and in a production org (it asks
   once more). Create a package for a new folder and check `sfdx-project.json`.
+- [ ] Deploy & Retrieve: in a sandbox, with a real project, pick from the project,
+  from the org and from a `package.xml`, and Compare: changed, new and org-only
+  files match `sf project deploy preview`, and the diff matches the files.
+  Validate with named tests, then quick deploy it from Deployment status.
+  Deploy a change that fails to compile and one whose test fails, and check
+  the file, line and message. Retrieve a changed class and a new one, and check
+  the project's files. Save the picks as a `package.xml` and open it again. A
+  scratch org with source tracking offers Ignore conflicts. A production org
+  asks before deploying and before quick deploying, not before validating.
+- [ ] Deployment status: lists deploys started from Setup (a change set) and from
+  the CLI, follows a running one, and cancels it after asking. Open in Setup
+  opens Deployment Status.
 - [ ] Org Info, Health Check: on a production org, a sandbox and a Developer
   Edition org, the score and settings match Setup's Health Check, and Open in
   Setup opens it. The admins, Process Builder and failed job lists match Setup.
