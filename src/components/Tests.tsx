@@ -468,7 +468,10 @@ function Progress({ run, onAbort, onClear }: { run: Run; onAbort: () => void; on
   const p = progressOf(run.queue, run.live);
   const failures = run.live.filter(failedTest);
   const [, red] = tone('red');
-  const what = run.classes === null ? (run.past ? 'a run from the org' : 'all tests') : `${run.classes.length} ${run.classes.length === 1 ? 'class' : 'classes'}`;
+  // A run reopened from the history names its classes once the first check
+  // has read its queue.
+  const count = run.past ? p.classes : run.classes?.length;
+  const what = run.classes === null && !run.past ? 'all tests' : count ? `${count.toLocaleString()} ${count === 1 ? 'class' : 'classes'}` : 'tests';
   return (
     <div style={{ flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column' }}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: 14, borderBottom: `1px solid ${t.divider}` }}>
@@ -478,7 +481,7 @@ function Progress({ run, onAbort, onClear }: { run: Run; onAbort: () => void; on
             {run.phase === 'starting' ? `Starting ${what}…` : run.phase === 'finishing' ? 'Collecting results and coverage…' : run.stopping ? 'Stopping…' : `Running ${what}`}
           </strong>
           <span style={{ fontSize: 12.5, color: t.text2, fontVariantNumeric: 'tabular-nums' }}>{clock(Date.now() - run.started)}</span>
-          {run.phase === 'running' && !run.past && (
+          {run.phase === 'running' && (
             <SecondaryButton onClick={onAbort} disabled={run.stopping} style={{ height: 28, fontSize: 12.5 }}>
               <Square size={11} strokeWidth={2.4} fill="currentColor" aria-hidden />
               Stop run
