@@ -266,6 +266,17 @@ export function QueryView({ visible }: { visible: boolean }) {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible, lintNeed, active?.username, tooling, objectsLoad?.state]);
+  // A query handed over from another page, like "Query this object" in Schema: fill it in, don't run it.
+  useEffect(() => {
+    const r = s.queryRequest;
+    if (!r) return;
+    act.set({ queryRequest: null });
+    autoText.current = null;
+    save({ text: r.text, tooling: r.tooling });
+    setError(null);
+    editor.current?.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [s.queryRequest]);
 
   const run = async () => {
     if (!active || running) return;

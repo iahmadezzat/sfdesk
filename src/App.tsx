@@ -10,6 +10,7 @@ import { TestsView } from './components/Tests';
 import { OrgInfoView } from './components/OrgInfo';
 import { GraphqlView } from './components/GraphQL';
 import { QueryView } from './components/Query';
+import { SchemaView } from './components/Schema';
 import { ActivePicker, BulkBar, LastCommand, SettingsPopover, Toast, UpdatesPopover } from './components/Overlays';
 import { CommandPalette } from './components/Palette';
 import { isCommandsShortcut, isPaletteShortcut } from './lib/palette';
@@ -77,7 +78,7 @@ function Shell() {
   opened.current.add(s.view);
 
   // Control-Command-S on macOS, Ctrl+B on Windows: collapse or expand the sidebar.
-  // Command-1 to 7 (Ctrl+1 to 7) open the pages, and Command-comma (Ctrl+comma) Settings.
+  // Command-1 to 8 (Ctrl+1 to 8) open the pages, and Command-comma (Ctrl+comma) Settings.
   const collapsed = s.settings.sidebarCollapsed;
   useEffect(() => {
     if (s.firstRun) return;
@@ -271,6 +272,7 @@ function Shell() {
                 )}
                 {opened.current.has('query') && <QueryView visible={s.view === 'query'} />}
                 {opened.current.has('graphql') && <GraphqlView visible={s.view === 'graphql'} />}
+                {opened.current.has('schema') && <SchemaView visible={s.view === 'schema'} />}
                 {opened.current.has('apex') && <ApexView visible={s.view === 'apex'} />}
                 {opened.current.has('logs') && <LogsView visible={s.view === 'logs'} />}
                 {opened.current.has('tests') && <TestsView visible={s.view === 'tests'} />}
