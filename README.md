@@ -26,7 +26,17 @@
 ## Download
 
 <!-- download:start -->
-There is no release yet. The first one will appear here automatically.
+**[sfDesk v0.1.0](https://github.com/iahmadezzat/sfdesk/releases/tag/v0.1.0)**, released 2026-12-01
+
+| Your computer | Download |
+| --- | --- |
+| macOS, Apple silicon | [sfDesk_0.1.0_aarch64.dmg](https://github.com/iahmadezzat/sfdesk/releases/download/v0.1.0/sfDesk_0.1.0_aarch64.dmg) |
+| macOS, Intel | [sfDesk_0.1.0_x64.dmg](https://github.com/iahmadezzat/sfdesk/releases/download/v0.1.0/sfDesk_0.1.0_x64.dmg) |
+| Windows, x64 | [sfDesk_0.1.0_x64-setup.exe](https://github.com/iahmadezzat/sfdesk/releases/download/v0.1.0/sfDesk_0.1.0_x64-setup.exe) |
+| Windows, x64 (MSI) | [sfDesk_0.1.0_x64_en-US.msi](https://github.com/iahmadezzat/sfdesk/releases/download/v0.1.0/sfDesk_0.1.0_x64_en-US.msi) |
+| Windows, ARM | [sfDesk_0.1.0_arm64-setup.exe](https://github.com/iahmadezzat/sfdesk/releases/download/v0.1.0/sfDesk_0.1.0_arm64-setup.exe) |
+
+Not sure which Mac you have? Apple menu → About This Mac: "Apple M…" means Apple silicon.
 <!-- download:end -->
 
 The Mac app is signed and notarized, so it opens without a warning. The Windows installers aren't code-signed yet, so the first time Windows may show a SmartScreen notice: choose **More info**, then **Run anyway**.
@@ -251,7 +261,11 @@ See [SECURITY.md](SECURITY.md) for details and how to report a problem.
 ## What's new
 
 <!-- whats-new:start -->
-Release notes will appear here after the first release.
+**v0.1.0**
+
+#### Features
+
+* sfDesk, a friendly desktop app for the Salesforce CLI ([8c614f3](https://github.com/iahmadezzat/sfdesk/commit/8c614f3620bc6ceee49207b74962fc5aa4a409bc))
 <!-- whats-new:end -->
 
 The full history is in [CHANGELOG.md](CHANGELOG.md) and on the [releases page](https://github.com/iahmadezzat/sfdesk/releases).
