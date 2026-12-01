@@ -139,6 +139,7 @@ Packages are mostly for ISVs and teams that ship packages, so you can hide the p
 ### Everywhere
 
 - **⌘K** switches connection, opens an org, goes to a page, runs an action or loads something you saved.
+- **Code colors.** Every editor colors SOQL, Apex and GraphQL. Pick the colors in Settings: sfDesk, Visual Studio Code, GitHub, One Light and One Dark, Xcode and Solarized follow light and dark mode; Dracula, Monokai, Nord and Tokyo Night stay dark.
 - **Saved queries and scripts.** Every editor has a **Saved** menu (⌘S saves), plus **Format** (⇧⌥F) and **Copy**. Saved items work on any org and stay on your computer.
 - **Updates** for sfDesk and the Salesforce CLI show as a card in the sidebar, only when there is one.
 - **First run:** if the Salesforce CLI isn't installed, sfDesk downloads Salesforce's official installer, checks its signature and runs it.
@@ -157,10 +158,10 @@ Press **Add connection**, choose where you sign in (production, sandbox or your 
 
 ### Run a query
 
-Pick the connection to work with at the top of the sidebar. Open **Query** (⌘3, or Ctrl+3 on Windows), click an object or type SOQL with autocomplete, and press **Run**. The rows show in a table you can sort, copy for Excel, or save as a workbook or CSV.
+Pick the connection to work with at the top of the sidebar. Open **Query** (⌘3, or Ctrl+3 on Windows), click an object or type SOQL with autocomplete, and press **Run**. The rows show in a table you can sort, copy for Excel, or save as a workbook or CSV. The query is colored in the theme you pick in Settings.
 
 <p align="center">
-  <img src="docs/screenshots/query-macos.webp" width="900" alt="The Query page in dark mode on macOS: a SOQL query on Account and 50 rows of results with name, industry, annual revenue and owner.">
+  <img src="docs/screenshots/query-macos.webp" width="900" alt="The Query page in dark mode on macOS: a colored SOQL query on Account and 50 rows of results with name, industry, annual revenue and owner.">
 </p>
 
 ### Import a spreadsheet
@@ -183,6 +184,14 @@ Open **Deploy & Retrieve** (⌘9) and choose your project folder. Tick what to d
 
 <p align="center">
   <img src="docs/screenshots/deploy-status-macos.webp" width="900" alt="The Deployment status tab in dark mode on macOS: ten recent deployments, one still running, with validations, failures and change sets, and the details of a passed validation with a Quick deploy button.">
+</p>
+
+### Edit a class and deploy it
+
+In the project list on **Deploy & Retrieve**, press the pencil next to an Apex class or trigger. The editor completes your org's objects and fields as you type. **Save** writes the file to your project, and **Save and deploy…** sends that class alone to the org, with the tests you choose.
+
+<p align="center">
+  <img src="docs/screenshots/apex-editor-macos.webp" width="900" alt="The Apex editor on the Deploy tab on macOS: PropertyController.cls open with colored code and line numbers, completion offering the Industry picklist field of Account, and Save and Save and deploy buttons.">
 </p>
 
 ### Scan your code

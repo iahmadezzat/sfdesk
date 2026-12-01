@@ -61,8 +61,9 @@ machine, for the first-run steps.
 - [ ] Install downloads Salesforce's installer, accepts its signature, runs it, and
       sfDesk then finds `sf` without a restart. If it refuses the installer, the
       message names the signer it found: note it, so `install.rs` can match it.
-      On macOS, also note the team ID that `pkgutil --check-signature` prints
-      for `sf-arm64.pkg`, so the check can pin it.
+      On macOS the check is pinned to what `pkgutil --check-signature` printed
+      for `sf-arm64.pkg` on 2026-12-01: "Developer ID Installer: salesforce.com
+      (62J96EUJ9N)". On Windows, note the signer the message names if it refuses.
 - [ ] "Locate" accepts a pasted path to an existing `sf`.
 - [ ] With no network, the download fails with a clear message and nothing runs.
 
