@@ -13,8 +13,8 @@ import { SNIPPET_KINDS, withSnippet, type Snippet, type SnippetDraft } from '../
 export type FirstRun = 'checking' | 'missing' | 'locate' | 'installing' | 'done' | 'found';
 export type AddEnv = 'prod' | 'sandbox' | 'custom';
 export type Pop = 'picker' | 'upd' | 'settings' | 'recent' | 'saved' | null;
-export type View = 'connections' | 'schema' | 'query' | 'data' | 'graphql' | 'apex' | 'logs' | 'tests' | 'analyzer' | 'packages' | 'org';
-const VIEWS: readonly View[] = ['connections', 'schema', 'query', 'data', 'graphql', 'apex', 'logs', 'tests', 'analyzer', 'packages', 'org'];
+export type View = 'connections' | 'schema' | 'query' | 'graphql' | 'data' | 'apex' | 'logs' | 'tests' | 'analyzer' | 'packages' | 'org';
+const VIEWS: readonly View[] = ['connections', 'schema', 'query', 'graphql', 'data', 'apex', 'logs', 'tests', 'analyzer', 'packages', 'org'];
 
 export interface AppUpdState {
   state: 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'restarting' | 'current' | 'error';

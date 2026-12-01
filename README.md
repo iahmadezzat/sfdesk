@@ -40,8 +40,8 @@ sfDesk shows every Salesforce org your computer is signed in to, and gives you a
 | **Connections** | See, add and tidy up your orgs, and create scratch orgs | ⌘1 |
 | **Schema** | Browse objects, fields, relationships and record types | ⌘2 |
 | **Query** | Run SOQL, then sort, search, copy, save or delete the results | ⌘3 |
-| **Import & Export** | Load CSV or Excel files into an object, and export records | ⌘4 |
-| **GraphQL** | Run read-only GraphQL queries | ⌘5 |
+| **GraphQL** | Run read-only GraphQL queries | ⌘4 |
+| **Import & Export** | Load CSV or Excel files into an object, and export records | ⌘5 |
 | **Anonymous Apex** | Run Apex scripts in tabs and read their debug log | ⌘6 |
 | **Apex Tests** | Run tests, follow them live and check code coverage | ⌘7 |
 | **Debug Logs** | Read and clean up logs, and turn logging on for a user | ⌘8 |
@@ -150,7 +150,7 @@ Pick the connection to work with at the top of the sidebar. Open **Query** (⌘3
 
 ### Import a spreadsheet
 
-Open **Import & Export** (⌘4), choose what to do and the object, and drop a CSV or Excel file on the window. sfDesk matches the columns to fields and checks every row before anything is sent, so you see which rows have a problem and why. Press the button to load the rest, and sfDesk follows the job until Salesforce is done.
+Open **Import & Export** (⌘5), choose what to do and the object, and drop a CSV or Excel file on the window. sfDesk matches the columns to fields and checks every row before anything is sent, so you see which rows have a problem and why. Press the button to load the rest, and sfDesk follows the job until Salesforce is done.
 
 <p align="center">
   <img src="docs/screenshots/import-macos.webp" width="900" alt="The Import tab on macOS: the columns of a Contacts file matched to Contact fields, accounts found by their ERP ID, and a check that leaves out 2 of 2,480 rows, one with a bad email and one with a bad date.">
