@@ -344,7 +344,9 @@ pub async fn org_wallet(state: State<'_, AppState>, target: String) -> R<sf::Ran
         "rest",
         WALLET_ACTION,
         "--body",
-        &file.arg(),
+        // `sf api request rest` reads a file only when the path starts with
+        // `@`; anything else is sent as the body itself.
+        &format!("@{}", file.arg()),
     ]);
     a.extend(flags.iter().cloned());
     let mut shown = args(&[
@@ -353,7 +355,7 @@ pub async fn org_wallet(state: State<'_, AppState>, target: String) -> R<sf::Ran
         "rest",
         WALLET_ACTION,
         "--body",
-        "inputs.json",
+        "@inputs.json",
     ]);
     shown.extend(flags);
     let raw = s.run_raw(&a, QUICK).await;

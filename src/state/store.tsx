@@ -251,7 +251,7 @@ export const cmd = {
   orgLimits: (target: string) => `sf org list limits --target-org ${target} --json`,
   orgLicenses: (target: string) => `sf data query --query "SELECT Id, Name, Status, TotalLicenses, UsedLicenses FROM UserLicense ORDER BY Name" --target-org ${target} --json`,
   orgPackages: (target: string) => `sf package installed list --target-org ${target} --json`,
-  orgWallet: (target: string) => `sf api request rest services/data/v63.0/actions/standard/computeConsumption --method POST --body inputs.json --target-org ${target} --json`,
+  orgWallet: (target: string) => `sf api request rest services/data/v63.0/actions/standard/computeConsumption --method POST --body @inputs.json --target-org ${target} --json`,
 };
 
 export interface Actions {

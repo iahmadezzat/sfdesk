@@ -641,7 +641,7 @@ export function mockBackend(): Backend {
     async orgWallet(target) {
       needCli();
       const o = signedIn(target);
-      return ran(`sf api request rest services/data/v63.0/actions/standard/computeConsumption --method POST --body inputs.json --target-org ${target} --json`, 1400, mockWallet(o));
+      return ran(`sf api request rest services/data/v63.0/actions/standard/computeConsumption --method POST --body @inputs.json --target-org ${target} --json`, 1400, mockWallet(o));
     },
     async saveFile(name, ext, content) {
       // The preview downloads the file the way a browser does.

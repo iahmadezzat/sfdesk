@@ -2,7 +2,7 @@
 // its licenses, which packages are installed, and its Digital Wallet
 // consumption. Everything here only reads.
 
-import { ArrowDown, ArrowRight, ArrowUp, BellRing, Copy, ExternalLink, Gauge, PackageOpen, RefreshCw, TriangleAlert, UserX, Wallet as WalletIcon } from 'lucide-react';
+import { ArrowDown, ArrowRight, ArrowUp, BellRing, ChevronDown, Copy, ExternalLink, Gauge, PackageOpen, RefreshCw, TriangleAlert, UserX, Wallet as WalletIcon } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { Backend } from '../lib/backend';
 import {
@@ -214,7 +214,8 @@ export function OrgInfoView({ visible }: { visible: boolean }) {
 
   return (
     <PageShell visible={visible} title="Org Info" org={active} right={right}>
-      <div style={{ flex: '1 1 auto', minHeight: 0, overflow: 'auto', display: 'flex', flexDirection: 'column', gap: 14, padding: '0 18px 18px' }}>
+      {/* The top padding keeps focus rings on the first row inside the scroll area. */}
+      <div style={{ flex: '1 1 auto', minHeight: 0, overflow: 'auto', display: 'flex', flexDirection: 'column', gap: 14, padding: '4px 18px 18px', marginTop: -4 }}>
         {prefs.tab === 'overview' && <OverviewTab org={active} overview={overview} limits={limits} licenses={licenses} goTo={goTo} />}
         {prefs.tab === 'limits' && <LimitsTab org={active} state={limits} prefs={prefs} savePrefs={savePrefs} />}
         {prefs.tab === 'licenses' && <LicensesTab org={active} state={licenses} prefs={prefs} savePrefs={savePrefs} />}
@@ -488,12 +489,15 @@ function LicenseSummary({ state, goTo }: { state: Loaded<Licenses>; goTo: (tab: 
   );
 }
 
-/** Things worth a look in the licenses: permission set licenses running out, and idle users. */
+/** Things worth a look in the licenses: permission set licenses running out, and
+ *  idle users. A long list of licenses folds into one line until you open it. */
 function Insights({ flagged, dormant, onOpen }: { flagged: License[]; dormant: number | null; onOpen?: () => void }) {
   const { t, tone } = useUi();
-  const expiring = flagged.filter((l) => expiry(l)?.tone);
+  const [open, setOpen] = useState<Set<string>>(new Set());
+  const expiring = flagged.filter((l) => expiry(l)?.tone).sort((a, b) => (expiry(a)?.days ?? 0) - (expiry(b)?.days ?? 0) || a.name.localeCompare(b.name));
   const full = flagged.filter((l) => !expiry(l)?.tone);
-  const items: { key: string; tone: 'amber' | 'red' | 'slate'; Icon: typeof UserX; text: ReactNode }[] = [];
+  const items: { key: string; tone: 'amber' | 'red' | 'slate'; Icon: typeof UserX; text: ReactNode; more?: ReactNode }[] = [];
+  const strong = (text: string) => <strong style={{ fontWeight: 600 }}>{text}</strong>;
   if (dormant)
     items.push({
       key: 'idle',
@@ -501,39 +505,80 @@ function Insights({ flagged, dormant, onOpen }: { flagged: License[]; dormant: n
       Icon: UserX,
       text: (
         <>
-          <strong style={{ fontWeight: 600 }}>{dormant.toLocaleString()} active {dormant === 1 ? 'user hasn’t' : 'users haven’t'} signed in for 90 days or more.</strong> Freezing or deactivating them frees their licenses.
+          {strong(`${dormant.toLocaleString()} active ${dormant === 1 ? 'user hasn’t' : 'users haven’t'} signed in for 90 days or more.`)} Freezing or deactivating them frees their licenses.
         </>
       ),
     });
-  if (expiring.length)
-    items.push({
-      key: 'exp',
-      tone: expiring.some((l) => (expiry(l)?.days ?? 0) < 0) ? 'red' : 'amber',
-      Icon: TriangleAlert,
-      text: (
-        <>
-          <strong style={{ fontWeight: 600 }}>
-            {expiring
-              .map((l) => {
-                const days = expiry(l)?.days ?? 0;
-                return `${l.name} ${days < 0 ? 'expired' : 'expires'} ${dueText(days)}.`;
-              })
-              .join(' ')}
-          </strong>{' '}
-          {expiring.length === 1 ? 'Its users lose its features once it expires.' : 'Their users lose those features once they expire.'}
-        </>
-      ),
-    });
+  if (expiring.length) {
+    const daysOf = (l: License) => expiry(l)?.days ?? 0;
+    const lost = expiring.length === 1 ? 'Its users lose its features once it expires.' : 'Their users lose those features once they expire.';
+    if (expiring.length <= 2) {
+      items.push({
+        key: 'exp',
+        tone: expiring.some((l) => daysOf(l) < 0) ? 'red' : 'amber',
+        Icon: TriangleAlert,
+        text: (
+          <>
+            {strong(expiring.map((l) => `${l.name} ${daysOf(l) < 0 ? 'expired' : 'expires'} ${dueText(daysOf(l))}.`).join(' '))} {lost}
+          </>
+        ),
+      });
+    } else {
+      const expired = expiring.filter((l) => daysOf(l) < 0).length;
+      const soon = expiring.length - expired;
+      const first = expiring.find((l) => daysOf(l) >= 0);
+      const sameDay = expiring.every((l) => daysOf(l) === daysOf(expiring[0]));
+      const headline = expired
+        ? soon
+          ? `${expired.toLocaleString()} permission set ${expired === 1 ? 'license has' : 'licenses have'} expired and ${soon.toLocaleString()} more expire within 30 days.`
+          : `${expired.toLocaleString()} permission set licenses have expired.`
+        : sameDay
+          ? `${soon.toLocaleString()} permission set licenses expire ${dueText(daysOf(expiring[0]))}.`
+          : `${soon.toLocaleString()} permission set licenses expire within 30 days, the first ${first ? dueText(daysOf(first)) : ''}.`;
+      const groups = new Map<number, string[]>();
+      expiring.forEach((l) => groups.set(daysOf(l), [...(groups.get(daysOf(l)) ?? []), l.name]));
+      items.push({
+        key: 'exp',
+        tone: expired ? 'red' : 'amber',
+        Icon: TriangleAlert,
+        text: (
+          <>
+            {strong(headline)} {lost}
+          </>
+        ),
+        more: (
+          <ul style={{ margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 6 }}>
+            {[...groups.entries()].map(([days, names]) => {
+              const when = dueText(days);
+              return (
+                <li key={days}>
+                  <strong style={{ fontWeight: 600 }}>{days < 0 ? `Expired ${when}` : `Expires ${when}`}</strong>
+                  <span style={{ color: t.text2 }}> · {names.length.toLocaleString()}</span>
+                  <div>{names.join(', ')}</div>
+                </li>
+              );
+            })}
+          </ul>
+        ),
+      });
+    }
+  }
   if (full.length)
     items.push({
       key: 'full',
       tone: 'amber',
       Icon: TriangleAlert,
-      text: (
-        <>
-          <strong style={{ fontWeight: 600 }}>{full.length === 1 ? `${full[0].name} is ${licenseShare(full[0]) >= 1 ? 'full' : 'almost full'}.` : `${full.length} permission set licenses are almost full.`}</strong> {full.length === 1 ? 'No one else can be given its features until seats are freed or added.' : full.map((l) => l.name).join(', ')}
-        </>
-      ),
+      text:
+        full.length === 1 ? (
+          <>
+            {strong(`${full[0].name} is ${licenseShare(full[0]) >= 1 ? 'full' : 'almost full'}.`)} No one else can be given its features until seats are freed or added.
+          </>
+        ) : (
+          <>
+            {strong(`${full.length} permission set licenses are almost full.`)} {full.length <= 2 ? full.map((l) => l.name).join(' and ') : 'No one else can be given their features until seats are freed or added.'}
+          </>
+        ),
+      more: full.length > 2 ? <div>{full.map((l) => l.name).join(', ')}</div> : undefined,
     });
   if (!items.length) return null;
   return (
@@ -545,7 +590,30 @@ function Insights({ flagged, dormant, onOpen }: { flagged: License[]; dormant: n
             <span aria-hidden style={{ display: 'inline-flex', marginTop: 1, color: fg }}>
               <it.Icon size={14} strokeWidth={2.2} />
             </span>
-            <span style={{ flex: 1, minWidth: 0, color: t.text }}>{it.text}</span>
+            <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 8, color: t.text }}>
+              <span>{it.text}</span>
+              {it.more && open.has(it.key) && <div id={`od-insight-${it.key}`}>{it.more}</div>}
+            </span>
+            {it.more && (
+              <button
+                type="button"
+                className="od-act"
+                aria-expanded={open.has(it.key)}
+                aria-controls={`od-insight-${it.key}`}
+                onClick={() =>
+                  setOpen((p) => {
+                    const n = new Set(p);
+                    if (n.has(it.key)) n.delete(it.key);
+                    else n.add(it.key);
+                    return n;
+                  })
+                }
+                style={{ flex: '0 0 auto', display: 'inline-flex', alignItems: 'center', gap: 3, height: 22, margin: '-2px -4px -2px 0', padding: '0 6px', border: 0, borderRadius: 6, background: 'transparent', color: t.accentText, fontSize: 12.5, fontWeight: 600 }}
+              >
+                {open.has(it.key) ? 'Hide' : 'Show all'}
+                <ChevronDown size={13} strokeWidth={2.2} aria-hidden style={{ transform: open.has(it.key) ? 'rotate(180deg)' : undefined }} />
+              </button>
+            )}
             {onOpen && it.key !== 'idle' && (
               <button type="button" className="od-act" onClick={onOpen} style={{ flex: '0 0 auto', height: 22, margin: '-2px -4px -2px 0', padding: '0 6px', border: 0, borderRadius: 6, background: 'transparent', color: t.accentText, fontSize: 12.5, fontWeight: 600 }}>
                 Review

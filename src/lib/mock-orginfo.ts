@@ -230,6 +230,10 @@ export function mockLicenses(o: MockOrgRef) {
     { id: psl(10), name: 'Inbox', apiName: 'InboxPsl', status: 'Active', total: 150, used: u(37), expires: null },
     { id: psl(11), name: 'Identity Connect', apiName: 'IdentityConnect', status: 'Active', total: 0, used: 0, expires: null },
     { id: psl(12), name: 'Commerce Admin', apiName: 'CommerceAdminPsl', status: 'Active', total: 0, used: 0, expires: null },
+    { id: psl(13), name: 'Account Plans', apiName: 'AccountPlansPsl', status: 'Active', total: 40, used: u(12), expires: date(29) },
+    { id: psl(14), name: 'Sales Action Plans', apiName: 'SalesActionPlansPsl', status: 'Active', total: 40, used: u(9), expires: date(29) },
+    { id: psl(15), name: 'Pipeline Inspection', apiName: 'PipelineInspectionPsl', status: 'Active', total: 100, used: u(48), expires: date(29) },
+    { id: psl(16), name: 'OmniStudio', apiName: 'OmniStudioPsl', status: 'Active', total: 10, used: u(3), expires: date(29) },
   ];
   const profiles = [
     ['Customer Community Plus User', 1_180],
