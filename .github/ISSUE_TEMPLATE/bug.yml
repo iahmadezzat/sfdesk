@@ -13,7 +13,7 @@ body:
     id: version
     attributes:
       label: sfDesk version
-      description: Shown in the sidebar, under sfDesk.
+      description: In the About window (ⓘ at the bottom of the sidebar).
       placeholder: "0.1.0"
     validations:
       required: true
@@ -32,10 +32,10 @@ body:
     id: cli
     attributes:
       label: Salesforce CLI version
-      description: Shown in the sidebar, under Salesforce CLI.
+      description: In Settings → Advanced, under Salesforce CLI.
   - type: textarea
     id: command
     attributes:
       label: The sf command, if you know it
-      description: Turn on "Show sf commands" in Settings to see it. Please remove usernames or org IDs you'd rather not share.
+      description: Turn on "Show sf commands" in Settings → Advanced to see it. Please remove usernames or org IDs you'd rather not share.
       render: shell

@@ -353,11 +353,18 @@ Keep the updater private key safe: if it is lost, installed copies can no longer
 
 ## Contributing
 
-Ideas, bug reports and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
+Bug reports, ideas and pull requests are welcome.
+
+- **Found a problem?** [Report it](https://github.com/iahmadezzat/sfdesk/issues/new?template=bug.yml).
+- **Want something added?** [Suggest a feature](https://github.com/iahmadezzat/sfdesk/issues/new?template=idea.yml).
+- **Found a security problem?** Report it privately, as [SECURITY.md](SECURITY.md) explains, not in a public issue.
+- **Want to send code?** [CONTRIBUTING.md](CONTRIBUTING.md) covers setting up, naming pull requests and the checks to run.
 
 ## Credits
 
-sfDesk is made by [Ahmad Ezzat](https://ahmadezzat.me). Found a problem or want something added? [Report a problem](https://github.com/iahmadezzat/sfdesk/issues/new?template=bug.yml) or [request a feature](https://github.com/iahmadezzat/sfdesk/issues/new?template=idea.yml). Built with [Tauri](https://tauri.app), [React](https://react.dev) and the official [Salesforce CLI](https://developer.salesforce.com/tools/salesforcecli); icons by [Lucide](https://lucide.dev).
+sfDesk is made and maintained by [Ahmad Ezzat](https://ahmadezzat.me).
+
+It's built with [Tauri](https://tauri.app), [React](https://react.dev) and the official [Salesforce CLI](https://developer.salesforce.com/tools/salesforcecli), with icons by [Lucide](https://lucide.dev), and relies on the open-source packages listed in `package.json` and `src-tauri/Cargo.toml`. Thanks to everyone who reports problems, suggests ideas and sends pull requests.
 
 ## License
 

@@ -25,6 +25,14 @@ Every `sf` command sfDesk can run is a named function in `src-tauri/src/commands
 
 sfDesk is for people who don't live in Terminal. Buttons say what they do ("Open in browser", not "Run org open"), messages say what happened and what to do next, and `sf` commands only appear when *Show sf commands* is on.
 
+## Reporting problems
+
+Use the issue forms to [report a bug](https://github.com/iahmadezzat/sfdesk/issues/new?template=bug.yml) or [suggest a feature](https://github.com/iahmadezzat/sfdesk/issues/new?template=idea.yml). Report security problems privately, as [SECURITY.md](SECURITY.md) explains.
+
+## License
+
+By contributing, you agree that your contribution is licensed under the [Apache License 2.0](LICENSE), like the rest of sfDesk.
+
 ## Code of conduct
 
-Be kind and assume good intent. Maintainers may remove comments or contributions that aren't.
+Be kind and assume good intent. Harassment and personal attacks aren't welcome anywhere in the project, and maintainers may remove comments, issues or contributions that break this.
