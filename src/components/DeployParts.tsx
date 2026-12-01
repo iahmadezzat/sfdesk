@@ -436,13 +436,15 @@ export function DeployDetails({ info, detailsLoading }: { info: DeployInfo; deta
   const [showAll, setShowAll] = useState(false);
   const finished = deployFinished(info.status);
   const [redBg, redFg] = tone('red');
+  // Salesforce fails a deploy on coverage alone without an error message.
+  const coverageOnly = finished && info.status === 'Failed' && !info.failures.length && !info.testFailures.length && info.coverageWarnings.length > 0;
   const listStyle: CSSProperties = { display: 'flex', flexDirection: 'column', borderRadius: t.cardRadius, border: `1px solid ${t.divider}`, overflow: 'hidden' };
   const itemStyle = (i: number): CSSProperties => ({ display: 'flex', flexDirection: 'column', gap: 3, padding: '8px 12px', borderTop: i ? `1px solid ${t.divider}` : 0, fontSize: 12.5, lineHeight: 1.45, userSelect: 'text', WebkitUserSelect: 'text' });
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      {info.errorMessage && (
+      {(info.errorMessage || coverageOnly) && (
         <div role="alert" style={{ padding: '9px 12px', borderRadius: t.bannerRadius, background: redBg, color: redFg, fontSize: 13, lineHeight: 1.45, overflowWrap: 'anywhere', userSelect: 'text', WebkitUserSelect: 'text' }}>
-          {info.errorMessage}
+          {info.errorMessage || 'It failed on code coverage: the tests ran, but they don’t cover enough of the Apex it deploys. See Code coverage below.'}
         </div>
       )}
       {finished && detailsLoading && (
