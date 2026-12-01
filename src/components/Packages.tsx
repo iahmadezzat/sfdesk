@@ -3,7 +3,7 @@
 // until it's built), releasing a version, creating a package, and installing a
 // version in the active connection.
 
-import { ArrowLeft, Copy, Download, Ellipsis, FolderOpen, Hammer, Package, Plus, RefreshCw, Rocket, ShieldCheck, TriangleAlert } from 'lucide-react';
+import { ArrowLeft, ChevronsUpDown, Copy, Download, Ellipsis, FolderOpen, Hammer, Package, Plus, RefreshCw, Rocket, ShieldCheck, TriangleAlert } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { cleanFolder, folderName, rememberProject, type PackageDir, type Project } from '../lib/analyzer';
 import { getBackend, type BuildInput, type CreateInput, type InstallInput } from '../lib/backend';
@@ -86,8 +86,19 @@ export function PackagesView({ visible }: { visible: boolean }) {
   const { t } = useUi();
   const [prefs, savePrefs] = useRemembered<Prefs>('sfdesk.packages', loadPrefs);
   const hubs = devHubs(s.orgs);
-  const hub = hubs.find((o) => o.username === prefs.hub) ?? hubs.find((o) => o.isDevHubDefault) ?? hubs[0] ?? null;
   const active = s.orgs.find((o) => o.username === s.settings.activeUsername) ?? null;
+  // The Dev Hub follows the active connection when that is one. Otherwise it's the one
+  // picked last, then sf's default Dev Hub. A pick from the menu holds until the active
+  // connection changes.
+  const activeName = active?.username ?? null;
+  const [picking, setPicking] = useState<{ hub: string; active: string | null } | null>(null);
+  if (picking && picking.active !== activeName) setPicking(null);
+  const byName = (u: string | null | undefined) => (u ? hubs.find((o) => o.username === u) : undefined);
+  const hub = (picking?.active === activeName ? byName(picking.hub) : undefined) ?? byName(activeName) ?? byName(prefs.hub) ?? hubs.find((o) => o.isDevHubDefault) ?? hubs[0] ?? null;
+  const pickHub = (u: string) => {
+    savePrefs({ hub: u });
+    setPicking({ hub: u, active: activeName });
+  };
   const [packages, setPackages] = useState<{ hub: string; list: PackageInfo[] } | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -223,15 +234,26 @@ export function PackagesView({ visible }: { visible: boolean }) {
               <span>Dev Hub</span>
               <KindAvatar kind={hub.kind} size={16} letter radius="4px" />
               {hubs.length > 1 ? (
-                <select aria-label="Dev Hub" value={hub.username} onChange={(e) => savePrefs({ hub: e.target.value })} style={{ maxWidth: 260, height: 22, padding: '0 4px', border: 0, borderRadius: 6, background: 'transparent', color: t.text, fontWeight: 600, fontSize: 12.5, fontFamily: 'inherit' }}>
-                  {hubs.map((o) => (
-                    <option key={o.username} value={o.username}>
-                      {o.name}
-                    </option>
-                  ))}
-                </select>
+                // The name shows as text with a chevron, so the menu is as wide as the name
+                // and not the longest one; the native menu sits invisibly on top of it.
+                <span className="od-hubpick" style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', gap: 3, minWidth: 0, maxWidth: 260, height: 22, padding: '0 5px', margin: '0 -5px', borderRadius: 6, color: t.text }}>
+                  <strong style={{ fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{hub.name}</strong>
+                  <ChevronsUpDown size={12} strokeWidth={2.2} aria-hidden style={{ flex: '0 0 auto', color: t.text2 }} />
+                  <select aria-label="Dev Hub" value={hub.username} onChange={(e) => pickHub(e.target.value)} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', opacity: 0, cursor: 'pointer', fontSize: 12.5 }}>
+                    {hubs.map((o) => (
+                      <option key={o.username} value={o.username}>
+                        {o.name}
+                      </option>
+                    ))}
+                  </select>
+                </span>
               ) : (
                 <strong style={{ fontWeight: 600, color: t.text }}>{hub.name}</strong>
+              )}
+              {active && active.username !== hub.username && (
+                <span title={`Install puts package versions in the active connection, ${active.name}`} style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  · Installs go to <strong style={{ fontWeight: 600, color: t.text }}>{active.name}</strong>
+                </span>
               )}
             </>
           ) : (

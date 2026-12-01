@@ -100,6 +100,14 @@ input[type='search']::-webkit-search-cancel-button {
 .od-act:hover:not(:disabled) {
   background: rgba(127, 127, 127, 0.13) !important;
 }
+/* The Dev Hub menu on Packages: its native select is invisible, so the name shows hover and focus. */
+.od-hubpick:hover {
+  background: rgba(127, 127, 127, 0.13);
+}
+.od-hubpick:has(select:focus-visible) {
+  outline: 2px solid #2f7fe0;
+  outline-offset: 1px;
+}
 /* A connection row lights up under the pointer in a neutral gray, unlike the accent of a selected row. */
 .od-row:not([data-state]):hover {
   background: rgba(127, 127, 127, 0.09);
