@@ -11,9 +11,9 @@ import { ReminderDot, useReminderNote } from './Pools';
 /** Every page, in sidebar order. Command-1 to Command-8 (Ctrl+1 to Ctrl+8 on Windows) open them. */
 export const PAGES: { view: View; label: string; Icon: typeof Table2 }[] = [
   { view: 'connections', label: 'Connections', Icon: Cloud },
+  { view: 'schema', label: 'Schema', Icon: Network },
   { view: 'query', label: 'Query', Icon: Table2 },
   { view: 'graphql', label: 'GraphQL', Icon: GraphqlIcon },
-  { view: 'schema', label: 'Schema', Icon: Network },
   { view: 'apex', label: 'Anonymous Apex', Icon: SquareCode },
   { view: 'tests', label: 'Apex Tests', Icon: TestTubes },
   { view: 'logs', label: 'Debug Logs', Icon: ScrollText },
