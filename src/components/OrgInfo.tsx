@@ -235,8 +235,9 @@ export function OrgInfoView({ visible }: { visible: boolean }) {
           { key: 'limits', label: 'Limits', count: hot || undefined, tone: 'red' },
           { key: 'licenses', label: 'Licenses', count: alerts || undefined, tone: 'amber' },
           { key: 'packages', label: 'Packages' },
-          { key: 'wallet', label: 'Digital Wallet' },
           { key: 'compare', label: 'Compare' },
+          // Last: it only has something to show with Data 360.
+          { key: 'wallet', label: 'Digital Wallet' },
         ]}
       />
       <IconButton
