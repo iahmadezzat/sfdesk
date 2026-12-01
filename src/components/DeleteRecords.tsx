@@ -140,12 +140,14 @@ export function DeleteRecordsDialog({
   };
   const prod = org.kind === 'prod' || org.detectedKind === 'prod';
 
-  const run = async () => {
+  // Whether this is production is decided by the core, from the org itself. When
+  // the dialog already said so (the button reads Delete on production), the
+  // click was the answer; otherwise it asks here first.
+  const run = async (confirm: string | null = askProd?.confirm ?? null) => {
     setStep({ at: 'running', done: 0 });
     setStopping(false);
     try {
-      // Whether this is production is decided by the core, from the org itself.
-      const r = await act.tool(org, cmd.recordsDelete(org.target), (b, target) => b.recordsDelete(target, ids, askProd?.confirm ?? null, (done) => setStep({ at: 'running', done })));
+      const r = await act.tool(org, cmd.recordsDelete(org.target), (b, target) => b.recordsDelete(target, ids, confirm, (done) => setStep({ at: 'running', done })));
       const outcome = deleteOutcome(r.result);
       onDeleted(outcome.deleted);
       const gone = outcome.deleted.length;
@@ -159,7 +161,9 @@ export function DeleteRecordsDialog({
       setStep({ at: 'report', outcome });
     } catch (e) {
       if (isSfError(e) && e.kind === 'production' && e.production) {
-        setAskProd(e.production);
+        const asked = e.production;
+        setAskProd(asked);
+        if (prod && confirm === null) return run(asked.confirm);
         setStep({ at: 'confirm' });
       } else setStep({ at: 'error', error: e });
     }
@@ -226,7 +230,8 @@ export function DeleteRecordsDialog({
       </>
     );
   } else {
-    title = running ? `Deleting ${records(n, object)}…` : `Delete ${records(n, object)}?`;
+    const onProd = prod || !!askProd;
+    title = running ? `Deleting ${records(n, object)}…` : onProd ? `Delete ${records(n, object)} in production?` : `Delete ${records(n, object)}?`;
     body = (
       <>
         <p style={{ margin: 0, fontSize: 13, lineHeight: 1.5, color: t.text2 }}>
@@ -263,7 +268,7 @@ export function DeleteRecordsDialog({
             <strong>{askProd.orgId ? `${org.name} is a production org.` : `sfDesk couldn’t check what kind of org ${org.name} is,`}</strong> {askProd.orgId ? `Salesforce reports it as ${askProd.orgName ?? 'this org'}${askProd.edition ? ` (${askProd.edition})` : ''}.` : 'so it treats it as production.'} Deleting removes real data that people and automations use.
           </Note>
         ) : (
-          prod && !running && <Note>{org.name} is a production org.</Note>
+          prod && !running && <Note><strong>{org.name} is a production org.</strong> Deleting removes real data that people and automations use.</Note>
         )}
         {step.at === 'error' && <RunError error={step.error} org={org} />}
         {step.at === 'error' && <p style={{ margin: 0, fontSize: 12.5, color: t.text2 }}>Run the query again to see which records are still there.</p>}
@@ -291,9 +296,9 @@ export function DeleteRecordsDialog({
             Cancel
           </SecondaryButton>
         )}
-        <PrimaryButton danger onClick={run} disabled={running} style={{ flex: t.dlgBtnFlex }}>
+        <PrimaryButton danger onClick={() => void run()} disabled={running} style={{ flex: t.dlgBtnFlex }}>
           {running && <Spinner size={12} color="#ffffff" />}
-          {running ? 'Deleting…' : step.at === 'error' ? 'Try again' : askProd ? 'Delete on production' : `Delete ${rowsText(n, 'record', 'records')}`}
+          {running ? 'Deleting…' : step.at === 'error' ? 'Try again' : onProd ? 'Delete on production' : `Delete ${rowsText(n, 'record', 'records')}`}
         </PrimaryButton>
       </>
     );
