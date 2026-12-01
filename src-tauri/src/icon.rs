@@ -1,6 +1,7 @@
 //! The app icon picked in Settings. The installed app always carries the default
-//! icon (in Finder, the Start menu and the installer). This swaps the Dock icon on
-//! macOS, and the window and taskbar icon on Windows and Linux, while sfDesk runs.
+//! icon (in Finder, Stage Manager, the Start menu and the installer). This swaps the
+//! Dock and ⌘Tab icon on macOS, and the window and taskbar icon on Windows and Linux,
+//! while sfDesk runs.
 
 use tauri::{AppHandle, Runtime};
 

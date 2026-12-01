@@ -50,6 +50,9 @@ machine, for the first-run steps.
 - [ ] Windows shows the SmartScreen notice the README describes (the installers
       aren't code-signed yet), then installs and opens.
 - [ ] The window, sidebar, light, dark and colorful themes look right.
+- [ ] The sfDesk icon shows in the Dock, ⌘Tab, Stage Manager and Finder (macOS),
+      and in the taskbar and Start menu (Windows). A `tauri dev` run shows a blank
+      icon in Stage Manager; that's expected, it has no app bundle.
 - [ ] Uninstall works and leaves the Salesforce CLI and its sign-ins alone.
 
 ### 2. First run without the Salesforce CLI

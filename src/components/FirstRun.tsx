@@ -27,7 +27,7 @@ export function FirstRun() {
         <div>
           <h1 style={{ margin: 0, fontSize: 26, lineHeight: 1.2, fontWeight: 700, letterSpacing: '-0.01em' }}>Welcome to sfDesk</h1>
           <p style={{ margin: '8px 0 0', fontSize: 14, lineHeight: 1.45, color: t.text2 }}>
-            Manage your Salesforce org connections with buttons instead of commands. Everything runs through the official Salesforce CLI on this {device}.
+            Work with your Salesforce orgs, data, Apex, logs and packages using buttons instead of commands. Everything runs through the official Salesforce CLI on this {device}.
           </p>
         </div>
 

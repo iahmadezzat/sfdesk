@@ -6,7 +6,7 @@
 
 <p align="center">
   A friendly desktop app for the Salesforce CLI.<br>
-  Manage your org connections with buttons instead of commands, on macOS and Windows.
+  Work with your orgs, data, Apex, logs and packages using buttons instead of commands, on macOS and Windows.
 </p>
 
 <p align="center">
@@ -33,38 +33,98 @@ The app updates itself: it checks once a day, or whenever you press **Check for 
 
 ## What it does
 
-sfDesk shows every Salesforce org your computer is signed in to, and lets you work with them without typing commands.
+sfDesk shows every Salesforce org your computer is signed in to, and gives you a page for each everyday job. Most pages work on the **active connection** you pick at the top of the sidebar.
 
-- **See all your connections** grouped by type (Production, Developer orgs, Sandboxes, Scratch orgs), with a clear status for each: connected, needs sign-in, expires soon, expired, unreachable or unused for a long time. Sort by any column, or show only the ones that need attention.
-- **Add a connection** with the **+** button. You sign in on Salesforce's own page in your browser; your password never touches sfDesk.
-- **Create scratch orgs** from any of your Dev Hubs: pick the edition, how many days it lasts and any of the 330 scratch org features, or import your project's definition file.
-- **Keep scratch orgs ready in pools**: describe a pool once (Dev Hub, edition, features or definition file, how many days, how many orgs) and **Fill pool** makes the missing orgs, after checking your Dev Hub's daily and active limits. **Take one** hands you the ready org with the most days left, renamed to whatever you like, and an org about to expire can be replaced with a fresh one. Don't use scratch orgs much? Hide pools in Settings.
-- **Expiry reminders** for the scratch orgs you use: a banner on Connections and a dot in the sidebar a few days before one expires, and a system notification when sfDesk is in the background. Pick 1, 3 or 7 days in Settings, or turn them off.
-- **Open an org** in your browser, open its Setup, or open it in a private window, with one click.
-- **Browse the schema** of the active org: search its objects (standard, custom, and Tooling API objects too), and see each object's fields with readable types (`Lookup(Account)`, `Text(255)`, `Currency(16, 2)`), which are required or read only, picklist values, formulas and help text, its lookups and child relationships with the name to use in SOQL, its record types and what you're allowed to do with it. **Query this object** writes the `SELECT` for you on the Query page.
-- **Run SOQL queries** on the active connection. Pick an object and tick its fields, or type the query yourself, then press Run (⌘↵ or Ctrl+Enter). Results show in a table you can sort and search (⌘F or Ctrl+F): every word you type must appear in the row, accents and case don't matter, and matches are highlighted. Copy them for Excel (they paste straight into cells), as CSV or as JSON (related records nested, the way Salesforce returns them), or save them in Downloads as an Excel workbook, a CSV or a JSON file. Copy and Save offer the matching rows or all of them while you search. Your recent queries are one click away. Switching connection clears the results and keeps your query. Switch to the **Tooling API** to query metadata such as Apex classes, flows, fields and debug logs. Queries only read data: anything other than a `SELECT` is refused. To delete records, tick them in the results (or select all of them, including rows not drawn in the table) and confirm: sfDesk deletes them in the org the query ran on, 200 at a time, and lists any it couldn't delete with Salesforce's reason.
-- **Autocomplete while you type SOQL**, like IntelliSense: objects after `FROM`, the fields of the object (and of related objects, after `Owner.` and the like), child relationships for subqueries, picklist values and date literals in `WHERE`, and keywords. Press Control-Space (Ctrl+Space on Windows) to open the list at any time.
-- **SOQL is checked as you type**: problems are underlined and listed under the query with a one-click fix. It catches a field read twice, a missing or extra comma, misspelled keywords (`FORM`, `WHER`, `LIMT`), unclosed quotes and parentheses, clauses in the wrong order, text without quotes, quoted dates and numbers, and, once the org's objects are loaded, objects, fields and relationships that don't exist, with the closest match (`Nmae` → `Name`). Run removes fields read twice and a trailing semicolon by itself, and stops once on anything else so you can fix it; press Run again to run the query as it is.
-- **Format and copy** what you write: every editor (SOQL, GraphQL and Apex) has a **Format** button (⇧⌥F, or Shift+Alt+F) that lays it out neatly, and a **Copy** button. Undo brings the old layout back.
-- **Save queries and scripts** you use again: every editor has a **Saved** menu (⌘S, or Ctrl+S, saves what you're writing under a name). Saved SOQL, GraphQL and Apex work on any org, and live on your computer.
-- **Run GraphQL queries** with the Salesforce GraphQL API (UI API). Records come back as a table you can sort, search, copy or save for Excel, as CSV or as JSON, and the full JSON response is one click away. Errors point to the line in your query. The page only reads: mutations are refused.
-- **Open any record** from Query or GraphQL results: click its Id to see every field in a side panel, grouped and filterable, with lookups you can follow to their record and back. **Edit** changes fields in place and shows what will change, in which org, before saving (production orgs ask once more). **Open in Salesforce** opens the record in your browser, from the panel or from the icon next to any Id.
-- **Run anonymous Apex** in tabs: keep several scripts open, pin the ones you use often (pinned tabs stay first and can't be closed by accident), rename them, and pick up where you left off next time. Autocomplete suggests the org's objects and fields (also after a variable like `acc.` or `acc.Owner.`), your variables, keywords and the methods of common system classes, and works like the Query page inside `[SELECT ...]`. After a run you see whether it compiled, any exception with its line, and the debug log, with a **Debug only** switch that shows just your `System.debug` lines. Copy or save the log. On a production org sfDesk asks before the first run.
-- **Read debug logs** without leaving the app. Filter the org's logs by user, type of work (Lightning, API, Anonymous Apex, Batch Apex, tests…), status and time, or search them. Each log shows when it ran, who ran it, how long it took, its size and whether it failed, and can be downloaded or copied. **Insights** pick out what matters first: the exception that stopped it and its line, queries run in a loop, SOQL, DML, CPU time, heap and callouts against their limits, every query with its row count, and the slowest code. The **Log** view filters by category (Debug, SOQL, DML, Errors, Callouts…) with counts. Delete the logs you picked, the ones shown, or all of them, and see how much of the org's 1,000 MB of log storage is used.
-- **Turn on debug logs** for a user, the Automated Process user or the Platform Integration user, for 30 minutes up to 24 hours, at the level you need (Apex and database, Debug lines only, or Everything). Trace an Apex class or trigger to change how much detail logs record inside it. The page shows every trace flag and how long it has left, and stops it with one click.
-- **Run Apex tests**: pick test classes or run all of them, and follow the run class by class. Failures show their message and stack trace as they come in, and you can stop a run. Results show the pass rate, every test grouped by class, the slowest tests and the coverage of each class the run touched, with covered and missed lines in the source. Run the failed classes again with one click, or open any recent run in the org, from sfDesk or any other tool.
-- **See code coverage** across the org: org-wide coverage against the 75% production deploys need, the classes below it, triggers with no coverage, and how many more lines need tests. Pick a class to see its covered and missed lines, and jump from gap to gap.
-- **Scan your code with Salesforce Code Analyzer**: pick a project folder (or drop one on the page) and the engines to run: PMD and Copy/Paste Detector for Apex and Visualforce, ESLint for LWC, Aura and JavaScript, RetireJS for vulnerable libraries, Regex, Flow Scanner, Salesforce Graph Engine for CRUD and FLS paths, ApexGuru (analyzed in the active connection) and UI Bundle. Each engine has its options (Java or Python to use, custom PMD rulesets, CPD's minimum tokens, ESLint's config files and base configs, Graph Engine's heap, threads and timeout, your own Regex rules). Choose the recommended rules or all of them, narrow by category and severity, or pick rules one by one and change their severity. Scan the whole project or only some files, with folders to ignore. Results show as severity tiles you can filter by, grouped by file, rule, severity or engine, with the code around each problem, fixes to copy, suggestions and a link to the rule's docs. Save reports as HTML, SARIF, CSV, JSON or XML in Downloads. If the project has a `code-analyzer.yml`, sfDesk uses it, or you can ignore it. sfDesk installs the Code Analyzer plugin for you on first use and tells you when an engine needs Java 11 or Python 3.10.
-- **Build and ship packages** on **Packages**: see your Dev Hub's unlocked and managed packages, their versions with code coverage, which are released and which are still beta. **New version** builds one from your project (version number and name, installation key, code coverage, skipping validation or validating afterwards, branch and tag) and follows the build until it's done. **Release** promotes a beta version that's ready, and says why one isn't. Install any version, or any package by its 04t ID, in the active connection (production orgs ask once more), and copy install links for production and sandboxes. **New package** creates one for a folder of your project and adds it to `sfdx-project.json`. Packages are mostly for ISVs and teams that ship unlocked packages, so you can hide the page in Settings.
-- **Know your org at a glance** on **Org Info**: edition, instance and release, active users (and how many haven't signed in for 90 days), API requests and data and file storage used. See which limits are closest to running out, browse all of them by area with their usage, check user and permission set licenses (full, nearly full, expiring or expired), active users by profile, and the installed packages with their versions. **Digital Wallet** shows the org's consumption cards (Data 360 credits and the like): how much is used, how much is left, and any usage alerts that fired. It needs Enterprise or Unlimited Edition with Data 360 and the View Consumption permission.
-- **Rename, remove and clean up**: change an alias, sign out of one or many orgs at once, and clear out expired scratch orgs.
-- **Move your connections to another computer, or share the list.** Export (in the **⋯** menu on Connections, or for the ones you've selected) saves a file in Downloads. A plain list of names, usernames and sign-in addresses is safe to share: your team signs in with their own accounts. Or include the sign-ins, locked with a password you choose, and the connections work on your other computer without signing in again. Import reads either kind of file and skips the connections you already have.
-- **Pick an active connection** for sfDesk. Queries run against it. It is separate from the sf CLI's own default org, which you can also set with a switch.
-- **Jump anywhere with ⌘K** (Ctrl+K on Windows): type a few letters to switch connection, open an org or its Setup, go to a page, run an action or load something you saved.
-- **Stay up to date**: sfDesk checks for new versions of itself and the Salesforce CLI, and shows a card in the sidebar only when there is one. Update installs it, Later hides it until the next version. Check any time from the About window or ⌘K.
-- **First run help**: if the Salesforce CLI isn't installed, sfDesk offers to download Salesforce's official installer, checks its signature, and runs it for you.
-- **Learn the commands if you want to**: turn on *Show sf commands* in Settings, or press ⇧⌘. (Ctrl+Shift+. on Windows), to see the exact `sf` command behind every button and the last one sfDesk ran.
-- **Looks at home** on macOS 26 (Liquid Glass) and Windows 11 (Mica), in light, dark or colorful themes with six accent colors. Pick the app icon you like for the Dock or taskbar. Fold the sidebar to a slim strip of icons (⌃⌘S on macOS, Ctrl+B on Windows). ⌘1 to ⌘9 and ⌘0 (Ctrl+1 to Ctrl+9 and Ctrl+0) jump between pages.
+| Page | What you do there | Shortcut |
+| --- | --- | --- |
+| **Connections** | See, add and tidy up your orgs, and create scratch orgs | ⌘1 |
+| **Schema** | Browse objects, fields, relationships and record types | ⌘2 |
+| **Query** | Run SOQL, then sort, search, copy, save or delete the results | ⌘3 |
+| **GraphQL** | Run read-only GraphQL queries | ⌘4 |
+| **Anonymous Apex** | Run Apex scripts in tabs and read their debug log | ⌘5 |
+| **Apex Tests** | Run tests, follow them live and check code coverage | ⌘6 |
+| **Debug Logs** | Read and clean up logs, and turn logging on for a user | ⌘7 |
+| **Code Analyzer** | Scan a project with PMD, ESLint, RetireJS and more | ⌘8 |
+| **Packages** | Build, release and install package versions | ⌘9 |
+| **Org Info** | Check limits, storage, licenses and installed packages | ⌘0 |
+
+Shortcuts are shown for macOS. On Windows, use Ctrl for ⌘, Alt for ⌥ and Enter for ↵. Page shortcuts follow the pages you show, so hiding Packages makes Org Info ⌘9.
+
+### Connections
+
+- **Every org in one list**, grouped into Production, Developer orgs, Sandboxes and Scratch orgs. Each shows whether it's connected, needs sign-in, expires soon, expired, can't be reached or hasn't been used in a while.
+- **Add a connection** with the **+** button. You sign in on Salesforce's own page in your browser, so your password never touches sfDesk.
+- **Open an org**, its Setup or a private window with one click. Rename, sign out of several orgs at once, and clear out expired scratch orgs.
+- **Choose the active connection** for sfDesk's pages. It's separate from the sf CLI's default org, which you can also set with a switch.
+- **Export and import.** A plain list of your connections is safe to share, since your team signs in with their own accounts. To move to another computer, include the sign-ins, locked with a password you choose.
+
+### Scratch orgs
+
+- **Create scratch orgs** from any Dev Hub: pick the edition, how many days it lasts and any of the 330 features, or use your project's definition file.
+- **Pools keep scratch orgs ready.** Describe a pool once and **Fill pool** makes the missing orgs, within your Dev Hub's limits. **Take one** hands you the org with the most days left.
+- **Expiry reminders** 1, 3 or 7 days before a scratch org expires: a banner, a dot in the sidebar, and a notification when sfDesk is in the background.
+
+Don't use scratch orgs much? Hide pools in Settings.
+
+### Data
+
+- **Schema** lists standard, custom and Tooling API objects. Fields show readable types like `Lookup(Account)` and `Text(255)`, plus picklist values, formulas and help text. **Query this object** writes the `SELECT` for you.
+- **Query** has autocomplete for objects, fields, relationships, picklist values and dates (⌃Space opens it). Mistakes are underlined as you type, with one-click fixes (`Nmae` → `Name`). Press ⌘↵ to run.
+- **Results** sort and search (⌘F). Copy them for Excel, as CSV or as JSON, or save them to Downloads as a workbook, CSV or JSON file. Recent queries are one click away.
+- **Reading is the default.** Anything other than `SELECT` is refused. To delete records, tick them in the results and confirm; sfDesk lists any Salesforce refused, with the reason.
+- **Tooling API** queries metadata such as Apex classes, flows and debug logs.
+- **GraphQL** (UI API) shows records in the same table, with the full JSON one click away. Mutations are refused.
+- **Open any record** by clicking its Id: every field in a side panel, with lookups you can follow. **Edit** shows exactly what will change, and in which org, before it saves.
+
+### Apex and tests
+
+- **Anonymous Apex in tabs.** Keep several scripts open, pin the ones you use often, and pick up where you left off. Autocomplete knows the org's objects and fields and your variables.
+- **After a run** you see compile errors, any exception with its line, and the log. **Debug only** shows just your `System.debug` lines.
+- **Apex tests** run class by class, with failures and stack traces as they come in. Results show the pass rate, the slowest tests and coverage. Rerun the failures with one click.
+- **Code coverage** for the whole org, against the 75% production deploys need. See the classes below it, and the covered and missed lines of each.
+
+Production orgs ask before the first Apex run and before saving a record edit.
+
+### Debug logs
+
+- **Find the log you need** by user, type of work, status and time, or search them all.
+- **Insights** show what matters first: the exception that stopped the run, queries in a loop, limits used and the slowest code.
+- **Turn logging on** for a user, the Automated Process user or the Platform Integration user, from 30 minutes to 24 hours. Trace one Apex class or trigger, and stop any trace with one click.
+- **Clean up** the logs you picked or all of them, and see how much of the org's 1,000 MB of log storage is used.
+
+### Code Analyzer
+
+- **Scan a project folder** with Salesforce Code Analyzer. Pick the engines: PMD, Copy/Paste Detector, ESLint, RetireJS, Regex, Flow Scanner, Graph Engine, ApexGuru and UI Bundle.
+- **Tune it** with each engine's options, recommended or all rules, categories, severities, and folders to ignore. Your project's `code-analyzer.yml` is used if it has one.
+- **Results** group by file, rule, severity or engine, with the code around each problem, fixes to copy and a link to the rule's docs.
+- **Reports** save to Downloads as HTML, SARIF, CSV, JSON or XML.
+
+sfDesk installs the Code Analyzer plugin on first use, and tells you when an engine needs Java or Python.
+
+### Packages
+
+- **See your Dev Hub's packages**, unlocked and managed, with every version's status and code coverage.
+- **New version** builds one from your project and follows the build. **Release** promotes a beta that's ready, or says why it isn't.
+- **Install** any version, or any package by its 04t ID, in the active connection. Copy install links for production and sandboxes.
+- **New package** creates one for a folder of your project and adds it to `sfdx-project.json`.
+
+Packages are mostly for ISVs and teams that ship packages, so you can hide the page in Settings.
+
+### Org Info
+
+- **At a glance:** edition, instance and release, active users (and who hasn't signed in for 90 days), API requests and storage.
+- **Limits and licenses:** what's closest to running out, every limit by area, and licenses that are full or expiring.
+- **Installed packages** and active users by profile.
+- **Digital Wallet** shows Data 360 credits and other consumption cards, with their alerts. It needs Enterprise or Unlimited Edition with Data 360 and the View Consumption permission.
+
+### Everywhere
+
+- **⌘K** switches connection, opens an org, goes to a page, runs an action or loads something you saved.
+- **Saved queries and scripts.** Every editor has a **Saved** menu (⌘S saves), plus **Format** (⇧⌥F) and **Copy**. Saved items work on any org and stay on your computer.
+- **Updates** for sfDesk and the Salesforce CLI show as a card in the sidebar, only when there is one.
+- **First run:** if the Salesforce CLI isn't installed, sfDesk downloads Salesforce's official installer, checks its signature and runs it.
+- **See the commands if you want.** Turn on *Show sf commands* in Settings (⇧⌘.) to see the `sf` command behind every button.
+- **Looks at home** on macOS 26 (Liquid Glass) and Windows 11 (Mica), in light, dark or colorful themes with six accent colors and two app icons. Fold the sidebar to icons with ⌃⌘S (Ctrl+B on Windows).
 
 ## A quick tour
 
@@ -82,6 +142,22 @@ Pick the connection to work with at the top of the sidebar. Open **Query** (⌘3
 
 <p align="center">
   <img src="docs/screenshots/query-macos.webp" width="900" alt="The Query page in dark mode on macOS: a SOQL query on Account and 50 rows of results with name, industry, annual revenue and owner.">
+</p>
+
+### Scan your code
+
+Open **Code Analyzer**, choose your project folder and the engines to run, and press **Scan** (⌘↵). Problems are grouped by file and colored by severity, with the code around each one and how to fix it. Save a report for your team as HTML, SARIF or CSV.
+
+<p align="center">
+  <img src="docs/screenshots/code-analyzer-macos.webp" width="900" alt="The Code Analyzer page on macOS: a project with PMD, ESLint, RetireJS, Regex and Flow Scanner turned on, and 34 violations grouped by file under critical, high, moderate, low and info counts.">
+</p>
+
+### Build and ship packages
+
+Open **Packages** to see your Dev Hub's packages and each version's status and coverage. **New version** builds one from your project, **Release** promotes it, and the **⋯** menu on a version installs it or copies its install link.
+
+<p align="center">
+  <img src="docs/screenshots/packages-macos.webp" width="900" alt="The Packages page in dark mode on macOS: three packages from a Dev Hub, and the versions of one of them with beta or released status, code coverage and build date.">
 </p>
 
 ### Windows
