@@ -82,6 +82,8 @@ pub fn run() {
             devtools::trace_start,
             devtools::trace_stop,
             devtools::users_find,
+            devtools::trace_special,
+            devtools::code_find,
             devtools::test_classes,
             devtools::test_run,
             devtools::test_progress,
@@ -96,6 +98,7 @@ pub fn run() {
             orginfo::org_limits,
             orginfo::org_licenses,
             orginfo::org_packages,
+            orginfo::org_wallet,
             commands::settings_get,
             commands::settings_set,
         ])

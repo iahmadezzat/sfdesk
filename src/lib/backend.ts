@@ -54,9 +54,11 @@ export interface Backend {
   recordsDeleteStop(): Promise<void>;
   /** Who has debug logs turned on, and until when. */
   traceList(target: string): Promise<Ran>;
-  traceStart(target: string, userId: string, minutes: number, level: string): Promise<Ran>;
+  traceStart(target: string, entityId: string, minutes: number, level: string): Promise<Ran>;
   traceStop(target: string, id: string): Promise<Ran>;
   usersFind(target: string, search: string): Promise<Ran>;
+  traceSpecial(target: string): Promise<Ran>;
+  codeFind(target: string, kind: 'class' | 'trigger', search: string): Promise<Ran>;
   testClasses(target: string): Promise<Ran>;
   /** Starts a test run in the org; the result is its id. */
   testRun(target: string, classes: string[], all: boolean): Promise<Ran>;
@@ -73,6 +75,8 @@ export interface Backend {
   /** User and permission set licenses, active users per profile, and users who haven't signed in for 90 days. */
   orgLicenses(target: string): Promise<Ran>;
   orgPackages(target: string): Promise<Ran>;
+  /** Digital Wallet consumption cards: `{available, cards, message}`. */
+  orgWallet(target: string): Promise<Ran>;
   /** Saves a CSV, JSON or log file in the Downloads folder and returns its file name. */
   saveFile(name: string, ext: SaveKind, content: string): Promise<string>;
   /** Saves a table as an Excel workbook (.xlsx) in the Downloads folder and returns its file name. */
@@ -178,9 +182,11 @@ async function tauriBackend(): Promise<Backend> {
     },
     recordsDeleteStop: () => invoke('records_delete_stop'),
     traceList: (target) => invoke('trace_list', { target }),
-    traceStart: (target, userId, minutes, level) => invoke('trace_start', { target, userId, minutes, level }),
+    traceStart: (target, entityId, minutes, level) => invoke('trace_start', { target, entityId, minutes, level }),
     traceStop: (target, id) => invoke('trace_stop', { target, id }),
     usersFind: (target, search) => invoke('users_find', { target, search }),
+    traceSpecial: (target) => invoke('trace_special', { target }),
+    codeFind: (target, kind, search) => invoke('code_find', { target, kind, search }),
     testClasses: (target) => invoke('test_classes', { target }),
     testRun: (target, classes, all) => invoke('test_run', { target, classes, all }),
     testProgress: (target, runId) => invoke('test_progress', { target, runId }),
@@ -193,6 +199,7 @@ async function tauriBackend(): Promise<Backend> {
     orgLimits: (target) => invoke('org_limits', { target }),
     orgLicenses: (target) => invoke('org_licenses', { target }),
     orgPackages: (target) => invoke('org_packages', { target }),
+    orgWallet: (target) => invoke('org_wallet', { target }),
     saveFile: (name, ext, content) => invoke('save_file', { name, ext, content }),
     saveXlsx: (name, sheet, columns, rows) => invoke('save_xlsx', { name, sheet, columns, rows }),
     revealSaved: () => invoke('reveal_saved'),

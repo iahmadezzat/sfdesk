@@ -1,10 +1,17 @@
 // The Org Info page: what the org is, how close it is to its limits, who uses
-// its licenses, and which packages are installed. Everything here only reads.
+// its licenses, which packages are installed, and its Digital Wallet
+// consumption. Everything here only reads.
 
-import { ArrowDown, ArrowRight, ArrowUp, Copy, ExternalLink, Gauge, PackageOpen, RefreshCw, TriangleAlert, UserX } from 'lucide-react';
+import { ArrowDown, ArrowRight, ArrowUp, BellRing, Copy, ExternalLink, Gauge, PackageOpen, RefreshCw, TriangleAlert, UserX, Wallet as WalletIcon } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { Backend } from '../lib/backend';
 import {
+  alertText,
+  normalizeWallet,
+  units,
+  usageModelLabel,
+  type Wallet,
+  type WalletCard,
   LIMIT_CATEGORIES,
   ORG_TYPE_LABEL,
   WINDOW_LABEL,
@@ -67,7 +74,7 @@ import { NoConnection, PageShell, Placeholder, RunError, useCopy, useRemembered 
 import { Badge, Meter, SearchField, Select, StatCard, Tabs, ago } from './Panels';
 import { IconButton, Spinner, SwitchTrack } from './ui';
 
-type Tab = 'overview' | 'limits' | 'licenses' | 'packages';
+type Tab = 'overview' | 'limits' | 'licenses' | 'packages' | 'wallet';
 
 interface Prefs {
   tab: Tab;
@@ -84,7 +91,7 @@ function loadPrefs(v: unknown): Prefs {
   const r = (v ?? {}) as Partial<Prefs>;
   const sort = r.sort && SORT_KEYS.includes(r.sort.key) && (r.sort.dir === 'asc' || r.sort.dir === 'desc') ? r.sort : { key: 'share' as const, dir: 'desc' as const };
   return {
-    tab: (['overview', 'limits', 'licenses', 'packages'] as Tab[]).includes(r.tab as Tab) ? (r.tab as Tab) : 'overview',
+    tab: (['overview', 'limits', 'licenses', 'packages', 'wallet'] as Tab[]).includes(r.tab as Tab) ? (r.tab as Tab) : 'overview',
     category: LIMIT_CATEGORIES.some((c) => c.key === r.category) ? (r.category as LimitCategory) : 'all',
     showUnavailable: r.showUnavailable === true,
     sort,
@@ -139,16 +146,18 @@ export function OrgInfoView({ visible }: { visible: boolean }) {
   const limits = useOrgData(active, cmd.orgLimits, (b, target) => b.orgLimits(target), normalizeLimits, true);
   const licenses = useOrgData(active, cmd.orgLicenses, (b, target) => b.orgLicenses(target), normalizeLicenses, true);
   const packages = useOrgData(active, cmd.orgPackages, (b, target) => b.orgPackages(target), normalizePackages, false);
+  const wallet = useOrgData(active, cmd.orgWallet, (b, target) => b.orgWallet(target), normalizeWallet, false);
   const org = active?.username ?? null;
   useTick(30_000);
 
-  // The first visit loads the org's details, limits and licenses; packages wait for their tab.
+  // The first visit loads the org's details, limits and licenses; packages and the wallet wait for their tabs.
   useEffect(() => {
     if (!visible || !org) return;
     if (!overview.tried) overview.load();
     if (!limits.tried) limits.load();
     if (!licenses.tried) licenses.load();
     if (prefs.tab === 'packages' && !packages.tried) packages.load();
+    if (prefs.tab === 'wallet' && !wallet.tried) wallet.load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible, org, prefs.tab]);
 
@@ -156,7 +165,7 @@ export function OrgInfoView({ visible }: { visible: boolean }) {
   const status = active?.status;
   useEffect(() => {
     if (!visible || status !== 'connected') return;
-    [overview, limits, licenses, packages].forEach((p) => p.error !== null && !p.loading && p.load());
+    [overview, limits, licenses, packages, wallet].forEach((p) => p.error !== null && !p.loading && p.load());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status]);
 
@@ -168,7 +177,7 @@ export function OrgInfoView({ visible }: { visible: boolean }) {
     );
   }
 
-  const parts = [overview, limits, licenses, ...(packages.tried ? [packages] : [])];
+  const parts = [overview, limits, licenses, ...(packages.tried ? [packages] : []), ...(wallet.tried ? [wallet] : [])];
   const loading = parts.some((p) => p.loading);
   const updated = Math.min(...parts.map((p) => p.at ?? Infinity));
   const limitList = limits.data ?? [];
@@ -187,6 +196,7 @@ export function OrgInfoView({ visible }: { visible: boolean }) {
           { key: 'limits', label: 'Limits', count: hot || undefined, tone: 'red' },
           { key: 'licenses', label: 'Licenses', count: alerts || undefined, tone: 'amber' },
           { key: 'packages', label: 'Packages' },
+          { key: 'wallet', label: 'Digital Wallet' },
         ]}
       />
       <IconButton
@@ -209,6 +219,7 @@ export function OrgInfoView({ visible }: { visible: boolean }) {
         {prefs.tab === 'limits' && <LimitsTab org={active} state={limits} prefs={prefs} savePrefs={savePrefs} />}
         {prefs.tab === 'licenses' && <LicensesTab org={active} state={licenses} prefs={prefs} savePrefs={savePrefs} />}
         {prefs.tab === 'packages' && <PackagesTab org={active} state={packages} />}
+        {prefs.tab === 'wallet' && <WalletTab org={active} state={wallet} />}
       </div>
     </PageShell>
   );
@@ -979,5 +990,96 @@ function PackagesTab({ org, state }: { org: Org; state: Loaded<InstalledPackage[
         {!shown.length && <Placeholder>No packages match.</Placeholder>}
       </div>
     </>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Digital Wallet
+// ---------------------------------------------------------------------------
+
+function WalletTab({ org, state }: { org: Org; state: Loaded<Wallet> }) {
+  const { t } = useUi();
+  if (!state.data) {
+    return state.error !== null ? <RunError error={state.error} org={org} /> : <Placeholder>{state.loading ? <Loading>Reading Digital Wallet consumption in {org.name}…</Loading> : 'Digital Wallet isn’t available.'}</Placeholder>;
+  }
+  const w = state.data;
+  if (!w.available || !w.cards.length) {
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10, padding: '48px 16px', textAlign: 'center', color: t.text2 }}>
+        <WalletIcon size={30} strokeWidth={1.6} aria-hidden />
+        <strong style={{ fontSize: 14, color: t.text }}>{w.available ? 'No consumption cards yet' : 'Digital Wallet isn’t available in this org'}</strong>
+        <span style={{ maxWidth: 460, fontSize: 12.5, lineHeight: 1.5 }}>
+          Digital Wallet tracks usage-based products such as Data 360 and Agentforce credits. Salesforce offers it in Enterprise and Unlimited Edition orgs with Data 360 turned on, to admins and users with the View Consumption permission.
+        </span>
+        {!w.available && w.message && <span style={{ maxWidth: 460, fontSize: 12, fontFamily: t.mono, overflowWrap: 'anywhere' }}>Salesforce said: {w.message}</span>}
+      </div>
+    );
+  }
+  const alerts = w.cards.reduce((n, c) => n + c.alerts.length, 0);
+  const tight = w.cards.filter((c) => c.share !== null && c.share >= 0.75).length;
+  return (
+    <>
+      {state.error !== null && <RunError error={state.error} org={org} />}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))', gap: 10 }}>
+        <StatCard label="Consumption cards" value={w.cards.length.toLocaleString()} sub={`${w.cards.filter((c) => c.env === 'Production').length} production · ${w.cards.filter((c) => c.env !== 'Production').length} sandbox`} />
+        <StatCard label="75% used or more" value={tight.toLocaleString()} tone={tight ? 'amber' : undefined} sub={tight ? 'Close to running out' : 'Every card has room'} />
+        <StatCard label="Alerts triggered" value={alerts.toLocaleString()} tone={alerts ? 'amber' : undefined} sub={alerts ? 'Thresholds already passed' : 'None so far'} />
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 12 }}>
+        {w.cards.map((c) => (
+          <WalletCardView key={c.key} card={c} />
+        ))}
+      </div>
+      <Muted>Usage is what Salesforce has counted so far, so it can differ a little from your statement. Set alerts and see usage by day in Setup, under Digital Wallet.</Muted>
+    </>
+  );
+}
+
+function WalletCardView({ card: c }: { card: WalletCard }) {
+  const { t, tone } = useUi();
+  const share = c.share;
+  const fg = share !== null && usageLevel(share) !== 'ok' ? tone(usageTone(share))[1] : t.text;
+  return (
+    <section style={{ display: 'flex', flexDirection: 'column', gap: 10, minWidth: 0, padding: '14px 16px 16px', borderRadius: t.cardRadius, border: `1px solid ${t.divider}` }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 }}>
+        <h2 title={c.developerName} style={{ margin: 0, fontSize: 13.5, fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+          {c.name}
+        </h2>
+        <span style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+          {c.env && <Badge tone={c.env === 'Production' ? 'slate' : 'gray'}>{c.env}</Badge>}
+          {c.model && <Badge tone="gray">{usageModelLabel(c.model)}</Badge>}
+        </span>
+      </div>
+      <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
+        <span title={c.used.toLocaleString()} style={{ fontSize: 22, fontWeight: 700, color: fg, fontVariantNumeric: 'tabular-nums' }}>
+          {units(c.used)}
+        </span>
+        <span style={{ fontSize: 12.5, color: t.text2 }}>{c.total > 0 ? `of ${units(c.total)} units used` : 'units used'}</span>
+        <span style={{ flex: 1 }} />
+        {share !== null && <Pct share={share} />}
+      </div>
+      {share !== null ? (
+        <>
+          <Meter value={share} tone={usageTone(share)} height={8} label={`${c.name} used`} />
+          <span style={{ fontSize: 12, color: t.text2 }}>{c.total > c.used ? `${units(c.total - c.used)} units left` : 'Nothing left of the entitlement'}</span>
+        </>
+      ) : (
+        <span style={{ fontSize: 12, color: t.text2 }}>{c.model === 'Unlimited' ? 'Unlimited: no fixed entitlement.' : 'Billed as used: no fixed entitlement.'}</span>
+      )}
+      {c.alerts.length > 0 && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 4, paddingTop: 8, borderTop: `1px solid ${t.divider}` }}>
+          {c.alerts.map((a, i) => (
+            <span key={i} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: t.text2 }}>
+              <BellRing size={12} strokeWidth={2} aria-hidden style={{ color: tone('amber')[1] }} />
+              <span style={{ flex: 1 }}>
+                Alert at <strong style={{ color: t.text }}>{alertText(a)}</strong>
+                {a.notified ? ' · notified' : ''}
+              </span>
+              {a.at && <span title={a.at}>{ago(a.at)}</span>}
+            </span>
+          ))}
+        </div>
+      )}
+    </section>
   );
 }

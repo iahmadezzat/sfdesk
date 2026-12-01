@@ -611,3 +611,94 @@ export function filterPackages(list: InstalledPackage[], search: string): Instal
   if (!q) return list;
   return list.filter((p) => [p.name, p.namespace ?? '', p.version, p.versionName].some((v) => v.toLowerCase().includes(q)));
 }
+
+// ---------------------------------------------------------------------------
+// Digital Wallet
+// ---------------------------------------------------------------------------
+
+export interface WalletAlert {
+  /** "ThresholdPercent" or "ThresholdUnits". */
+  type: string;
+  value: number;
+  at: string;
+  notified: boolean;
+}
+
+export interface WalletCard {
+  key: string;
+  developerName: string;
+  /** "Data Cloud Credits" from "DataCloudCredits". */
+  name: string;
+  /** "Production" or "Sandbox". */
+  env: string;
+  /** PrePurchased, PayGo, PreCommitted or Unlimited. */
+  model: string;
+  used: number;
+  /** 0 when the card has no fixed entitlement (pay as you go, unlimited). */
+  total: number;
+  /** Share used, 0 to 1, or null without an entitlement. */
+  share: number | null;
+  alerts: WalletAlert[];
+}
+
+export interface Wallet {
+  available: boolean;
+  /** Salesforce's words when it isn't available. */
+  message: string;
+  cards: WalletCard[];
+}
+
+/** A field whatever its spelling: "unitsConsumed", "UnitsConsumed" or "sfdw__UnitsConsumed__c". */
+function pick(x: Record<string, unknown>, name: string): unknown {
+  if (name in x) return x[name];
+  const want = name.toLowerCase();
+  const key = Object.keys(x).find((k) => k.toLowerCase().replace(/^sfdw__/, '').replace(/__c$/, '') === want);
+  return key ? x[key] : undefined;
+}
+const anyNum = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && v.trim() && Number.isFinite(Number(v)) ? Number(v) : 0);
+
+/** "Data Cloud Credits" from "DataCloudCredits" or "Data_Cloud_Credits". */
+export function cardName(developerName: string): string {
+  const words = developerName
+    .replace(/__c$/, '')
+    .replace(/_+/g, ' ')
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+    .trim();
+  return words || 'Consumption card';
+}
+
+export const USAGE_MODELS: Record<string, string> = { PrePurchased: 'Pre-purchased', PayGo: 'Pay as you go', PreCommitted: 'Pre-committed', Unlimited: 'Unlimited' };
+export const usageModelLabel = (m: string) => USAGE_MODELS[m] ?? cardName(m);
+
+export function normalizeWallet(result: unknown): Wallet {
+  const r = (result ?? {}) as { available?: unknown; message?: unknown; cards?: unknown };
+  const cards = rows(r.cards).map((x, i): WalletCard => {
+    const developerName = str(pick(x, 'cardDefinitionDeveloperName'));
+    const used = anyNum(pick(x, 'unitsConsumed'));
+    const total = anyNum(pick(x, 'totalEntitlement'));
+    const model = str(pick(x, 'usageModel'));
+    const env = str(pick(x, 'businessEnvType'));
+    const alerts = rows(pick(x, 'consumptionAlerts'))
+      .map((a) => ({ type: str(pick(a, 'alertTriggerType')), value: anyNum(pick(a, 'alertTriggerValue')), at: str(pick(a, 'createdDate')), notified: pick(a, 'isNotificationSent') === true }))
+      .sort((a, b) => b.at.localeCompare(a.at));
+    return { key: `${developerName}|${env}|${model}|${i}`, developerName, name: cardName(developerName), env, model, used, total, share: total > 0 && model !== 'Unlimited' ? used / total : null, alerts };
+  });
+  // Production first, then the fullest.
+  cards.sort((a, b) => Number(b.env === 'Production') - Number(a.env === 'Production') || (b.share ?? -1) - (a.share ?? -1) || a.name.localeCompare(b.name));
+  return { available: r.available !== false, message: str(r.message), cards };
+}
+
+/** "Alert at 75%" or "Alert at 90,000 units". */
+export function alertText(a: WalletAlert): string {
+  return a.type === 'ThresholdPercent' ? `${a.value}%` : `${a.value.toLocaleString()} units`;
+}
+
+/** "8.4M", "182K", "3.4": short numbers for big unit counts. */
+export function units(n: number): string {
+  const abs = Math.abs(n);
+  if (abs >= 1e9) return `${+(n / 1e9).toFixed(abs >= 1e10 ? 0 : 1)}B`;
+  if (abs >= 1e6) return `${+(n / 1e6).toFixed(abs >= 1e7 ? 0 : 1)}M`;
+  if (abs >= 1e4) return `${+(n / 1e3).toFixed(0)}K`;
+  return Number.isInteger(n) ? n.toLocaleString() : (+n.toFixed(2)).toLocaleString();
+}

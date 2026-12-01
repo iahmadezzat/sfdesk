@@ -1,12 +1,12 @@
 //! The commands behind the Org Info page: what the org is (edition, instance,
-//! release, locale), its limits, its licenses and who uses them, and the
-//! packages installed in it. All of them only read.
+//! release, locale), its limits, its licenses and who uses them, the packages
+//! installed in it and its Digital Wallet consumption. All of them only read.
 //!
 //! Fields differ between editions and API versions, so each part is asked for
 //! on its own and a part that fails leaves the others standing. The SOQL is
 //! fixed text and goes to sf in a temporary file (see `devtools::query`).
 
-use crate::commands::{args, get_sf, AppState, QUICK, R};
+use crate::commands::{args, get_sf, AppState, TempFile, QUICK, R};
 use crate::devtools::{num, query, ran, shown_query, text};
 use crate::sf::{self, Sf, SfError};
 use serde_json::{json, Value};
@@ -319,9 +319,122 @@ pub fn package(r: &Value) -> Value {
     })
 }
 
+// ---------------------------------------------------------------------------
+// Digital Wallet
+// ---------------------------------------------------------------------------
+
+/// The standard action behind Setup's Digital Wallet: it returns each
+/// consumption card (Data 360 and Agentforce credits, for example) with the
+/// units used, the entitlement and the alerts already triggered.
+const WALLET_ACTION: &str = "services/data/v63.0/actions/standard/computeConsumption";
+
+/// The org's Digital Wallet consumption cards. An org without Digital Wallet
+/// (it needs Enterprise or Unlimited Edition with Data 360, and the View
+/// Consumption permission) is not an error: the result says it isn't available
+/// and why, in Salesforce's words.
+#[tauri::command]
+pub async fn org_wallet(state: State<'_, AppState>, target: String) -> R<sf::Ran> {
+    let t = sf::check_target(&target)?;
+    let s = get_sf(&state).await?;
+    let file = TempFile::write("wallet", "json", r#"{"inputs":[{}]}"#)?;
+    let flags = args(&["--method", "POST", "--target-org", &t, "--json"]);
+    let mut a = args(&[
+        "api",
+        "request",
+        "rest",
+        WALLET_ACTION,
+        "--body",
+        &file.arg(),
+    ]);
+    a.extend(flags.iter().cloned());
+    let mut shown = args(&[
+        "api",
+        "request",
+        "rest",
+        WALLET_ACTION,
+        "--body",
+        "inputs.json",
+    ]);
+    shown.extend(flags);
+    let raw = s.run_raw(&a, QUICK).await;
+    drop(file);
+    let raw = raw?;
+    // No HTTP response at all (a sign-in that expired, no network): a real error.
+    let Some(response) = raw
+        .json
+        .as_ref()
+        .and_then(|v| v.get("result"))
+        .filter(|r| r.get("statusCode").is_some())
+    else {
+        return Err(raw.error());
+    };
+    Ok(sf::Ran {
+        command: sf::display_command("sf", &shown),
+        ms: raw.ms,
+        result: wallet_result(response),
+    })
+}
+
+/// `{available, cards, message}` from the action's HTTP response.
+pub fn wallet_result(response: &Value) -> Value {
+    let status = response
+        .get("statusCode")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let body = response.get("body").cloned().unwrap_or(Value::Null);
+    let first = body
+        .as_array()
+        .and_then(|l| l.first())
+        .cloned()
+        .unwrap_or(Value::Null);
+    let message = |v: &Value| -> String {
+        let from = |e: &Value| e.get("message").and_then(Value::as_str).map(str::to_owned);
+        v.as_array()
+            .and_then(|l| l.iter().find_map(from))
+            .or_else(|| from(v))
+            .or_else(|| v.as_str().map(str::to_owned))
+            .unwrap_or_default()
+    };
+    if status >= 400 {
+        return json!({ "available": false, "cards": [], "message": message(&body), "status": status });
+    }
+    if first.get("isSuccess") == Some(&Value::Bool(false)) {
+        let errors = first.get("errors").cloned().unwrap_or(Value::Null);
+        return json!({ "available": false, "cards": [], "message": message(&errors), "status": status });
+    }
+    let cards = first
+        .get("outputValues")
+        .and_then(|o| o.get("cards"))
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    json!({ "available": true, "cards": cards, "message": "", "status": status })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_the_wallet_action() {
+        let ok = json!({ "statusCode": 200, "body": [{
+            "actionName": "computeConsumption", "isSuccess": true, "errors": null,
+            "outputValues": { "cards": [{ "cardDefinitionDeveloperName": "DataCloudCredits", "unitsConsumed": 12.5, "totalEntitlement": 100 }] }
+        }]});
+        let r = wallet_result(&ok);
+        assert_eq!(r["available"], true);
+        assert_eq!(r["cards"][0]["unitsConsumed"], 12.5);
+
+        let missing = json!({ "statusCode": 404, "body": [{ "errorCode": "NOT_FOUND", "message": "The requested resource does not exist" }] });
+        let r = wallet_result(&missing);
+        assert_eq!(r["available"], false);
+        assert_eq!(r["message"], "The requested resource does not exist");
+
+        let refused = json!({ "statusCode": 200, "body": [{ "isSuccess": false, "errors": [{ "statusCode": "INSUFFICIENT_ACCESS", "message": "You need View Consumption." }] }] });
+        let r = wallet_result(&refused);
+        assert_eq!(r["available"], false);
+        assert_eq!(r["message"], "You need View Consumption.");
+    }
 
     #[test]
     fn reads_org_details() {

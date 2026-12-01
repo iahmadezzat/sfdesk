@@ -360,14 +360,52 @@ pub fn detail(key: &str) -> R<Detail> {
     Ok(d)
 }
 
-/// Who has logging on, until when, and at which level.
+/// What a trace flag is on. Users (people, Automated Process, Platform
+/// Integration) get USER_DEBUG flags that make logs; Apex classes and triggers
+/// get CLASS_TRACING flags, which only change how much detail logs record inside
+/// that code.
+pub fn trace_entity(id: &str) -> R<(String, &'static str)> {
+    let checked = check_id(id, "005", "user")
+        .map(|id| (id, "USER_DEBUG"))
+        .or_else(|_| check_id(id, "01p", "Apex class").map(|id| (id, "CLASS_TRACING")))
+        .or_else(|_| check_id(id, "01q", "Apex trigger").map(|id| (id, "CLASS_TRACING")));
+    checked
+        .map_err(|_| SfError::Invalid("Pick a user, Apex class or Apex trigger to trace.".into()))
+}
+
+/// Which kind of user a User row is: the Automated Process user, the Platform
+/// Integration user or anyone else.
+pub fn user_kind(u: &Value) -> &'static str {
+    let get = |k: &str| u.get(k).and_then(Value::as_str).unwrap_or_default();
+    if get("UserType") == "AutomatedProcess"
+        || get("Alias") == "autoproc"
+        || get("Name") == "Automated Process"
+    {
+        "automatedProcess"
+    } else if get("UserType") == "CloudIntegrationUser"
+        || get("Name") == "Platform Integration User"
+    {
+        "platformIntegration"
+    } else {
+        "user"
+    }
+}
+
+fn id_list(ids: &[String]) -> String {
+    ids.iter()
+        .map(|id| format!("'{id}'"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// Who and what has a trace flag, until when, and at which level.
 #[tauri::command]
 pub async fn trace_list(state: State<'_, AppState>, target: String) -> R<Ran> {
     let t = sf::check_target(&target)?;
     let s = get_sf(&state).await?;
     let started = Instant::now();
-    let q = "SELECT Id, TracedEntityId, StartDate, ExpirationDate, DebugLevelId FROM TraceFlag \
-             WHERE LogType = 'USER_DEBUG' ORDER BY ExpirationDate DESC";
+    let q = "SELECT Id, TracedEntityId, LogType, StartDate, ExpirationDate, DebugLevelId FROM TraceFlag \
+             WHERE LogType IN ('USER_DEBUG', 'CLASS_TRACING') ORDER BY ExpirationDate DESC";
     let (flags, levels) = tokio::join!(
         query(&s, &t, q, true, QUICK),
         query(
@@ -380,22 +418,44 @@ pub async fn trace_list(state: State<'_, AppState>, target: String) -> R<Ran> {
     );
     let flags = flags?;
     let levels = levels.unwrap_or_default();
-    let users: Vec<String> = flags
-        .iter()
-        .filter_map(|f| f.get("TracedEntityId").and_then(Value::as_str))
-        .filter_map(|id| check_id(id, "005", "user").ok())
-        .collect();
-    let names = if users.is_empty() {
-        Vec::new()
-    } else {
-        let list = users
+    let ids = |prefix: &str, what: &str| -> Vec<String> {
+        let mut v: Vec<String> = flags
             .iter()
-            .map(|id| format!("'{id}'"))
-            .collect::<Vec<_>>()
-            .join(", ");
-        let q = format!("SELECT Id, Name, Username FROM User WHERE Id IN ({list})");
-        query(&s, &t, &q, false, QUICK).await.unwrap_or_default()
+            .filter_map(|f| f.get("TracedEntityId").and_then(Value::as_str))
+            .filter_map(|id| check_id(id, prefix, what).ok())
+            .collect();
+        v.sort();
+        v.dedup();
+        v
     };
+    let (users, classes, triggers) = (
+        ids("005", "user"),
+        ids("01p", "class"),
+        ids("01q", "trigger"),
+    );
+    let lookup = |sobject: &'static str, fields: &'static str, ids: Vec<String>| {
+        let s = &s;
+        let t = &t;
+        async move {
+            if ids.is_empty() {
+                return Vec::new();
+            }
+            let q = format!(
+                "SELECT {fields} FROM {sobject} WHERE Id IN ({})",
+                id_list(&ids)
+            );
+            query(s, t, &q, false, QUICK).await.unwrap_or_default()
+        }
+    };
+    let (users, classes, triggers) = tokio::join!(
+        lookup("User", "Id, Name, Username, UserType, Alias", users),
+        lookup("ApexClass", "Id, Name, NamespacePrefix", classes),
+        lookup(
+            "ApexTrigger",
+            "Id, Name, NamespacePrefix, TableEnumOrId",
+            triggers
+        ),
+    );
     let find = |rows: &[Value], id: &str| {
         rows.iter()
             .find(|r| r.get("Id").and_then(Value::as_str) == Some(id))
@@ -404,7 +464,7 @@ pub async fn trace_list(state: State<'_, AppState>, target: String) -> R<Ran> {
     let out: Vec<Value> = flags
         .iter()
         .map(|f| {
-            let uid = f
+            let eid = f
                 .get("TracedEntityId")
                 .and_then(Value::as_str)
                 .unwrap_or_default();
@@ -412,13 +472,23 @@ pub async fn trace_list(state: State<'_, AppState>, target: String) -> R<Ran> {
                 .get("DebugLevelId")
                 .and_then(Value::as_str)
                 .unwrap_or_default();
-            let user = find(&names, uid).unwrap_or(Value::Null);
             let level = find(&levels, lid).unwrap_or(Value::Null);
+            let (kind, name, detail) = if eid.starts_with("01p") {
+                let c = find(&classes, eid).unwrap_or(Value::Null);
+                ("class", text(&c, "Name"), text(&c, "NamespacePrefix"))
+            } else if eid.starts_with("01q") {
+                let c = find(&triggers, eid).unwrap_or(Value::Null);
+                ("trigger", text(&c, "Name"), text(&c, "TableEnumOrId"))
+            } else {
+                let u = find(&users, eid).unwrap_or(Value::Null);
+                (user_kind(&u), text(&u, "Name"), text(&u, "Username"))
+            };
             json!({
                 "id": text(f, "Id"),
-                "userId": uid,
-                "user": text(&user, "Name"),
-                "username": text(&user, "Username"),
+                "entityId": eid,
+                "kind": kind,
+                "name": name,
+                "detail": detail,
                 "start": text(f, "StartDate"),
                 "expires": text(f, "ExpirationDate"),
                 "level": text(&level, "DeveloperName"),
@@ -428,18 +498,18 @@ pub async fn trace_list(state: State<'_, AppState>, target: String) -> R<Ran> {
     Ok(ran(shown_query(&t, q, true), started, Value::Array(out)))
 }
 
-/// Turns on debug logs for a user for `minutes` (up to 24 hours): updates the
-/// user's trace flag, or adds one.
+/// Turns on a trace flag for `minutes` (up to 24 hours) on a user, Apex class
+/// or Apex trigger: updates the one it has, or adds one.
 #[tauri::command]
 pub async fn trace_start(
     state: State<'_, AppState>,
     target: String,
-    user_id: String,
+    entity_id: String,
     minutes: u32,
     level: String,
 ) -> R<Ran> {
     let t = sf::check_target(&target)?;
-    let uid = check_id(&user_id, "005", "user")?;
+    let (eid, log_type) = trace_entity(&entity_id)?;
     if !(1..=1440).contains(&minutes) {
         return Err(SfError::Invalid(
             "Salesforce keeps logging on for up to 24 hours at a time.".into(),
@@ -469,7 +539,7 @@ pub async fn trace_start(
         iso_utc(now + i64::from(minutes) * 60)
     );
     let q = format!(
-        "SELECT Id FROM TraceFlag WHERE LogType = 'USER_DEBUG' AND TracedEntityId = '{uid}'"
+        "SELECT Id FROM TraceFlag WHERE LogType = '{log_type}' AND TracedEntityId = '{eid}'"
     );
     let (id, command) = match first_id(&query(&s, &t, &q, true, QUICK).await?) {
         Some(id) => {
@@ -493,7 +563,7 @@ pub async fn trace_start(
             (id, sf::display_command("sf", &a))
         }
         None => {
-            let values = format!("TracedEntityId={uid} LogType=USER_DEBUG {dates}");
+            let values = format!("TracedEntityId={eid} LogType={log_type} {dates}");
             let id = create(&s, &t, "TraceFlag", &values).await?;
             let shown = args(&[
                 "data",
@@ -544,7 +614,7 @@ async fn create(s: &Sf, target: &str, sobject: &str, values: &str) -> R<String> 
         })
 }
 
-/// Turns logging off for a user by removing their trace flag.
+/// Turns a trace flag off by removing it.
 #[tauri::command]
 pub async fn trace_stop(state: State<'_, AppState>, target: String, id: String) -> R<Ran> {
     let t = sf::check_target(&target)?;
@@ -601,6 +671,92 @@ pub async fn users_find(state: State<'_, AppState>, target: String, search: Stri
         started,
         Value::Array(users),
     ))
+}
+
+pub const SPECIAL_USERS_QUERY: &str = "SELECT Id, Name, Username, UserType, Alias FROM User \
+     WHERE UserType IN ('AutomatedProcess', 'CloudIntegrationUser') OR Alias = 'autoproc' \
+     OR Name IN ('Automated Process', 'Platform Integration User') LIMIT 20";
+
+/// The org's Automated Process and Platform Integration users, which Setup
+/// lists as their own kinds of traced entity.
+#[tauri::command]
+pub async fn trace_special(state: State<'_, AppState>, target: String) -> R<Ran> {
+    let t = sf::check_target(&target)?;
+    let s = get_sf(&state).await?;
+    let started = Instant::now();
+    let rows = query(&s, &t, SPECIAL_USERS_QUERY, false, QUICK).await?;
+    Ok(ran(
+        shown_query(&t, SPECIAL_USERS_QUERY, false),
+        started,
+        Value::Array(special_users(&rows)),
+    ))
+}
+
+/// One user of each special kind; an exact UserType match wins over a name.
+pub fn special_users(rows: &[Value]) -> Vec<Value> {
+    let mut out: Vec<Value> = Vec::new();
+    for kind in ["automatedProcess", "platformIntegration"] {
+        let mut hits: Vec<&Value> = rows.iter().filter(|r| user_kind(r) == kind).collect();
+        hits.sort_by_key(|r| {
+            !matches!(
+                r.get("UserType").and_then(Value::as_str),
+                Some("AutomatedProcess" | "CloudIntegrationUser")
+            )
+        });
+        if let Some(r) = hits.first() {
+            out.push(json!({
+                "id": text(r, "Id"),
+                "kind": kind,
+                "name": text(r, "Name"),
+                "username": text(r, "Username"),
+            }));
+        }
+    }
+    out
+}
+
+/// Apex classes or triggers whose name contains `search`; with none, the most
+/// recently changed.
+pub fn code_query(kind: &str, search: &str) -> R<String> {
+    let (sobject, fields) = match kind {
+        "class" => ("ApexClass", "Id, Name, NamespacePrefix"),
+        "trigger" => ("ApexTrigger", "Id, Name, NamespacePrefix, TableEnumOrId"),
+        _ => return Err(SfError::Invalid("Pick Apex classes or triggers.".into())),
+    };
+    let like = like_text(search.trim());
+    Ok(if like.is_empty() {
+        format!("SELECT {fields} FROM {sobject} ORDER BY LastModifiedDate DESC LIMIT 25")
+    } else {
+        format!(
+            "SELECT {fields} FROM {sobject} WHERE Name LIKE '%{like}%' ORDER BY NamespacePrefix NULLS FIRST, Name LIMIT 25"
+        )
+    })
+}
+
+#[tauri::command]
+pub async fn code_find(
+    state: State<'_, AppState>,
+    target: String,
+    kind: String,
+    search: String,
+) -> R<Ran> {
+    let t = sf::check_target(&target)?;
+    let q = code_query(&kind, &search)?;
+    let s = get_sf(&state).await?;
+    let started = Instant::now();
+    let rows = query(&s, &t, &q, false, QUICK).await?;
+    let out: Vec<Value> = rows
+        .iter()
+        .map(|r| {
+            json!({
+                "id": text(r, "Id"),
+                "name": text(r, "Name"),
+                "namespace": text(r, "NamespacePrefix"),
+                "object": text(r, "TableEnumOrId"),
+            })
+        })
+        .collect();
+    Ok(ran(shown_query(&t, &q, false), started, Value::Array(out)))
 }
 
 // ---------------------------------------------------------------------------
@@ -710,8 +866,26 @@ pub async fn test_classes(state: State<'_, AppState>, target: String) -> R<Ran> 
     let t = sf::check_target(&target)?;
     let s = get_sf(&state).await?;
     let started = Instant::now();
-    let q = "SELECT Id, Name, Body FROM ApexClass WHERE NamespacePrefix = null ORDER BY Name";
-    let rows = query(&s, &t, q, true, Duration::from_secs(5 * 60)).await?;
+    // An org with its own namespace (a packaging or namespaced dev org) keeps its
+    // classes under that namespace, so they count as the org's own too.
+    let namespace = query(
+        &s,
+        &t,
+        "SELECT NamespacePrefix FROM Organization",
+        false,
+        QUICK,
+    )
+    .await
+    .ok()
+    .and_then(|rows| {
+        rows.first()
+            .and_then(|r| r.get("NamespacePrefix"))
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+    })
+    .unwrap_or_default();
+    let q = own_classes_query(&namespace);
+    let rows = query(&s, &t, &q, true, Duration::from_secs(5 * 60)).await?;
     let all = rows.len();
     let classes: Vec<Value> = rows
         .iter()
@@ -723,10 +897,26 @@ pub async fn test_classes(state: State<'_, AppState>, target: String) -> R<Ran> 
         })
         .collect();
     Ok(ran(
-        shown_query(&t, q, true),
+        shown_query(&t, &q, true),
         started,
-        json!({ "classes": classes, "allClasses": all }),
+        json!({ "classes": classes, "allClasses": all, "namespace": namespace }),
     ))
+}
+
+/// The org's own Apex classes with their source: those without a namespace,
+/// and those in the org's own namespace when it has one. Classes from
+/// installed packages are left out (their source is hidden anyway).
+pub fn own_classes_query(namespace: &str) -> String {
+    let ns_ok = !namespace.is_empty()
+        && namespace.len() <= 15
+        && namespace
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_');
+    if ns_ok {
+        format!("SELECT Id, Name, Body FROM ApexClass WHERE NamespacePrefix = null OR NamespacePrefix = '{namespace}' ORDER BY Name")
+    } else {
+        "SELECT Id, Name, Body FROM ApexClass WHERE NamespacePrefix = null ORDER BY Name".into()
+    }
 }
 
 /// Longest list of class names one run takes: Windows limits a command line to
@@ -1079,6 +1269,59 @@ pub async fn coverage_detail(state: State<'_, AppState>, target: String, id: Str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn traces_users_classes_and_triggers() {
+        assert_eq!(
+            trace_entity("0055j00000AbCdEAAZ").unwrap(),
+            ("0055j00000AbCdEAAZ".into(), "USER_DEBUG")
+        );
+        assert_eq!(trace_entity("01p5j00000AbCdE").unwrap().1, "CLASS_TRACING");
+        assert_eq!(
+            trace_entity("01q5j00000AbCdEAAZ").unwrap().1,
+            "CLASS_TRACING"
+        );
+        assert!(trace_entity("00Q5j00000AbCdEAAZ").is_err());
+        assert!(trace_entity("01p5j00000AbCdE' OR Id != '").is_err());
+    }
+
+    #[test]
+    fn finds_the_special_users() {
+        let rows = vec![
+            json!({"Id": "005A", "Name": "Automated Process", "Username": "a@x", "UserType": "Standard"}),
+            json!({"Id": "005B", "Name": "Automated Process", "Username": "autoproc@00d", "UserType": "AutomatedProcess", "Alias": "autoproc"}),
+            json!({"Id": "005C", "Name": "Platform Integration User", "Username": "integ@00d", "UserType": "CloudIntegrationUser"}),
+            json!({"Id": "005D", "Name": "Maya Chen", "Username": "maya@x", "UserType": "Standard"}),
+        ];
+        let out = special_users(&rows);
+        assert_eq!(out.len(), 2);
+        assert_eq!(out[0]["id"], "005B");
+        assert_eq!(out[0]["kind"], "automatedProcess");
+        assert_eq!(out[1]["id"], "005C");
+        assert_eq!(out[1]["kind"], "platformIntegration");
+        assert_eq!(user_kind(&rows[3]), "user");
+    }
+
+    #[test]
+    fn searches_classes_and_triggers() {
+        let q = code_query("trigger", "Acc'ount").unwrap();
+        assert!(q.starts_with("SELECT Id, Name, NamespacePrefix, TableEnumOrId FROM ApexTrigger"));
+        assert!(q.contains("LIKE '%Acc\\'ount%'"));
+        assert!(code_query("class", "")
+            .unwrap()
+            .contains("ORDER BY LastModifiedDate DESC"));
+        assert!(code_query("ApexPage", "x").is_err());
+    }
+
+    #[test]
+    fn includes_the_orgs_own_namespace() {
+        assert!(own_classes_query("").ends_with("WHERE NamespacePrefix = null ORDER BY Name"));
+        assert!(own_classes_query("phidoc")
+            .contains("WHERE NamespacePrefix = null OR NamespacePrefix = 'phidoc' ORDER BY Name"));
+        // Anything that isn't a namespace is ignored.
+        assert!(!own_classes_query("x' OR Name != '").contains("NamespacePrefix = '"));
+        assert!(!own_classes_query("averyveryverylongname").contains("NamespacePrefix = '"));
+    }
 
     #[test]
     fn checks_ids() {

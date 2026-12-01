@@ -11,8 +11,8 @@ import type { Backend } from './backend';
 import { mockDescribe, mockObjects, mockQuery } from './mock-query';
 import { mockDeleteRecords, withoutDeleted } from './mock-records';
 import { mockApex, mockGraphql } from './mock-scripts';
-import { classId, COVERED, FAILURES, mockLines, mockLogBody, mockLogs, mockSource, mockUsers, ORG_ONLY, TEST_CLASSES, triggerId, type MockLog } from './mock-devtools';
-import { mockLicenses, mockLimits, mockOverview, mockPackages } from './mock-orginfo';
+import { classId, COVERED, FAILURES, mockLines, mockLogBody, mockCode, mockLogs, mockSource, mockSpecialUsers, mockUsers, ORG_ONLY, TEST_CLASSES, triggerId, type MockLog } from './mock-devtools';
+import { mockLicenses, mockLimits, mockOverview, mockPackages, mockWallet } from './mock-orginfo';
 import { DAY, type RawOrg } from './orgs';
 import { oneLine } from './soql';
 import type { ImportItem } from './transfer';
@@ -108,17 +108,17 @@ export function mockBackend(): Backend {
     if (!logs.has(o.username)) logs.set(o.username, mockLogs(o.username));
     return logs.get(o.username) as MockLog[];
   };
-  const traces = new Map<string, { id: string; userId: string; user: string; username: string; start: string; expires: string; level: string }[]>();
+  const traces = new Map<string, { id: string; entityId: string; kind: string; name: string; detail: string; start: string; expires: string; level: string }[]>();
   const tracesOf = (o: MockOrg) => {
     if (!traces.has(o.username)) {
       const u = mockUsers(o.username);
       const now = Date.now();
       traces.set(o.username, [
-        { id: '7tf5j00000Trc01AAC', userId: u[1].id, user: u[1].name, username: u[1].username, start: new Date(now - 18 * 60_000).toISOString(), expires: new Date(now + 42 * 60_000).toISOString(), level: 'sfDesk_Standard' },
-        { id: '7tf5j00000Trc02AAC', userId: u[4].id, user: u[4].name, username: u[4].username, start: new Date(now - 30 * 3_600_000).toISOString(), expires: new Date(now - 6 * 3_600_000).toISOString(), level: 'SFDC_DevConsole' },
+        { id: '7tf5j00000Trc01AAC', entityId: u[1].id, kind: 'user', name: u[1].name, detail: u[1].username, start: new Date(now - 18 * 60_000).toISOString(), expires: new Date(now + 42 * 60_000).toISOString(), level: 'sfDesk_Standard' },
+        { id: '7tf5j00000Trc02AAC', entityId: u[4].id, kind: 'user', name: u[4].name, detail: u[4].username, start: new Date(now - 30 * 3_600_000).toISOString(), expires: new Date(now - 6 * 3_600_000).toISOString(), level: 'SFDC_DevConsole' },
       ]);
     }
-    return traces.get(o.username) as { id: string; userId: string; user: string; username: string; start: string; expires: string; level: string }[];
+    return traces.get(o.username) as { id: string; entityId: string; kind: string; name: string; detail: string; start: string; expires: string; level: string }[];
   };
   const runs = new Map<string, { classes: string[]; started: number; aborted: number | null; user: string }>([
     // The two earlier runs the history lists, so they open like real ones.
@@ -467,18 +467,28 @@ export function mockBackend(): Backend {
     async traceList(target) {
       needCli();
       const o = signedIn(target);
-      return ran(`sf data query --query "SELECT Id, TracedEntityId, StartDate, ExpirationDate, DebugLevelId FROM TraceFlag WHERE LogType = 'USER_DEBUG' ORDER BY ExpirationDate DESC" --target-org ${target} --use-tooling-api --json`, 600, tracesOf(o));
+      return ran(`sf data query --query "SELECT Id, TracedEntityId, LogType, StartDate, ExpirationDate, DebugLevelId FROM TraceFlag WHERE LogType IN ('USER_DEBUG', 'CLASS_TRACING') ORDER BY ExpirationDate DESC" --target-org ${target} --use-tooling-api --json`, 600, tracesOf(o));
     },
-    async traceStart(target, userId, minutes, level) {
+    async traceStart(target, entityId, minutes, level) {
       needCli();
       const o = signedIn(target);
-      const u = mockUsers(o.username).find((x) => x.id === userId) ?? fail('That user isn\u2019t in this org.');
+      const code = /^01[pq]/.test(entityId);
+      const user = mockUsers(o.username).find((x) => x.id === entityId);
+      const special = mockSpecialUsers(o.username).find((x) => x.id === entityId);
+      const found = code ? [...mockCode('class', ''), ...mockCode('trigger', '')].find((c) => c.id === entityId) : null;
+      const entity = user
+        ? { kind: special?.kind ?? 'user', name: user.name, detail: user.username }
+        : special
+          ? { kind: special.kind, name: special.name, detail: special.username }
+          : found
+            ? { kind: entityId.startsWith('01q') ? 'trigger' : 'class', name: found.name, detail: found.namespace || found.object }
+            : fail('That isn\u2019t in this org.');
       const list = tracesOf(o);
       const now = Date.now();
       const name = level === 'debug' ? 'sfDesk_DebugOnly' : level === 'finest' ? 'sfDesk_Everything' : 'sfDesk_Standard';
-      const existing = list.find((f) => f.userId === userId);
-      const flag = { id: existing?.id ?? `7tf5j00000Trc${String(list.length + 1).padStart(2, '0')}AAC`, userId, user: u.name, username: u.username, start: new Date(now).toISOString(), expires: new Date(now + minutes * 60_000).toISOString(), level: name };
-      traces.set(o.username, [flag, ...list.filter((f) => f.userId !== userId)]);
+      const existing = list.find((f) => f.entityId === entityId);
+      const flag = { id: existing?.id ?? `7tf5j00000Trc${String(list.length + 1).padStart(2, '0')}AAC`, entityId, ...entity, start: new Date(now).toISOString(), expires: new Date(now + minutes * 60_000).toISOString(), level: name };
+      traces.set(o.username, [flag, ...list.filter((f) => f.entityId !== entityId)]);
       return ran(`sf data ${existing ? 'update' : 'create'} record --sobject TraceFlag --values "…" --use-tooling-api --target-org ${target} --json`, 1100, { id: flag.id, expires: flag.expires });
     },
     async traceStop(target, id) {
@@ -493,6 +503,16 @@ export function mockBackend(): Backend {
       const q = search.trim().toLowerCase();
       const list = mockUsers(o.username).filter((u) => !q || u.name.toLowerCase().includes(q) || u.username.toLowerCase().includes(q));
       return ran(`sf data query --query "SELECT Id, Name, Username, Profile.Name, LastLoginDate FROM User WHERE IsActive = true …" --target-org ${target} --json`, 450, list);
+    },
+    async traceSpecial(target) {
+      needCli();
+      const o = signedIn(target);
+      return ran(`sf data query --query "SELECT Id, Name, Username, UserType, Alias FROM User WHERE UserType IN ('AutomatedProcess', 'CloudIntegrationUser') …" --target-org ${target} --json`, 500, o.username.includes('dev') ? mockSpecialUsers(o.username).slice(0, 1) : mockSpecialUsers(o.username));
+    },
+    async codeFind(target, kind, search) {
+      needCli();
+      signedIn(target);
+      return ran(`sf data query --query "SELECT Id, Name, NamespacePrefix FROM ${kind === 'class' ? 'ApexClass' : 'ApexTrigger'} …" --target-org ${target} --json`, 450, mockCode(kind, search));
     },
     async testClasses(target) {
       needCli();
@@ -617,6 +637,11 @@ export function mockBackend(): Backend {
       needCli();
       const o = signedIn(target);
       return ran(`sf package installed list --target-org ${target} --json`, 1300, mockPackages(o));
+    },
+    async orgWallet(target) {
+      needCli();
+      const o = signedIn(target);
+      return ran(`sf api request rest services/data/v63.0/actions/standard/computeConsumption --method POST --body inputs.json --target-org ${target} --json`, 1400, mockWallet(o));
     },
     async saveFile(name, ext, content) {
       // The preview downloads the file the way a browser does.

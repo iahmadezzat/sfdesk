@@ -73,12 +73,14 @@ export function limitBytes(n: number): string {
   return `${Math.round(n / 1000)} KB`;
 }
 
-/** "0.04 s", "1.42 s", "12.3 s", "2 min 5 s". */
+/** "0.04 s", "1.42 s", "12.3 s", "2 min 5 s", "3 h 10 min". */
 export function formatSeconds(ms: number): string {
-  if (ms < 10_000) return `${(ms / 1000).toFixed(2)} s`;
-  if (ms < 60_000) return `${(ms / 1000).toFixed(1)} s`;
-  const m = Math.floor(ms / 60_000);
-  return `${m} min ${Math.round((ms % 60_000) / 1000)} s`;
+  if (ms < 9_995) return `${(ms / 1000).toFixed(2)} s`;
+  if (ms < 59_950) return `${(ms / 1000).toFixed(1)} s`;
+  const secs = Math.round(ms / 1000);
+  if (secs < 3600) return secs % 60 ? `${Math.floor(secs / 60)} min ${secs % 60} s` : `${secs / 60} min`;
+  const mins = Math.round(ms / 60_000);
+  return mins % 60 ? `${Math.floor(mins / 60)} h ${mins % 60} min` : `${mins / 60} h`;
 }
 
 export type OpKind = 'anonymous' | 'lightning' | 'api' | 'async' | 'test' | 'visualforce' | 'automation' | 'other';
@@ -176,22 +178,54 @@ export const DURATIONS = [
   { minutes: 1440, label: '24 hours' },
 ];
 
+/** What a trace flag is on. Users make logs; classes and triggers only change
+ *  how much detail logs record inside that code. */
+export type TraceKind = 'user' | 'automatedProcess' | 'platformIntegration' | 'class' | 'trigger';
+
+export const TRACE_KINDS: { key: TraceKind; label: string }[] = [
+  { key: 'user', label: 'User' },
+  { key: 'automatedProcess', label: 'Automated Process' },
+  { key: 'platformIntegration', label: 'Platform Integration' },
+  { key: 'class', label: 'Apex class' },
+  { key: 'trigger', label: 'Apex trigger' },
+];
+
+export const makesLogs = (k: TraceKind) => k !== 'class' && k !== 'trigger';
+
 export interface TraceFlag {
   id: string;
-  userId: string;
-  user: string;
-  username: string;
+  entityId: string;
+  kind: TraceKind;
+  /** The user's, class's or trigger's name. */
+  name: string;
+  /** Username, the class's namespace or the trigger's object. */
+  detail: string;
   start: string;
   expires: string;
   level: string;
 }
 
+const KINDS = new Set<string>(TRACE_KINDS.map((k) => k.key));
+const kindOf = (kind: unknown, id: string): TraceKind => (typeof kind === 'string' && KINDS.has(kind) ? (kind as TraceKind) : id.startsWith('01p') ? 'class' : id.startsWith('01q') ? 'trigger' : 'user');
+
 export function normalizeTraces(result: unknown): TraceFlag[] {
   return Array.isArray(result)
     ? result
         .filter((x): x is Record<string, unknown> => !!x && typeof x === 'object' && typeof (x as { id?: unknown }).id === 'string')
-        .map((x) => ({ id: str(x.id), userId: str(x.userId), user: str(x.user) || str(x.userId), username: str(x.username), start: str(x.start), expires: str(x.expires), level: str(x.level) }))
+        .map((x) => {
+          const entityId = str(x.entityId);
+          const kind = kindOf(x.kind, entityId);
+          const fallback = kind === 'automatedProcess' ? 'Automated Process' : kind === 'platformIntegration' ? 'Platform Integration' : entityId;
+          return { id: str(x.id), entityId, kind, name: str(x.name) || fallback, detail: str(x.detail), start: str(x.start), expires: str(x.expires), level: str(x.level) };
+        })
     : [];
+}
+
+/** "Maya Chen", "Apex class AccountService", "Automated Process". */
+export function traceTitle(f: Pick<TraceFlag, 'kind' | 'name'>): string {
+  if (f.kind === 'class') return `Apex class ${f.name}`;
+  if (f.kind === 'trigger') return `Apex trigger ${f.name}`;
+  return f.name;
 }
 
 /** Minutes left before logging stops; 0 once it has. */
@@ -230,6 +264,40 @@ export function normalizeUsers(result: unknown): UserRow[] {
     ? result
         .filter((x): x is Record<string, unknown> => !!x && typeof x === 'object' && typeof (x as { id?: unknown }).id === 'string')
         .map((x) => ({ id: str(x.id), name: str(x.name), username: str(x.username), profile: str(x.profile), lastLogin: str(x.lastLogin) }))
+    : [];
+}
+
+export interface SpecialUser {
+  id: string;
+  kind: 'automatedProcess' | 'platformIntegration';
+  name: string;
+  username: string;
+}
+
+export function normalizeSpecialUsers(result: unknown): SpecialUser[] {
+  return Array.isArray(result)
+    ? result
+        .filter((x): x is Record<string, unknown> => !!x && typeof x === 'object' && typeof (x as { id?: unknown }).id === 'string' && (x.kind === 'automatedProcess' || x.kind === 'platformIntegration'))
+        .map((x) => ({ id: str(x.id), kind: x.kind as SpecialUser['kind'], name: str(x.name), username: str(x.username) }))
+    : [];
+}
+
+export interface CodeRow {
+  id: string;
+  name: string;
+  namespace: string;
+  /** A trigger's object; empty when Salesforce gives an id instead of a name. */
+  object: string;
+}
+
+export function normalizeCode(result: unknown): CodeRow[] {
+  return Array.isArray(result)
+    ? result
+        .filter((x): x is Record<string, unknown> => !!x && typeof x === 'object' && typeof (x as { id?: unknown }).id === 'string')
+        .map((x) => {
+          const object = str(x.object);
+          return { id: str(x.id), name: str(x.name), namespace: str(x.namespace), object: /^01I[0-9A-Za-z]{12}([0-9A-Za-z]{3})?$/.test(object) ? '' : object };
+        })
     : [];
 }
 

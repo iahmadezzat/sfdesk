@@ -265,3 +265,21 @@ export function mockPackages(o: MockOrgRef) {
   if (shape === 'devhub') return all.slice(1, 2);
   return all;
 }
+
+/** Digital Wallet cards for orgs that would have them (Enterprise with Data 360). */
+export function mockWallet(o: MockOrgRef) {
+  const shape = shapeOf(o);
+  if (shape !== 'enterprise') return { available: false, cards: [], message: 'The requested resource does not exist', status: 404 };
+  const alert = (type: string, value: number, daysAgo: number) => ({ alertTriggerType: type, alertTriggerValue: value, isNotificationSent: true, createdDate: new Date(Date.now() - daysAgo * DAY).toISOString() });
+  return {
+    available: true,
+    message: '',
+    status: 200,
+    cards: [
+      { cardDefinitionDeveloperName: 'DataCloudCredits', businessEnvType: 'Production', usageModel: 'PreCommitted', unitsConsumed: 8_412_350, totalEntitlement: 10_000_000, consumptionAlerts: [alert('ThresholdPercent', 75, 9), alert('ThresholdPercent', 50, 41)] },
+      { cardDefinitionDeveloperName: 'Agentforce_Flex_Credits', businessEnvType: 'Production', usageModel: 'PrePurchased', unitsConsumed: 182_400, totalEntitlement: 500_000, consumptionAlerts: [] },
+      { cardDefinitionDeveloperName: 'DataCloudCredits', businessEnvType: 'Sandbox', usageModel: 'PrePurchased', unitsConsumed: 96_200, totalEntitlement: 100_000, consumptionAlerts: [alert('ThresholdUnits', 90_000, 3)] },
+      { cardDefinitionDeveloperName: 'DataCloudStorageTB', businessEnvType: 'Production', usageModel: 'PayGo', unitsConsumed: 3.4, totalEntitlement: 0, consumptionAlerts: [] },
+    ],
+  };
+}

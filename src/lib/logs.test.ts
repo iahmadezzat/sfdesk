@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseLog } from './apex';
-import { categoryCounts, categoryOf, filterEntries, filterLogs, formatBytes, formatSeconds, keyLimits, leftText, levelLabel, limitBytes, logFileName, logInsights, minutesLeft, normalizeLogs, operation, type LogCategory, type LogRow } from './logs';
+import { categoryCounts, categoryOf, filterEntries, filterLogs, formatBytes, formatSeconds, keyLimits, leftText, levelLabel, limitBytes, logFileName, logInsights, makesLogs, minutesLeft, normalizeCode, normalizeLogs, normalizeSpecialUsers, normalizeTraces, operation, traceTitle, type LogCategory, type LogRow } from './logs';
 
 const row = (over: Partial<LogRow>): LogRow => ({ id: '07L000000000001AAA', userId: '005A', user: 'Maya Chen', operation: '/aura', request: 'Application', application: 'Browser', status: 'Success', durationMs: 120, size: 2048, start: '2026-12-01T10:00:00.000Z', location: 'Monitoring', ...over });
 
@@ -60,6 +60,10 @@ describe('formatting', () => {
     expect(formatSeconds(40)).toBe('0.04 s');
     expect(formatSeconds(12_345)).toBe('12.3 s');
     expect(formatSeconds(125_000)).toBe('2 min 5 s');
+    expect(formatSeconds(59_960)).toBe('1 min');
+    expect(formatSeconds(3_599_700)).toBe('1 h');
+    expect(formatSeconds(1919 * 60_000 + 45_000)).toBe('32 h');
+    expect(formatSeconds(3 * 3_600_000 + 10 * 60_000)).toBe('3 h 10 min');
   });
   it('names a downloaded log by time and user', () => {
     const d = new Date(2026, 11, 1, 14, 5, 32);
@@ -70,7 +74,7 @@ describe('formatting', () => {
 describe('trace flags', () => {
   it('says how long logging has left', () => {
     const now = Date.parse('2026-12-01T12:00:00.000Z');
-    const flag = { id: '7tf', userId: '005A', user: 'Maya', username: 'maya@acme.com', start: '', expires: '2026-12-01T12:41:30.000Z', level: 'sfDesk_Standard' };
+    const flag = { id: '7tf', entityId: '005A', kind: 'user' as const, name: 'Maya', detail: 'maya@acme.com', start: '', expires: '2026-12-01T12:41:30.000Z', level: 'sfDesk_Standard' };
     expect(minutesLeft(flag, now)).toBe(42);
     expect(minutesLeft({ ...flag, expires: '2026-12-01T11:00:00.000Z' }, now)).toBe(0);
     expect(leftText(42)).toBe('42 min left');
@@ -79,6 +83,25 @@ describe('trace flags', () => {
     expect(leftText(0)).toBe('Stopped');
     expect(levelLabel('sfDesk_DebugOnly')).toBe('Debug lines only');
     expect(levelLabel('SFDC_DevConsole')).toBe('SFDC_DevConsole');
+  });
+
+  it('reads flags on users, classes and triggers', () => {
+    const flags = normalizeTraces([
+      { id: '7tf1', entityId: '0055j00000AbCdEAAZ', kind: 'user', name: 'Maya Chen', detail: 'maya@acme.com', expires: '2026-12-01T12:41:30.000Z', level: 'sfDesk_Standard' },
+      { id: '7tf2', entityId: '0055j00000AutoPAAZ', kind: 'automatedProcess', name: '', detail: '' },
+      { id: '7tf3', entityId: '01p5j00000AbCdEAAZ', name: 'AccountService' },
+      { id: '7tf4', entityId: '01q5j00000AbCdEAAZ', kind: 'trigger', name: 'AccountTrigger', detail: 'Account' },
+      { entityId: 'no id' },
+    ]);
+    expect(flags.map((f) => f.kind)).toEqual(['user', 'automatedProcess', 'class', 'trigger']);
+    expect(flags[1].name).toBe('Automated Process');
+    expect(flags.map(traceTitle)).toEqual(['Maya Chen', 'Automated Process', 'Apex class AccountService', 'Apex trigger AccountTrigger']);
+    expect(flags.map((f) => makesLogs(f.kind))).toEqual([true, true, false, false]);
+  });
+
+  it('reads the special users and code search results', () => {
+    expect(normalizeSpecialUsers([{ id: '005A', kind: 'automatedProcess', name: 'Automated Process', username: 'autoproc@00d' }, { id: '005B', kind: 'user' }])).toEqual([{ id: '005A', kind: 'automatedProcess', name: 'Automated Process', username: 'autoproc@00d' }]);
+    expect(normalizeCode([{ id: '01qA', name: 'T', namespace: '', object: '01I5j000000AbCd' }, { id: '01qB', name: 'U', object: 'Account' }]).map((c) => c.object)).toEqual(['', 'Account']);
   });
 });
 

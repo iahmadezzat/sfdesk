@@ -231,10 +231,12 @@ export const cmd = {
   log: (target: string, id: string) => `sf apex get log --log-id ${id} --target-org ${target} --json`,
   logsDelete: (target: string) => `sf api request rest "services/data/v60.0/composite/sobjects?ids=…" --method DELETE --target-org ${target} --json`,
   recordsDelete: (target: string) => `sf api request rest "services/data/v60.0/composite/sobjects?ids=…&allOrNone=false" --method DELETE --target-org ${target} --json`,
-  traces: (target: string) => `sf data query --query "SELECT Id, TracedEntityId, StartDate, ExpirationDate FROM TraceFlag WHERE LogType = 'USER_DEBUG'" --target-org ${target} --use-tooling-api --json`,
-  traceStart: (target: string) => `sf data create record --sobject TraceFlag --values "TracedEntityId=… LogType=USER_DEBUG …" --use-tooling-api --target-org ${target} --json`,
+  traces: (target: string) => `sf data query --query "SELECT Id, TracedEntityId, LogType, StartDate, ExpirationDate FROM TraceFlag WHERE LogType IN ('USER_DEBUG', 'CLASS_TRACING')" --target-org ${target} --use-tooling-api --json`,
+  traceStart: (target: string, code = false) => `sf data create record --sobject TraceFlag --values "TracedEntityId=… LogType=${code ? 'CLASS_TRACING' : 'USER_DEBUG'} …" --use-tooling-api --target-org ${target} --json`,
   traceStop: (target: string, id: string) => `sf data delete record --sobject TraceFlag --record-id ${id} --use-tooling-api --target-org ${target} --json`,
   users: (target: string) => `sf data query --query "SELECT Id, Name, Username FROM User WHERE IsActive = true …" --target-org ${target} --json`,
+  traceSpecial: (target: string) => `sf data query --query "SELECT Id, Name, Username, UserType FROM User WHERE UserType IN ('AutomatedProcess', 'CloudIntegrationUser') …" --target-org ${target} --json`,
+  code: (target: string, kind: 'class' | 'trigger') => `sf data query --query "SELECT Id, Name, NamespacePrefix FROM ${kind === 'class' ? 'ApexClass' : 'ApexTrigger'} WHERE Name LIKE '%…%'" --target-org ${target} --json`,
   testClasses: (target: string) => `sf data query --query "SELECT Id, Name, Body FROM ApexClass WHERE NamespacePrefix = null" --target-org ${target} --use-tooling-api --json`,
   testRun: (target: string, classes: string[], all: boolean) =>
     `sf apex run test --target-org ${target} ${all ? '--test-level RunLocalTests' : `--test-level RunSpecifiedTests ${classes.map((c) => `--class-names ${c}`).join(' ')}`} --code-coverage --json`,
@@ -249,6 +251,7 @@ export const cmd = {
   orgLimits: (target: string) => `sf org list limits --target-org ${target} --json`,
   orgLicenses: (target: string) => `sf data query --query "SELECT Id, Name, Status, TotalLicenses, UsedLicenses FROM UserLicense ORDER BY Name" --target-org ${target} --json`,
   orgPackages: (target: string) => `sf package installed list --target-org ${target} --json`,
+  orgWallet: (target: string) => `sf api request rest services/data/v63.0/actions/standard/computeConsumption --method POST --body inputs.json --target-org ${target} --json`,
 };
 
 export interface Actions {

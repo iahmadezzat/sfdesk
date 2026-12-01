@@ -1,8 +1,9 @@
 // The Debug Logs page: the org's debug logs with filters, each log's details and
 // what it says (queries, DML, limits, exceptions, slow code), the log itself with
-// category filters, download and delete, and turning logging on for a user.
+// category filters, download and delete, and trace flags on users, Apex classes
+// and triggers.
 
-import { CircleAlert, CircleCheck, Copy, Download, Radio, RefreshCw, ScrollText, Square, Trash2, TriangleAlert } from 'lucide-react';
+import { Braces, CircleAlert, CircleCheck, Copy, Download, Radio, RefreshCw, ScrollText, Square, Trash2, TriangleAlert, Zap } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { parseLog, type LogEntry } from '../lib/apex';
 import {
@@ -10,6 +11,7 @@ import {
   DURATIONS,
   LEVELS,
   OP_KINDS,
+  TRACE_KINDS,
   ORG_LOG_BYTES,
   categoryCounts,
   failed,
@@ -23,8 +25,11 @@ import {
   levelLabel,
   logFileName,
   logInsights,
+  makesLogs,
   minutesLeft,
+  normalizeCode,
   normalizeLogs,
+  normalizeSpecialUsers,
   normalizeTraces,
   normalizeUsers,
   operation,
@@ -34,9 +39,13 @@ import {
   type LogList,
   type LogRow,
   type OpKind,
+  type CodeRow,
   type Since,
+  type SpecialUser,
   type TraceFlag,
+  type TraceKind,
   type UserRow,
+  traceTitle,
 } from '../lib/logs';
 import { errorText, type Org } from '../lib/types';
 import { cmd, useStore } from '../state/store';
@@ -87,7 +96,7 @@ export function LogsView({ visible }: { visible: boolean }) {
   const [selected, setSelected] = useState<string | null>(null);
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [traces, setTraces] = useState<{ org: string; flags: TraceFlag[] } | null>(null);
-  const [logging, setLogging] = useState<{ userId: string | null } | null>(null);
+  const [logging, setLogging] = useState<{ preset: TraceFlag | null } | null>(null);
   const [toDelete, setToDelete] = useState<string[] | null>(null);
   const [body, setBody] = useState<Body | null>(null);
   const bodies = useRef(new Map<string, string>());
@@ -221,7 +230,7 @@ export function LogsView({ visible }: { visible: boolean }) {
       <IconButton label="Refresh" onClick={() => load()} disabled={loading} style={{ width: 32, height: 32, border: t.btnBorder, background: t.btnBg }}>
         {loading ? <Spinner size={14} /> : <RefreshCw size={15} strokeWidth={2} />}
       </IconButton>
-      <PrimaryButton onClick={() => setLogging({ userId: null })} style={{ height: 32 }}>
+      <PrimaryButton onClick={() => setLogging({ preset: null })} style={{ height: 32 }}>
         <Radio size={15} strokeWidth={2.2} aria-hidden />
         Turn on logging
       </PrimaryButton>
@@ -231,7 +240,7 @@ export function LogsView({ visible }: { visible: boolean }) {
   return (
     <PageShell visible={visible} title="Debug Logs" org={active} right={right}>
       <div style={{ flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column', gap: 10, padding: '0 18px 14px' }}>
-        <LoggingStrip flags={live} loaded={!!traces && traces.org === org} onStop={(f) => stopTrace(f)} onExtend={(f) => setLogging({ userId: f.userId })} onStart={() => setLogging({ userId: null })} />
+        <LoggingStrip flags={live} loaded={!!traces && traces.org === org} onStop={(f) => stopTrace(f)} onExtend={(f) => setLogging({ preset: f })} onStart={() => setLogging({ preset: null })} />
 
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
           <StatCard label="Logs" value={data ? shown.length.toLocaleString() : '–'} sub={data ? (filtered ? `of ${logs.length.toLocaleString()} loaded` : data.total !== null && data.total > logs.length ? `newest of ${data.total.toLocaleString()} in the org` : 'in the org') : 'Loading…'} />
@@ -331,7 +340,7 @@ export function LogsView({ visible }: { visible: boolean }) {
         </div>
       </div>
 
-      {logging && <LoggingDialog org={active} flags={flags} preset={logging.userId} onClose={() => setLogging(null)} onStarted={() => loadTraces(false)} />}
+      {logging && <LoggingDialog org={active} flags={flags} preset={logging.preset} onClose={() => setLogging(null)} onStarted={() => loadTraces(false)} />}
       {toDelete && (
         <DeleteDialog
           org={active}
@@ -352,10 +361,10 @@ export function LogsView({ visible }: { visible: boolean }) {
     if (!active) return;
     try {
       await act.tool(active, cmd.traceStop(active.target, f.id), (b, target) => b.traceStop(target, f.id));
-      act.toast(`Logging is off for ${f.user}`);
+      act.toast(makesLogs(f.kind) ? `Logging is off for ${f.name}` : `Stopped tracing ${traceTitle(f)}`);
       setTraces((p) => (p ? { ...p, flags: p.flags.filter((x) => x.id !== f.id) } : p));
     } catch (e) {
-      act.toast(`Couldn't turn logging off: ${errorText(e)}`, 'error');
+      act.toast(`Couldn't remove the trace flag: ${errorText(e)}`, 'error');
     }
   }
 }
@@ -363,44 +372,60 @@ export function LogsView({ visible }: { visible: boolean }) {
 function LoggingStrip({ flags, loaded, onStop, onExtend, onStart }: { flags: TraceFlag[]; loaded: boolean; onStop: (f: TraceFlag) => void; onExtend: (f: TraceFlag) => void; onStart: () => void }) {
   const { t, tone } = useUi();
   const [, , dot] = tone('green');
+  const [, , idle] = tone('gray');
   if (!loaded) return null;
-  if (!flags.length) {
-    return (
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '7px 12px', borderRadius: t.bannerRadius, background: t.fieldBg, border: `1px solid ${t.divider}`, fontSize: 12.5, color: t.text2 }}>
-        <Radio size={15} strokeWidth={2} aria-hidden />
-        <span style={{ flex: 1 }}>Logging is off. Salesforce saves debug logs only for people you turn it on for, for up to 24 hours at a time.</span>
-        <button type="button" className="od-act" onClick={onStart} style={{ height: 26, padding: '0 8px', border: 0, borderRadius: 6, background: 'transparent', color: t.accentText, fontSize: 12.5, fontWeight: 600 }}>
-          Turn on
-        </button>
-      </div>
-    );
-  }
+  const logging = flags.some((f) => makesLogs(f.kind));
   return (
-    <div role="region" aria-label="Logging on" style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-      {flags.map((f) => (
-        <div key={f.id} style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, padding: '6px 6px 6px 12px', borderRadius: t.bannerRadius, background: t.fieldBg, border: `1px solid ${t.divider}`, fontSize: 12.5 }}>
-          <span aria-hidden style={{ position: 'relative', width: 8, height: 8, flex: '0 0 auto' }}>
-            <span style={{ position: 'absolute', inset: 0, borderRadius: '50%', background: dot }} />
-            <span style={{ position: 'absolute', inset: -3, borderRadius: '50%', border: `2px solid ${dot}`, opacity: 0.35, animation: 'od-pulse 1.8s ease-out infinite' }} />
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      {!logging && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '7px 12px', borderRadius: t.bannerRadius, background: t.fieldBg, border: `1px solid ${t.divider}`, fontSize: 12.5, color: t.text2 }}>
+          <Radio size={15} strokeWidth={2} aria-hidden />
+          <span style={{ flex: 1 }}>
+            {flags.length
+              ? 'Logging is off for everyone, so the class and trigger flags below don’t save logs yet. Turn it on for a user too.'
+              : 'Logging is off. Salesforce saves debug logs only for the users you turn it on for, for up to 24 hours at a time.'}
           </span>
-          <span style={{ minWidth: 0 }}>
-            <strong style={{ fontWeight: 600 }}>Logging {f.user}</strong>
-            <span style={{ color: t.text2 }}>
-              {' '}
-              · {levelLabel(f.level)} · {leftText(minutesLeft(f))}
-            </span>
-          </span>
-          <span style={{ display: 'flex', gap: 2 }}>
-            <button type="button" className="od-act" onClick={() => onExtend(f)} title="Change how long or what it records" style={{ height: 24, padding: '0 8px', border: 0, borderRadius: 6, background: 'transparent', color: t.accentText, fontSize: 12.5, fontWeight: 600 }}>
-              Change
-            </button>
-            <button type="button" className="od-act" onClick={() => onStop(f)} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, height: 24, padding: '0 8px', border: 0, borderRadius: 6, background: 'transparent', color: t.text, fontSize: 12.5 }}>
-              <Square size={10} strokeWidth={2.4} fill="currentColor" aria-hidden />
-              Stop
-            </button>
-          </span>
+          <button type="button" className="od-act" onClick={onStart} style={{ height: 26, padding: '0 8px', border: 0, borderRadius: 6, background: 'transparent', color: t.accentText, fontSize: 12.5, fontWeight: 600 }}>
+            Turn on
+          </button>
         </div>
-      ))}
+      )}
+      {flags.length > 0 && (
+        <div role="region" aria-label="Trace flags" style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+          {[...flags.filter((f) => makesLogs(f.kind)), ...flags.filter((f) => !makesLogs(f.kind))].map((f) => {
+            const code = !makesLogs(f.kind);
+            const color = code && !logging ? idle : dot;
+            return (
+              <div key={f.id} title={code ? 'Changes how much detail logs record inside this code. It doesn’t save logs by itself.' : undefined} style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, padding: '6px 6px 6px 12px', borderRadius: t.bannerRadius, background: t.fieldBg, border: `1px solid ${t.divider}`, fontSize: 12.5 }}>
+                {code ? (
+                  f.kind === 'trigger' ? <Zap size={13} strokeWidth={2.2} color={color} aria-hidden style={{ flex: '0 0 auto' }} /> : <Braces size={13} strokeWidth={2.2} color={color} aria-hidden style={{ flex: '0 0 auto' }} />
+                ) : (
+                  <span aria-hidden style={{ position: 'relative', width: 8, height: 8, flex: '0 0 auto' }}>
+                    <span style={{ position: 'absolute', inset: 0, borderRadius: '50%', background: dot }} />
+                    <span style={{ position: 'absolute', inset: -3, borderRadius: '50%', border: `2px solid ${dot}`, opacity: 0.35, animation: 'od-pulse 1.8s ease-out infinite' }} />
+                  </span>
+                )}
+                <span style={{ minWidth: 0 }}>
+                  <strong style={{ fontWeight: 600 }}>{code ? traceTitle(f) : `Logging ${f.name}`}</strong>
+                  <span style={{ color: t.text2 }}>
+                    {' '}
+                    · {levelLabel(f.level)} · {leftText(minutesLeft(f))}
+                  </span>
+                </span>
+                <span style={{ display: 'flex', gap: 2 }}>
+                  <button type="button" className="od-act" onClick={() => onExtend(f)} title="Change how long or what it records" style={{ height: 24, padding: '0 8px', border: 0, borderRadius: 6, background: 'transparent', color: t.accentText, fontSize: 12.5, fontWeight: 600 }}>
+                    Change
+                  </button>
+                  <button type="button" className="od-act" onClick={() => onStop(f)} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, height: 24, padding: '0 8px', border: 0, borderRadius: 6, background: 'transparent', color: t.text, fontSize: 12.5 }}>
+                    <Square size={10} strokeWidth={2.4} fill="currentColor" aria-hidden />
+                    Stop
+                  </button>
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
@@ -818,64 +843,64 @@ function initials(name: string) {
     .join('');
 }
 
-function LoggingDialog({ org, flags, preset, onClose, onStarted }: { org: Org; flags: TraceFlag[]; preset: string | null; onClose: () => void; onStarted: () => void }) {
+interface Picked {
+  id: string;
+  name: string;
+  sub: string;
+}
+
+const KIND_INTRO: Record<TraceKind, string> = {
+  user: 'Salesforce saves a log each time this person does something that runs Apex, a flow or a validation rule, until the time runs out.',
+  automatedProcess: 'Salesforce saves a log each time something runs as the Automated Process user, such as platform event and change event triggers and some flows, until the time runs out.',
+  platformIntegration: 'Salesforce saves a log each time something runs as the Platform Integration user, which some Salesforce features and integrations run as, until the time runs out.',
+  class: 'Changes how much detail logs record inside this class. It doesn’t save logs by itself: turn on logging for a user as well, and their logs record this class at the level you pick here.',
+  trigger: 'Changes how much detail logs record inside this trigger. It doesn’t save logs by itself: turn on logging for a user as well, and their logs record this trigger at the level you pick here.',
+};
+
+function LoggingDialog({ org, flags, preset, onClose, onStarted }: { org: Org; flags: TraceFlag[]; preset: TraceFlag | null; onClose: () => void; onStarted: () => void }) {
   const { act } = useStore();
-  const { t, seg, choice, selBg } = useUi();
-  const [search, setSearch] = useState('');
-  const [users, setUsers] = useState<UserRow[] | null>(null);
-  const [me, setMe] = useState<UserRow | null>(null);
-  const [userId, setUserId] = useState<string | null>(preset);
-  const existing = flags.find((f) => f.userId === userId && minutesLeft(f) > 0) ?? null;
+  const { t, seg, choice } = useUi();
+  const [kind, setKind] = useState<TraceKind>(preset?.kind ?? 'user');
+  const [picks, setPicks] = useState<Partial<Record<TraceKind, Picked>>>(preset ? { [preset.kind]: { id: preset.entityId, name: preset.name, sub: preset.detail } } : {});
+  const [special, setSpecial] = useState<SpecialUser[] | null>(null);
   const [minutes, setMinutes] = useState(60);
-  const [level, setLevel] = useState<LevelKey>(existing?.level === 'sfDesk_DebugOnly' ? 'debug' : existing?.level === 'sfDesk_Everything' ? 'finest' : 'standard');
+  const [level, setLevel] = useState<LevelKey>(preset?.level === 'sfDesk_DebugOnly' ? 'debug' : preset?.level === 'sfDesk_Everything' ? 'finest' : 'standard');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const [picked, setPicked] = useState<UserRow | null>(null);
+  const specialKind = kind === 'automatedProcess' || kind === 'platformIntegration';
 
-  // Finds people as you type, and you (the connection's user) first.
+  // The Automated Process and Platform Integration users, once either is picked.
   useEffect(() => {
+    if (!specialKind || special) return;
     let live = true;
-    const id = window.setTimeout(
-      () => {
-        act
-          .tool(org, cmd.users(org.target), (b, target) => b.usersFind(target, search), true)
-          .then((r) => {
-            if (!live) return;
-            const list = normalizeUsers(r.result);
-            setUsers(list);
-            const mine = list.find((u) => u.username.toLowerCase() === org.username.toLowerCase());
-            if (mine) setMe(mine);
-          })
-          .catch((e) => live && setProblem(errorText(e)));
-      },
-      search ? 300 : 0,
-    );
+    act
+      .tool(org, cmd.traceSpecial(org.target), (b, target) => b.traceSpecial(target), true)
+      .then((r) => live && setSpecial(normalizeSpecialUsers(r.result)))
+      .catch((e) => {
+        if (!live) return;
+        setSpecial([]);
+        setProblem(errorText(e));
+      });
     return () => {
       live = false;
-      window.clearTimeout(id);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [search]);
-  useEffect(() => {
-    if (userId === null && me) setUserId(me.id);
-  }, [me, userId]);
-  useEffect(() => {
-    const f = flags.find((x) => x.userId === preset);
-    if (f) setPicked({ id: f.userId, name: f.user, username: f.username, profile: '', lastLogin: '' });
-  }, [flags, preset]);
+  }, [specialKind]);
 
-  const list = users ?? [];
-  const rows = me && !search && !list.some((u) => u.id === me.id) ? [me, ...list] : me && !search ? [me, ...list.filter((u) => u.id !== me.id)] : list;
-  const chosen = rows.find((u) => u.id === userId) ?? (picked?.id === userId ? picked : null) ?? (me?.id === userId ? me : null);
-  const allRows = chosen && !rows.some((u) => u.id === chosen.id) ? [chosen, ...rows] : rows;
+  const found = special?.find((u) => u.kind === kind);
+  const pick: Picked | null = specialKind ? (found ? { id: found.id, name: found.name, sub: found.username } : null) : (picks[kind] ?? null);
+  const existing = pick ? (flags.find((f) => f.entityId === pick.id && minutesLeft(f) > 0) ?? null) : null;
+  const choose = (p: Picked | null) => setPicks((prev) => ({ ...prev, [kind]: p ?? undefined }));
+  const logs = makesLogs(kind);
 
   const start = async () => {
-    if (!userId || !chosen) return;
+    if (!pick) return;
     setBusy(true);
     setProblem(null);
     try {
-      await act.tool(org, cmd.traceStart(org.target), (b, target) => b.traceStart(target, userId, minutes, level));
-      act.toast(`Logging is on for ${chosen.name} for ${DURATIONS.find((d) => d.minutes === minutes)?.label ?? `${minutes} minutes`}`);
+      await act.tool(org, cmd.traceStart(org.target, !logs), (b, target) => b.traceStart(target, pick.id, minutes, level));
+      const time = DURATIONS.find((d) => d.minutes === minutes)?.label ?? `${minutes} minutes`;
+      act.toast(logs ? `Logging is on for ${pick.name} for ${time}` : `Tracing ${traceTitle({ kind, name: pick.name })} for ${time}`);
       onStarted();
       onClose();
     } catch (e) {
@@ -885,63 +910,65 @@ function LoggingDialog({ org, flags, preset, onClose, onStarted }: { org: Org; f
   };
 
   return (
-    <Modal onClose={() => !busy && onClose()} labelledBy="od-logging-title" width={540}>
+    <Modal onClose={() => !busy && onClose()} labelledBy="od-logging-title" width={600}>
       <div style={{ padding: '22px 24px 4px', display: 'flex', flexDirection: 'column', gap: 16 }}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
           <h2 id="od-logging-title" style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>
             Turn on debug logs
           </h2>
-          <p style={{ margin: 0, fontSize: 13, lineHeight: 1.5, color: t.text2 }}>Salesforce saves a log each time this person does something that runs Apex, a flow or a validation rule, until the time runs out.</p>
+          <p style={{ margin: 0, fontSize: 13, lineHeight: 1.5, color: t.text2, minHeight: 39 }}>{KIND_INTRO[kind]}</p>
         </div>
 
-        <Field id="od-logging-user" label="Who">
-          <input id="od-logging-user" type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by name or username" spellCheck={false} style={{ ...fieldStyle(t), width: '100%' }} />
-          <div role="radiogroup" aria-label="User" style={{ maxHeight: 196, overflow: 'auto', borderRadius: t.cardRadius, border: `1px solid ${t.divider}` }}>
-            {users === null ? (
-              <span style={{ display: 'flex', alignItems: 'center', gap: 8, padding: 12, fontSize: 12.5, color: t.text2 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <span id="od-logging-kind" style={{ fontSize: 12.5, fontWeight: 600 }}>
+            Trace
+          </span>
+          <div role="radiogroup" aria-labelledby="od-logging-kind" style={{ display: 'flex', flexWrap: 'wrap', gap: 2, padding: t.segPad, borderRadius: t.segRadius, background: t.segTrack, alignSelf: 'flex-start' }}>
+            {TRACE_KINDS.map((k) => (
+              <button
+                key={k.key}
+                type="button"
+                role="radio"
+                aria-checked={kind === k.key}
+                onClick={() => {
+                  setKind(k.key);
+                  setProblem(null);
+                }}
+                style={{ height: 28, padding: '0 11px', border: 0, borderRadius: t.segItemRadius, fontSize: 12.5, ...seg(kind === k.key) }}
+              >
+                {k.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {kind === 'user' ? (
+          <UserPicker org={org} flags={flags} pick={pick} onPick={choose} onProblem={setProblem} />
+        ) : kind === 'class' || kind === 'trigger' ? (
+          <CodePicker key={kind} org={org} kind={kind} flags={flags} pick={pick} onPick={choose} onProblem={setProblem} />
+        ) : (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 44, padding: '7px 10px', borderRadius: t.cardRadius, border: `1px solid ${t.divider}`, fontSize: 12.5, color: t.text2 }}>
+            {special === null ? (
+              <>
                 <Spinner size={12} />
-                Finding people…
-              </span>
-            ) : !allRows.length ? (
-              <span style={{ display: 'block', padding: 12, fontSize: 12.5, color: t.text2 }}>No active user matches “{search.trim()}”.</span>
+                Finding the {kind === 'automatedProcess' ? 'Automated Process' : 'Platform Integration'} user…
+              </>
+            ) : found ? (
+              <>
+                <Avatar name={found.name} />
+                <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600, color: t.text }}>
+                    {found.name}
+                    {existing && <Badge tone="green">{leftText(minutesLeft(existing))}</Badge>}
+                  </span>
+                  <span style={{ fontSize: 12, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{found.username}</span>
+                </span>
+              </>
             ) : (
-              allRows.map((u, i) => {
-                const on = u.id === userId;
-                const flag = flags.find((f) => f.userId === u.id && minutesLeft(f) > 0);
-                return (
-                  <button
-                    key={u.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={on}
-                    onClick={() => {
-                      setUserId(u.id);
-                      setPicked(u);
-                    }}
-                    className={on ? undefined : 'od-act'}
-                    style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', padding: '7px 10px', border: 0, borderTop: i ? `1px solid ${t.divider}` : 0, background: on ? selBg : 'transparent', color: t.text, textAlign: 'left' }}
-                  >
-                    <span aria-hidden style={{ flex: '0 0 auto', width: 28, height: 28, borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: t.chipBg, color: t.accentText, fontSize: 11.5, fontWeight: 700 }}>
-                      {initials(u.name) || '?'}
-                    </span>
-                    <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-                      <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600 }}>
-                        <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{u.name}</span>
-                        {me?.id === u.id && <Badge tone="slate">You</Badge>}
-                        {flag && <Badge tone="green">{leftText(minutesLeft(flag))}</Badge>}
-                      </span>
-                      <span style={{ fontSize: 12, color: t.text2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        {u.username}
-                        {u.profile ? ` · ${u.profile}` : ''}
-                      </span>
-                    </span>
-                    <span aria-hidden style={{ width: 16, height: 16, flex: '0 0 auto', boxSizing: 'border-box', borderRadius: '50%', border: choice(on).radioBorder, background: on ? choice(on).radioDot : 'transparent' }} />
-                  </button>
-                );
-              })
+              <span>sfDesk couldn’t find the {kind === 'automatedProcess' ? 'Automated Process' : 'Platform Integration'} user in this org. You can still trace it from Setup → Debug Logs.</span>
             )}
           </div>
-        </Field>
+        )}
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
           <span id="od-logging-time" style={{ fontSize: 12.5, fontWeight: 600 }}>
@@ -973,9 +1000,9 @@ function LoggingDialog({ org, flags, preset, onClose, onStarted }: { org: Org; f
           </div>
         </div>
 
-        {existing && chosen && (
+        {existing && pick && (
           <p style={{ margin: 0, fontSize: 12.5, color: t.text2 }}>
-            {chosen.name} already has logging on ({leftText(minutesLeft(existing))}). This replaces it.
+            {traceTitle({ kind, name: pick.name })} already has a trace flag ({leftText(minutesLeft(existing))}). This replaces it.
           </p>
         )}
         <p style={{ margin: 0, fontSize: 12, lineHeight: 1.5, color: t.text2 }}>sfDesk adds a debug level named after your choice to the org the first time, so you can tell where it came from. Logs count toward the org’s 1,000 MB limit.</p>
@@ -985,12 +1012,195 @@ function LoggingDialog({ org, flags, preset, onClose, onStarted }: { org: Org; f
         <SecondaryButton onClick={onClose} disabled={busy} style={{ flex: t.dlgBtnFlex }}>
           Cancel
         </SecondaryButton>
-        <PrimaryButton onClick={start} disabled={busy || !chosen} style={{ flex: t.dlgBtnFlex }}>
+        <PrimaryButton onClick={start} disabled={busy || !pick} style={{ flex: t.dlgBtnFlex }}>
           {busy && <Spinner size={12} />}
-          {existing ? 'Update logging' : 'Start logging'}
+          {existing ? 'Update' : logs ? 'Start logging' : 'Start tracing'}
         </PrimaryButton>
       </Footer>
     </Modal>
   );
 }
 
+function Avatar({ name }: { name: string }) {
+  const { t } = useUi();
+  return (
+    <span aria-hidden style={{ flex: '0 0 auto', width: 28, height: 28, borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: t.chipBg, color: t.accentText, fontSize: 11.5, fontWeight: 700 }}>
+      {initials(name) || '?'}
+    </span>
+  );
+}
+
+/** A scrolling list of radio rows for picking a user, class or trigger. */
+function PickRows({ label, rows, pick, onPick, loading, empty }: { label: string; rows: { id: string; name: string; sub: string; lead: ReactNode; badges: ReactNode }[]; pick: Picked | null; onPick: (p: Picked) => void; loading: string | null; empty: string }) {
+  const { t, choice, selBg } = useUi();
+  return (
+    <div role="radiogroup" aria-label={label} style={{ height: 196, overflow: 'auto', borderRadius: t.cardRadius, border: `1px solid ${t.divider}` }}>
+      {loading ? (
+        <span style={{ display: 'flex', alignItems: 'center', gap: 8, padding: 12, fontSize: 12.5, color: t.text2 }}>
+          <Spinner size={12} />
+          {loading}
+        </span>
+      ) : !rows.length ? (
+        <span style={{ display: 'block', padding: 12, fontSize: 12.5, color: t.text2 }}>{empty}</span>
+      ) : (
+        rows.map((r, i) => {
+          const on = r.id === pick?.id;
+          return (
+            <button
+              key={r.id}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              onClick={() => onPick({ id: r.id, name: r.name, sub: r.sub })}
+              className={on ? undefined : 'od-act'}
+              style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', padding: '7px 10px', border: 0, borderTop: i ? `1px solid ${t.divider}` : 0, background: on ? selBg : 'transparent', color: t.text, textAlign: 'left' }}
+            >
+              {r.lead}
+              <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+                <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600 }}>
+                  <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{r.name}</span>
+                  {r.badges}
+                </span>
+                {r.sub && <span style={{ fontSize: 12, color: t.text2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{r.sub}</span>}
+              </span>
+              <span aria-hidden style={{ width: 16, height: 16, flex: '0 0 auto', boxSizing: 'border-box', borderRadius: '50%', border: choice(on).radioBorder, background: on ? choice(on).radioDot : 'transparent' }} />
+            </button>
+          );
+        })
+      )}
+    </div>
+  );
+}
+
+function UserPicker({ org, flags, pick, onPick, onProblem }: { org: Org; flags: TraceFlag[]; pick: Picked | null; onPick: (p: Picked) => void; onProblem: (p: string) => void }) {
+  const { act } = useStore();
+  const { t } = useUi();
+  const [search, setSearch] = useState('');
+  const [users, setUsers] = useState<UserRow[] | null>(null);
+  const [me, setMe] = useState<UserRow | null>(null);
+
+  // Finds people as you type, and you (the connection's user) first.
+  useEffect(() => {
+    let live = true;
+    const id = window.setTimeout(
+      () => {
+        act
+          .tool(org, cmd.users(org.target), (b, target) => b.usersFind(target, search), true)
+          .then((r) => {
+            if (!live) return;
+            const list = normalizeUsers(r.result);
+            setUsers(list);
+            const mine = list.find((u) => u.username.toLowerCase() === org.username.toLowerCase());
+            if (mine) setMe(mine);
+          })
+          .catch((e) => live && onProblem(errorText(e)));
+      },
+      search ? 300 : 0,
+    );
+    return () => {
+      live = false;
+      window.clearTimeout(id);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search]);
+  useEffect(() => {
+    if (!pick && me) onPick({ id: me.id, name: me.name, sub: me.username });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [me, pick]);
+
+  const list = users ?? [];
+  const rows = me && !search ? [me, ...list.filter((u) => u.id !== me.id)] : list;
+  const chosen: UserRow | null = pick && !rows.some((u) => u.id === pick.id) ? { id: pick.id, name: pick.name, username: pick.sub, profile: '', lastLogin: '' } : null;
+  const all = chosen ? [chosen, ...rows] : rows;
+
+  return (
+    <Field id="od-logging-user" label="Who">
+      <input id="od-logging-user" type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by name or username" spellCheck={false} style={{ ...fieldStyle(t), width: '100%' }} />
+      <PickRows
+        label="User"
+        pick={pick}
+        onPick={onPick}
+        loading={users === null ? 'Finding people…' : null}
+        empty={`No active user matches “${search.trim()}”.`}
+        rows={all.map((u) => {
+          const flag = flags.find((f) => f.entityId === u.id && minutesLeft(f) > 0);
+          return {
+            id: u.id,
+            name: u.name,
+            sub: u.username + (u.profile ? ` · ${u.profile}` : ''),
+            lead: <Avatar name={u.name} />,
+            badges: (
+              <>
+                {me?.id === u.id && <Badge tone="slate">You</Badge>}
+                {flag && <Badge tone="green">{leftText(minutesLeft(flag))}</Badge>}
+              </>
+            ),
+          };
+        })}
+      />
+    </Field>
+  );
+}
+
+function CodePicker({ org, kind, flags, pick, onPick, onProblem }: { org: Org; kind: 'class' | 'trigger'; flags: TraceFlag[]; pick: Picked | null; onPick: (p: Picked) => void; onProblem: (p: string) => void }) {
+  const { act } = useStore();
+  const { t } = useUi();
+  const [search, setSearch] = useState('');
+  const [rows, setRows] = useState<CodeRow[] | null>(null);
+  const what = kind === 'class' ? 'class' : 'trigger';
+
+  useEffect(() => {
+    let live = true;
+    const id = window.setTimeout(
+      () => {
+        act
+          .tool(org, cmd.code(org.target, kind), (b, target) => b.codeFind(target, kind, search), true)
+          .then((r) => live && setRows(normalizeCode(r.result)))
+          .catch((e) => {
+            if (!live) return;
+            setRows([]);
+            onProblem(errorText(e));
+          });
+      },
+      search ? 300 : 0,
+    );
+    return () => {
+      live = false;
+      window.clearTimeout(id);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search]);
+
+  const list = rows ?? [];
+  const chosen: CodeRow | null = pick && !list.some((c) => c.id === pick.id) ? { id: pick.id, name: pick.name, namespace: '', object: '' } : null;
+  const all = chosen ? [chosen, ...list] : list;
+  const Icon = kind === 'class' ? Braces : Zap;
+
+  return (
+    <Field id="od-logging-code" label={kind === 'class' ? 'Which class' : 'Which trigger'}>
+      <input id="od-logging-code" type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={`Search ${what} names`} spellCheck={false} style={{ ...fieldStyle(t), width: '100%' }} />
+      <PickRows
+        label={kind === 'class' ? 'Apex class' : 'Apex trigger'}
+        pick={pick}
+        onPick={onPick}
+        loading={rows === null ? `Finding ${what === 'class' ? 'classes' : 'triggers'}…` : null}
+        empty={search.trim() ? `No ${what} matches “${search.trim()}”.` : `This org has no Apex ${what === 'class' ? 'classes' : 'triggers'}.`}
+        rows={all.map((c) => {
+          const flag = flags.find((f) => f.entityId === c.id && minutesLeft(f) > 0);
+          const sub = [c.object && `on ${c.object}`, c.namespace && `${c.namespace} package`].filter(Boolean).join(' · ');
+          return {
+            id: c.id,
+            name: c.namespace ? `${c.namespace}.${c.name}` : c.name,
+            sub,
+            lead: (
+              <span aria-hidden style={{ flex: '0 0 auto', width: 28, height: 28, borderRadius: 7, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: t.chipBg, color: t.accentText }}>
+                <Icon size={14} strokeWidth={2.2} />
+              </span>
+            ),
+            badges: flag ? <Badge tone="green">{leftText(minutesLeft(flag))}</Badge> : null,
+          };
+        })}
+      />
+    </Field>
+  );
+}

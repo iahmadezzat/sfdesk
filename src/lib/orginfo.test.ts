@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   ageText,
+  alertText,
+  normalizeWallet,
+  units,
+  usageModelLabel,
   categoryCounts,
   categoryPeaks,
   closest,
@@ -300,5 +304,36 @@ describe('packages', () => {
     expect(filterPackages(list, 'sbqq').map((p) => p.name)).toEqual(['Salesforce CPQ']);
     expect(filterPackages(list, '1.12')).toHaveLength(1);
     expect(filterPackages(list, '')).toHaveLength(2);
+  });
+});
+
+describe('Digital Wallet', () => {
+  it('reads cards in any spelling and sorts production first, fullest first', () => {
+    const w = normalizeWallet({
+      available: true,
+      cards: [
+        { cardDefinitionDeveloperName: 'DataCloudCredits', businessEnvType: 'Sandbox', usageModel: 'PrePurchased', unitsConsumed: 90, totalEntitlement: 100, consumptionAlerts: [] },
+        { CardDefinitionDeveloperName: 'Agentforce_Flex_Credits', BusinessEnvType: 'Production', UsageModel: 'PrePurchased', UnitsConsumed: '20', TotalEntitlement: 100 },
+        { cardDefinitionDeveloperName: 'DataCloudStorageTB', businessEnvType: 'Production', usageModel: 'PayGo', unitsConsumed: 3.4, totalEntitlement: 0, consumptionAlerts: [{ alertTriggerType: 'ThresholdUnits', alertTriggerValue: 5, isNotificationSent: true, createdDate: '2026-11-01T00:00:00Z' }] },
+      ],
+    });
+    expect(w.available).toBe(true);
+    expect(w.cards.map((c) => [c.name, c.env, c.share])).toEqual([
+      ['Agentforce Flex Credits', 'Production', 0.2],
+      ['Data Cloud Storage TB', 'Production', null],
+      ['Data Cloud Credits', 'Sandbox', 0.9],
+    ]);
+    expect(w.cards[1].alerts).toEqual([{ type: 'ThresholdUnits', value: 5, at: '2026-11-01T00:00:00Z', notified: true }]);
+    expect(alertText(w.cards[1].alerts[0])).toBe('5 units');
+  });
+  it('says when the org has no Digital Wallet', () => {
+    expect(normalizeWallet({ available: false, cards: [], message: 'The requested resource does not exist' })).toEqual({ available: false, message: 'The requested resource does not exist', cards: [] });
+  });
+  it('writes names, models and unit counts', () => {
+    expect(usageModelLabel('PayGo')).toBe('Pay as you go');
+    expect(units(8_412_350)).toBe('8.4M');
+    expect(units(182_400)).toBe('182K');
+    expect(units(3.4)).toBe('3.4');
+    expect(units(950)).toBe('950');
   });
 });

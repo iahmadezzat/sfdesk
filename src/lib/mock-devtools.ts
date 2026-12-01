@@ -27,6 +27,15 @@ export function mockUsers(me: string): MockUser[] {
   ];
 }
 
+/** The org's Automated Process and Platform Integration users. */
+export function mockSpecialUsers(me: string) {
+  const u = mockUsers(me);
+  return [
+    { id: u[7].id, kind: 'automatedProcess' as const, name: u[7].name, username: u[7].username },
+    { id: id('005', 9), kind: 'platformIntegration' as const, name: 'Platform Integration User', username: 'cloudintegration@00d5j00000a1cmeear' },
+  ];
+}
+
 interface Shape {
   operation: string;
   request: string;
@@ -218,6 +227,15 @@ export const classId = (name: string) => {
   return id('01p', h);
 };
 export const triggerId = (name: string) => classId(name).replace(/^01p/, '01q');
+
+/** Apex classes or triggers for the trace flag search. */
+export function mockCode(kind: 'class' | 'trigger', search: string) {
+  const q = search.trim().toLowerCase();
+  const all = [...COVERED, ...ORG_ONLY, ...TEST_CLASSES.map((c) => ({ name: c.name, trigger: false }))].filter((c) => !!c.trigger === (kind === 'trigger'));
+  const rows = all.map((c) => ({ id: kind === 'trigger' ? triggerId(c.name) : classId(c.name), name: c.name, namespace: '', object: kind === 'trigger' ? c.name.replace(/Trigger$/, '') : '' }));
+  if (kind === 'class') rows.push({ id: classId('dlrs.RollupService'), name: 'RollupService', namespace: 'dlrs', object: '' });
+  return rows.filter((r) => !q || r.name.toLowerCase().includes(q)).sort((a, b) => (a.namespace || '').localeCompare(b.namespace || '') || a.name.localeCompare(b.name)).slice(0, 25);
+}
 
 /** A short Apex class or trigger for the coverage view. */
 export function mockSource(name: string, trigger: boolean): string {

@@ -320,7 +320,7 @@ export function TestsView({ visible }: { visible: boolean }) {
                   Finding test classes…
                 </span>
               ) : !list.length ? (
-                <Placeholder>No test classes in this org. sfDesk lists the org’s own classes with @isTest methods, not ones from installed packages.</Placeholder>
+                <Placeholder>No test classes found. sfDesk lists the org’s own classes that have @isTest methods, including those in the org’s namespace. Tests inside installed packages aren’t listed; their source is hidden.</Placeholder>
               ) : !shownClasses.length ? (
                 <Placeholder>No test class matches “{search.trim()}”.</Placeholder>
               ) : (
