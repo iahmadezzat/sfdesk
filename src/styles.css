@@ -104,6 +104,34 @@ input[type='search']::-webkit-search-cancel-button {
 .od-row:not([data-state]):hover {
   background: rgba(127, 127, 127, 0.09);
 }
+/* Record ids in results open the record viewer. The button that opens the
+   record in Salesforce shows when the pointer is on the id. */
+.od-idlink {
+  cursor: pointer;
+  border-radius: 3px;
+}
+.od-idlink:hover {
+  text-decoration: underline;
+}
+.od-idc-web {
+  opacity: 0;
+  cursor: pointer;
+}
+.od-idc:hover .od-idc-web,
+.od-idc-web:focus-visible {
+  opacity: 1;
+}
+.od-idc-web:hover {
+  background: rgba(127, 127, 127, 0.16) !important;
+}
+/* A field's copy button in the record viewer shows on hover. */
+.od-frow .od-frow-copy {
+  opacity: 0;
+}
+.od-frow:hover .od-frow-copy,
+.od-frow .od-frow-copy:focus-visible {
+  opacity: 1;
+}
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

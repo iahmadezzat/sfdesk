@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { formatSoql } from '../lib/format';
 import { plural, relTime } from '../lib/orgs';
 import { deletable, pickedIds, rowId, withoutIds } from '../lib/records';
+import { idColumns, objectAt } from '../lib/record-view';
 import { matchingIndexes } from '../lib/table-search';
 import {
   addRecent,
@@ -33,6 +34,7 @@ import { useStore } from '../state/store';
 import { useUi } from '../theme/theme';
 import { CodeEditor } from './CodeEditor';
 import { DeleteRecordsDialog, SelectionBar } from './DeleteRecords';
+import { openInSalesforce, PANEL_WIDTH, RecordViewer, useRoomFor, type Viewing } from './RecordViewer';
 import { DataTable, ErrorAlert, MenuButton, NoConnection, NoMatches, PageShell, Placeholder, ResultSearch, RunButton, ShowSaved, SignInAgain, Working, copyItems, matchText, needsSignIn, rowsText, saveItems, seconds, useFindShortcut, useTableExport, useTableView, type MenuGroup, type MenuItem, type TableFormat, type TableSort } from './Page';
 import { PopHeader, Popover, SecondaryButton, Spinner, srOnly } from './ui';
 
@@ -41,6 +43,8 @@ const STORE_KEY = 'sfdesk.query';
 const SHOW_ROWS = 500;
 /** Objects drawn in the list before typing narrows it down. */
 const SHOW_OBJECTS = 400;
+/** The page width the record viewer fits beside: the object list, room for results, and the viewer. */
+const VIEWER_ROOM = 248 + 480 + PANEL_WIDTH;
 
 interface Saved {
   text: string;
@@ -132,8 +136,15 @@ export function QueryView({ visible }: { visible: boolean }) {
   /** The query sfDesk wrote when an object was picked; it gets the name field once the fields load. */
   const autoText = useRef<string | null>(null);
   const editor = useRef<HTMLTextAreaElement | null>(null);
+  // The record viewer, opened from an id in the results. It reads and saves on the results' connection.
+  const [viewing, setViewing] = useState<Viewing | null>(null);
+  const viewSeq = useRef(0);
+  const body = useRef<HTMLDivElement | null>(null);
+  const viewOrg = viewing ? (s.orgs.find((o) => o.username === viewing.username) ?? null) : null;
+  const viewBeside = useRoomFor(body, VIEWER_ROOM, !!viewOrg);
+  useEffect(() => setViewing(null), [active?.username]);
 
-  const descKey = (o: Org, name: string, tool: boolean) => `${o.username}|${tool ? 't' : 'd'}|${lower(name)}`;
+  const descKey =(o: Org, name: string, tool: boolean) => `${o.username}|${tool ? 't' : 'd'}|${lower(name)}`;
 
   // The data object list comes from sf; Tooling objects are a fixed list.
   const objectsLoad: Load<string[]> | undefined = tooling ? { state: 'ready', value: [...TOOLING_OBJECTS] } : active ? objects[active.username] : undefined;
@@ -326,8 +337,8 @@ export function QueryView({ visible }: { visible: boolean }) {
   };
 
   return (
-    <PageShell visible={visible} title="Query" org={active} right={apiSwitch}>
-      <div style={{ flex: '1 1 auto', minHeight: 0, display: 'flex', borderTop: `1px solid ${t.divider}` }}>
+    <PageShell visible={visible} title="Query" org={active} right={apiSwitch} inset={viewOrg && viewBeside ? PANEL_WIDTH : 0}>
+      <div ref={body} style={{ flex: '1 1 auto', minHeight: 0, display: 'flex', borderTop: `1px solid ${t.divider}` }}>
         <aside aria-label={tooling ? 'Tooling API objects' : 'Objects'} style={{ flex: '0 0 248px', width: 248, minHeight: 0, display: 'flex', flexDirection: 'column', borderRight: `1px solid ${t.divider}` }}>
           {picked ? (
             <FieldPane
@@ -424,9 +435,12 @@ export function QueryView({ visible }: { visible: boolean }) {
               });
               setChecked((prev) => new Set([...prev].filter((x) => !set.has(x))));
             }}
+            viewingId={viewOrg ? (viewing?.id ?? null) : null}
+            onView={(v) => setViewing({ ...v, seq: ++viewSeq.current })}
           />
         </div>
       </div>
+      {viewing && viewOrg && <RecordViewer org={viewOrg} start={viewing} overlay={!viewBeside} onClose={() => setViewing(null)} />}
     </PageShell>
   );
 }
@@ -701,6 +715,8 @@ function Results({
   sort,
   setSort,
   onDeleted,
+  viewingId,
+  onView,
 }: {
   visible: boolean;
   result: Result | null;
@@ -718,8 +734,11 @@ function Results({
   sort: TableSort;
   setSort: (next: TableSort) => void;
   onDeleted: (run: number, idCol: number, ids: string[]) => void;
+  /** The record the viewer shows. */
+  viewingId: string | null;
+  onView: (v: Omit<Viewing, 'seq'>) => void;
 }) {
-  const { s } = useStore();
+  const { s, act } = useStore();
   const { t, mac } = useUi();
   const [deleting, setDeleting] = useState<{ run: number; ids: string[]; hidden: number; unmatched: number; unfetched: number } | null>(null);
   const searchBox = useRef<HTMLInputElement | null>(null);
@@ -750,6 +769,21 @@ function Results({
   const hidden = ids.filter((id) => !drawn.has(id)).length;
   const allDrawn = drawn.size > 0 && [...drawn].every((id) => picked.has(id));
   const hint = can && !can.ok && result?.rows.length ? can.hint : null;
+  // Record ids open the record viewer, on the connection the results came from.
+  const idCols = useMemo(() => (result ? idColumns(result.columns, result.rows) : []), [result]);
+  const idLinks =
+    result && from && idCols.some(Boolean)
+      ? {
+          cols: idCols,
+          open: viewingId,
+          onOpen: (row: Cell[], col: number) => {
+            // Rows are the result's own arrays, so the row's place finds its record, and the record its object.
+            const at = result.rows.indexOf(row);
+            onView({ id: String(row[col]), object: at >= 0 ? objectAt(result.records[at], result.columns[col]) : null, tooling: result.tooling, username: result.username });
+          },
+          onBrowser: (row: Cell[], col: number) => openInSalesforce(act, from, String(row[col])),
+        }
+      : undefined;
 
   const status = running ? (
     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
@@ -865,7 +899,7 @@ function Results({
           ) : searching && !view.shown.length ? (
             <NoMatches search={search} what="rows" onClear={clearSearch} />
           ) : (
-            <DataTable columns={result.columns} rows={view.shown} max={SHOW_ROWS} sort={sort} onSort={setSort} marks={view.terms} pick={idCol >= 0 ? { keyOf: (r) => rowId(r, idCol), picked, onChange: setPicked } : undefined} />
+            <DataTable columns={result.columns} rows={view.shown} max={SHOW_ROWS} sort={sort} onSort={setSort} marks={view.terms} pick={idCol >= 0 ? { keyOf: (r) => rowId(r, idCol), picked, onChange: setPicked } : undefined} ids={idLinks} />
           )}
         </div>
       )}

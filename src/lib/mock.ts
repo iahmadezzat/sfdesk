@@ -8,8 +8,8 @@
 //   ?theme=dark|light|colorful  &accent=grape  &platform=mac|windows
 
 import type { Backend } from './backend';
-import { mockDescribe, mockObjects, mockQuery } from './mock-query';
-import { mockDeleteRecords, withoutDeleted } from './mock-records';
+import { mockDescribe, mockObjects, mockPrefixes, mockQuery } from './mock-query';
+import { mockDeleteRecords, mockGetRecord, mockUpdateRecord, withEdits, withoutDeleted, type MockEdits } from './mock-records';
 import { mockApex, mockGraphql } from './mock-scripts';
 import { classId, COVERED, FAILURES, mockLines, mockLogBody, mockCode, mockLogs, mockSource, mockSpecialUsers, mockUsers, ORG_ONLY, TEST_CLASSES, triggerId, type MockLog } from './mock-devtools';
 import { mockLicenses, mockLimits, mockOverview, mockPackages, mockWallet } from './mock-orginfo';
@@ -101,6 +101,12 @@ export function mockBackend(): Backend {
     return deletedRecords.get(o.username) as Set<string>;
   };
   let deleteStopped = false;
+  // Fields changed in the record viewer, per connection.
+  const recordEdits = new Map<string, MockEdits>();
+  const editsOf = (o: MockOrg) => {
+    if (!recordEdits.has(o.username)) recordEdits.set(o.username, new Map());
+    return recordEdits.get(o.username) as MockEdits;
+  };
 
   // Debug logs, trace flags and test runs, per connection.
   const logs = new Map<string, MockLog[]>();
@@ -169,6 +175,22 @@ export function mockBackend(): Backend {
   };
   const touch = (o: MockOrg) => {
     o.lastUsed = new Date().toISOString();
+  };
+  /** Like the core: the org's own type decides, not the category picked in sfDesk. */
+  const productionCheck = async (o: MockOrg, confirmed: string | null, message: string) => {
+    const host = String(o.instanceUrl ?? '').toLowerCase();
+    const orgId = String(o.orgId ?? '');
+    const production = !o.scratch && !o.isSandbox && !/\.(develop|trailblaze)\./.test(host);
+    if (production && confirmed !== orgId) {
+      await wait(300);
+      const e: SfError = {
+        kind: 'production',
+        message,
+        name: null,
+        production: { confirm: orgId, orgId, orgName: o.alias === 'partner-demo' ? 'Partner Demo Co' : 'Acme Inc', edition: 'Enterprise Edition' },
+      };
+      throw e;
+    }
   };
   const listResult = (check: boolean) => {
     const strip = ({ health, scratch, ...rest }: MockOrg): RawOrg => ({ ...rest, connectedStatus: check ? health : 'Unknown' });
@@ -247,11 +269,12 @@ export function mockBackend(): Backend {
       const o = find(target);
       return ran(`sf org display --target-org ${target} --json`, 1100, { username: o.username, alias: o.alias, connectedStatus: o.health, status: o.status });
     },
-    async orgOpen(target, page, privateWindow) {
+    async orgOpen(target, page, privateWindow, recordId) {
       needCli();
       const o = find(target);
       let cmd = `sf org open --target-org ${target}`;
       if (page === 'setup') cmd += ' --path lightning/setup/SetupOneHome/home';
+      if (page === 'record') cmd += ` --path /${recordId ?? fail('Pick a record to open.')}`;
       if (privateWindow) cmd += ' --private';
       touch(o);
       return ran(`${cmd} --json`, 1200, { orgId: o.orgId, username: o.username });
@@ -362,7 +385,7 @@ export function mockBackend(): Backend {
         throw e;
       }
       touch(o);
-      return { command: cmd, ms, result: tooling ? mockQuery(q, tooling) : withoutDeleted(mockQuery(q, tooling), deletedOf(o)) };
+      return { command: cmd, ms, result: tooling ? mockQuery(q, tooling) : withEdits(withoutDeleted(mockQuery(q, tooling), deletedOf(o)), editsOf(o)) };
     },
     dataQueryCancel: async () => {
       queryCancelled = true;
@@ -397,20 +420,7 @@ export function mockBackend(): Backend {
     async apexRun(target, code, confirmed) {
       needCli();
       const o = signedIn(target);
-      // Like the core: the org's own type decides, not the category picked in sfDesk.
-      const host = String(o.instanceUrl ?? '').toLowerCase();
-      const orgId = String(o.orgId ?? '');
-      const production = !o.scratch && !o.isSandbox && !/\.(develop|trailblaze)\./.test(host);
-      if (production && confirmed !== orgId) {
-        await wait(300);
-        const e: SfError = {
-          kind: 'production',
-          message: 'This is a production org. Apex runs for real there.',
-          name: null,
-          production: { confirm: orgId, orgId, orgName: o.alias === 'partner-demo' ? 'Partner Demo Co' : 'Acme Inc', edition: 'Enterprise Edition' },
-        };
-        throw e;
-      }
+      await productionCheck(o, confirmed, 'This is a production org. Apex runs for real there.');
       queryCancelled = false;
       const ms = 700 + Math.round(Math.random() * 900);
       await wait(ms);
@@ -463,6 +473,30 @@ export function mockBackend(): Backend {
     },
     recordsDeleteStop: async () => {
       deleteStopped = true;
+    },
+    async recordGet(target, object, id, tooling) {
+      needCli();
+      const o = signedIn(target);
+      const cmd = `sf data get record --sobject ${object} --record-id ${id} --target-org ${target}${tooling ? ' --use-tooling-api' : ''} --json`;
+      const ms = 350 + Math.round(Math.random() * 400);
+      await wait(ms);
+      touch(o);
+      return { command: cmd, ms, result: mockGetRecord(object, id, tooling, deletedOf(o), editsOf(o)) };
+    },
+    async recordUpdate(target, object, id, values, lookups, confirmed) {
+      needCli();
+      const o = signedIn(target);
+      await productionCheck(o, confirmed, 'This is a production org. Changes are saved for real there.');
+      const ms = 500 + Math.round(Math.random() * 500);
+      await wait(ms);
+      const result = mockUpdateRecord(object, id, values, lookups, deletedOf(o), editsOf(o));
+      touch(o);
+      return { command: `sf api request rest services/data/v60.0/sobjects/${object}/${id} --method PATCH --body @record.json --target-org ${target} --json`, ms, result };
+    },
+    async sobjectPrefixes(target, tooling) {
+      needCli();
+      signedIn(target);
+      return ran(`sf api request rest services/data/v60.0/${tooling ? 'tooling/' : ''}sobjects --method GET --target-org ${target} --json`, 650, mockPrefixes(tooling));
     },
     async traceList(target) {
       needCli();

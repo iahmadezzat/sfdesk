@@ -307,20 +307,34 @@ pub async fn org_display(state: State<'_, AppState>, target: String) -> R<Ran> {
     .await
 }
 
-/// Opens an org in the browser. `page` is "home" or "setup"; nothing else is accepted.
+/// The `--path` for a page `org_open` opens: none for "home", Setup for "setup",
+/// and `/{id}` for "record", which needs a checked record id. Nothing else.
+pub fn open_path(page: &str, record: Option<&str>) -> R<Option<String>> {
+    match page {
+        "home" => Ok(None),
+        "setup" => Ok(Some("lightning/setup/SetupOneHome/home".into())),
+        "record" => {
+            let id = record.ok_or_else(|| SfError::Invalid("Pick a record to open.".into()))?;
+            Ok(Some(format!("/{}", crate::records::check_record_id(id)?)))
+        }
+        _ => Err(SfError::Invalid("Unknown page.".into())),
+    }
+}
+
+/// Opens an org in the browser. `page` is "home", "setup" or "record" (with
+/// `record`, the record's id); nothing else is accepted.
 #[tauri::command]
 pub async fn org_open(
     state: State<'_, AppState>,
     target: String,
     page: String,
     private: bool,
+    record: Option<String>,
 ) -> R<Ran> {
     let t = sf::check_target(&target)?;
     let mut a = args(&["org", "open", "--target-org", &t]);
-    match page.as_str() {
-        "home" => {}
-        "setup" => a.extend(args(&["--path", "lightning/setup/SetupOneHome/home"])),
-        _ => return Err(SfError::Invalid("Unknown page.".into())),
+    if let Some(path) = open_path(&page, record.as_deref())? {
+        a.extend(["--path".to_string(), path]);
     }
     if private {
         a.push("--private".into());
@@ -1198,6 +1212,29 @@ mod tests {
         assert_eq!(name("x.csv", "csv", 1), "x.csv");
         assert_eq!(name("", "log", 1), "sfdesk.log");
         assert_eq!(name(&"y".repeat(200), "csv", 1).len(), 84);
+    }
+
+    #[test]
+    fn opens_only_known_pages() {
+        assert_eq!(open_path("home", None).unwrap(), None);
+        assert_eq!(
+            open_path("setup", Some("0015j00000ABCDeEAG"))
+                .unwrap()
+                .as_deref(),
+            Some("lightning/setup/SetupOneHome/home")
+        );
+        assert_eq!(
+            open_path("record", Some("0015j00000ABCDeEAG"))
+                .unwrap()
+                .as_deref(),
+            Some("/0015j00000ABCDeEAG")
+        );
+        assert!(open_path("record", None).is_err());
+        assert!(open_path("record", Some("lightning/setup/Users/home")).is_err());
+        assert!(open_path("record", Some("/0015j00000ABCDeEAG")).is_err());
+        assert!(open_path("record", Some("0015j00000ABCD?EAG")).is_err());
+        assert!(open_path("record", Some("000000000000000AAA")).is_err());
+        assert!(open_path("lightning/page/home", None).is_err());
     }
 
     #[test]

@@ -1,10 +1,10 @@
 // Pieces shared by the pages that run something on the active connection:
 // Query, GraphQL and Anonymous Apex.
 
-import { ArrowDown, ArrowUp, ChevronDown, FolderOpen, Play, Search, Square, TriangleAlert, X, type LucideIcon } from 'lucide-react';
-import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
+import { ArrowDown, ArrowUp, ChevronDown, ExternalLink, FolderOpen, Play, Search, Square, TriangleAlert, X, type LucideIcon } from 'lucide-react';
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
 import { KINDS } from '../lib/orgs';
-import { jsonText, keyRange, recordsJson, rowsJson } from '../lib/records';
+import { isRecordId, jsonText, keyRange, recordsJson, rowsJson } from '../lib/records';
 import { cellText, resultName, sortRows, toCsv, toTsv, type Cell } from '../lib/soql';
 import { filterRows, markParts, searchTerms } from '../lib/table-search';
 import { rgba } from '../theme/tokens';
@@ -63,11 +63,12 @@ export function useHeaderPad(bottom: number): string {
   return `${top}px 18px ${bottom}px ${left}px`;
 }
 
-export function PageShell({ visible, title, org, right, children }: { visible: boolean; title: string; org: Org | null; right?: ReactNode; children: ReactNode }) {
+/** `inset` keeps the page clear of a panel on its right, like the record viewer. */
+export function PageShell({ visible, title, org, right, children, inset = 0 }: { visible: boolean; title: string; org: Org | null; right?: ReactNode; children: ReactNode; inset?: number }) {
   const { t } = useUi();
   const pad = useHeaderPad(14);
   return (
-    <div style={{ flex: '1 1 auto', minHeight: 0, display: visible ? 'flex' : 'none', flexDirection: 'column' }}>
+    <div style={{ flex: '1 1 auto', minHeight: 0, display: visible ? 'flex' : 'none', flexDirection: 'column', paddingRight: inset || undefined }}>
       <div data-tauri-drag-region style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, padding: pad }}>
         <div data-tauri-drag-region style={{ flex: '1 1 200px', minWidth: 0 }}>
           <h1 style={{ margin: 0, fontSize: t.h1, lineHeight: 1.2, fontWeight: Number(t.h1w), letterSpacing: '-0.01em' }}>{title}</h1>
@@ -341,6 +342,16 @@ export interface RowPicker {
 
 const NO_TERMS: string[] = [];
 
+/** Record ids in a table that open the record viewer, with a button to open the record in Salesforce. */
+export interface IdLinks {
+  /** Which columns hold record ids (see idColumns). */
+  cols: readonly boolean[];
+  /** The record the viewer shows, so its row stands out. */
+  open: string | null;
+  onOpen: (row: Cell[], col: number) => void;
+  onBrowser: (row: Cell[], col: number) => void;
+}
+
 /**
  * What a results table draws: the rows sorted, then narrowed to those holding the
  * search terms. `matching` is the same rows in the result's own order, for Copy, Save
@@ -486,9 +497,11 @@ export function NoMatches({ search, what, onClear }: { search: string; what: str
  * useTableView sorts and searches them. `sort` marks the sorted column and `onSort`
  * changes it. `marks` are search terms to highlight in the cells. With `pick`, each row
  * gets a checkbox: the header one picks the drawn rows, and Shift-click picks a run of them.
+ * With `ids`, record ids are links that open the record viewer (one listener on the body,
+ * not one per cell), and a button beside each opens the record in Salesforce.
  */
-export function DataTable({ columns, rows, max, sort, onSort, marks = NO_TERMS, pick }: { columns: string[]; rows: Cell[][]; max: number; sort: TableSort; onSort: (s: TableSort) => void; marks?: readonly string[]; pick?: RowPicker }) {
-  const { t, a, dark, selBg } = useUi();
+export function DataTable({ columns, rows, max, sort, onSort, marks = NO_TERMS, pick, ids }: { columns: string[]; rows: Cell[][]; max: number; sort: TableSort; onSort: (s: TableSort) => void; marks?: readonly string[]; pick?: RowPicker; ids?: IdLinks }) {
+  const { t, a, dark, selBg, inspBg } = useUi();
   const shown = rows.slice(0, max);
   const markBg = rgba(a.rgb, dark ? 0.45 : 0.22);
   const markStyle: CSSProperties = { background: markBg, color: 'inherit', borderRadius: 3, boxShadow: `0 0 0 1px ${markBg}` };
@@ -530,6 +543,26 @@ export function DataTable({ columns, rows, max, sort, onSort, marks = NO_TERMS, 
   const th: CSSProperties = { position: 'sticky', top: 0, zIndex: 1, padding: 0, background: t.dlgFootSticky, borderBottom: `1px solid ${t.divider}`, textAlign: 'left', fontWeight: 500, whiteSpace: 'nowrap' };
   const td: CSSProperties = { maxWidth: 320, padding: '5px 12px', borderBottom: `1px solid ${t.divider}`, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', verticalAlign: 'top' };
   const box: CSSProperties = { display: 'block', width: 14, height: 14, margin: 0, accentColor: t.accent };
+  // Id links: one listener for the whole body. A click that ends a text selection only selects.
+  const open15 = ids?.open ? ids.open.slice(0, 15) : null;
+  const idAction = (target: EventTarget, selecting: boolean) => {
+    const el = ids ? (target as HTMLElement).closest<HTMLElement>('[data-idc]') : null;
+    const row = el ? shown[Number(el.dataset.r)] : undefined;
+    if (!ids || !el || !row) return;
+    if (el.dataset.idc === 'web') ids.onBrowser(row, Number(el.dataset.c));
+    else if (!selecting) ids.onOpen(row, Number(el.dataset.c));
+  };
+  const idBody = ids
+    ? {
+        onClick: (e: ReactMouseEvent) => idAction(e.target, !!window.getSelection()?.toString()),
+        onKeyDown: (e: ReactKeyboardEvent) => {
+          if ((e.key === 'Enter' || e.key === ' ') && (e.target as HTMLElement).dataset.idc === 'open') {
+            e.preventDefault();
+            idAction(e.target, false);
+          }
+        },
+      }
+    : undefined;
   return (
     <table style={{ borderCollapse: 'separate', borderSpacing: 0, minWidth: '100%', fontSize: 12.5, userSelect: 'text', WebkitUserSelect: 'text' }}>
       <thead>
@@ -572,12 +605,13 @@ export function DataTable({ columns, rows, max, sort, onSort, marks = NO_TERMS, 
           })}
         </tr>
       </thead>
-      <tbody>
+      <tbody {...idBody}>
         {shown.map((r, ri) => {
           const key = pick ? keys[ri] : null;
           const on = !!key && !!pick?.picked.has(key);
+          const isOpen = !on && open15 !== null && r.some((v, ci) => !!ids?.cols[ci] && typeof v === 'string' && v.slice(0, 15) === open15);
           return (
-            <tr key={ri} className={pick ? 'od-row' : undefined} data-state={on ? 'selected' : undefined} style={on ? { background: selBg } : undefined}>
+            <tr key={ri} className={pick ? 'od-row' : undefined} data-state={on ? 'selected' : isOpen ? 'open' : undefined} style={on ? { background: selBg } : isOpen ? { background: inspBg } : undefined}>
               {pick && (
                 <td style={{ ...td, padding: '5px 2px 5px 12px' }}>
                   {key && (
@@ -597,7 +631,20 @@ export function DataTable({ columns, rows, max, sort, onSort, marks = NO_TERMS, 
                 const text = cellText(v);
                 return (
                   <td key={ci} title={text.length > 30 ? text : undefined} style={{ ...td, color: v === null ? t.text2 : t.text, fontVariantNumeric: typeof v === 'number' ? 'tabular-nums' : undefined, textAlign: typeof v === 'number' ? 'right' : 'left' }}>
-                    {v === null ? '' : marked(text)}
+                    {v === null ? (
+                      ''
+                    ) : ids?.cols[ci] && isRecordId(v) ? (
+                      <span className="od-idc">
+                        <span role="link" tabIndex={0} data-idc="open" data-r={ri} data-c={ci} className="od-idlink" title="Show this record" style={{ color: t.accentText }}>
+                          {marked(text)}
+                        </span>
+                        <button type="button" tabIndex={-1} data-idc="web" data-r={ri} data-c={ci} className="od-idc-web" aria-label="Open in Salesforce" title="Open in Salesforce" style={{ display: 'inline-flex', verticalAlign: 'middle', margin: '-3px 0 -2px 3px', padding: 2, border: 0, borderRadius: 4, background: 'transparent', color: t.text2 }}>
+                          <ExternalLink size={12} strokeWidth={2} aria-hidden />
+                        </button>
+                      </span>
+                    ) : (
+                      marked(text)
+                    )}
                   </td>
                 );
               })}

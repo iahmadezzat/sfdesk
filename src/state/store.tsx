@@ -231,6 +231,12 @@ export const cmd = {
   log: (target: string, id: string) => `sf apex get log --log-id ${id} --target-org ${target} --json`,
   logsDelete: (target: string) => `sf api request rest "services/data/v60.0/composite/sobjects?ids=…" --method DELETE --target-org ${target} --json`,
   recordsDelete: (target: string) => `sf api request rest "services/data/v60.0/composite/sobjects?ids=…&allOrNone=false" --method DELETE --target-org ${target} --json`,
+  openRecord: (target: string, id: string) => `sf org open --target-org ${target} --path /${id}`,
+  recordGet: (target: string, object: string, id: string, tooling: boolean) =>
+    `sf data get record --sobject ${object} --record-id ${id} --target-org ${target}${tooling ? ' --use-tooling-api' : ''} --json`,
+  recordUpdate: (target: string, object: string, id: string) =>
+    `sf api request rest services/data/v60.0/sobjects/${object}/${id} --method PATCH --body @record.json --target-org ${target} --json`,
+  prefixes: (target: string, tooling: boolean) => `sf api request rest services/data/v60.0/${tooling ? 'tooling/' : ''}sobjects --method GET --target-org ${target} --json`,
   traces: (target: string) => `sf data query --query "SELECT Id, TracedEntityId, LogType, StartDate, ExpirationDate FROM TraceFlag WHERE LogType IN ('USER_DEBUG', 'CLASS_TRACING')" --target-org ${target} --use-tooling-api --json`,
   traceStart: (target: string, code = false) => `sf data create record --sobject TraceFlag --values "TracedEntityId=… LogType=${code ? 'CLASS_TRACING' : 'USER_DEBUG'} …" --use-tooling-api --target-org ${target} --json`,
   traceStop: (target: string, id: string) => `sf data delete record --sobject TraceFlag --record-id ${id} --use-tooling-api --target-org ${target} --json`,
@@ -1054,7 +1060,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           }
           return r;
         } catch (e) {
-          if (!quiet || (isSfError(e) && e.kind === 'notFound')) failed(line, e);
+          // A production check isn't a failure: the page asks, then runs it again.
+          if (isSfError(e) && e.kind === 'production') {
+            if (!quiet) set({ last: null });
+          } else if (!quiet || (isSfError(e) && e.kind === 'notFound')) failed(line, e);
           throw e;
         }
       },
