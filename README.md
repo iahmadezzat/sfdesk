@@ -29,7 +29,7 @@
 There is no release yet. The first one will appear here automatically.
 <!-- download:end -->
 
-The app updates itself: it checks once a day, or whenever you press **Check for updates**.
+The app updates itself: it checks once a day, or whenever you press **Check for updates** in the About window (ⓘ in the sidebar) or ⌘K.
 
 ## What it does
 
@@ -61,7 +61,7 @@ sfDesk shows every Salesforce org your computer is signed in to, and lets you wo
 - **Move your connections to another computer, or share the list.** Export (in the **⋯** menu on Connections, or for the ones you've selected) saves a file in Downloads. A plain list of names, usernames and sign-in addresses is safe to share: your team signs in with their own accounts. Or include the sign-ins, locked with a password you choose, and the connections work on your other computer without signing in again. Import reads either kind of file and skips the connections you already have.
 - **Pick an active connection** for sfDesk. Queries run against it. It is separate from the sf CLI's own default org, which you can also set with a switch.
 - **Jump anywhere with ⌘K** (Ctrl+K on Windows): type a few letters to switch connection, open an org or its Setup, go to a page, run an action or load something you saved.
-- **Stay up to date**: one button checks for new versions of both sfDesk and the Salesforce CLI, and installs them.
+- **Stay up to date**: sfDesk checks for new versions of itself and the Salesforce CLI, and shows a card in the sidebar only when there is one. Update installs it, Later hides it until the next version. Check any time from the About window or ⌘K.
 - **First run help**: if the Salesforce CLI isn't installed, sfDesk offers to download Salesforce's official installer, checks its signature, and runs it for you.
 - **Learn the commands if you want to**: turn on *Show sf commands* in Settings, or press ⇧⌘. (Ctrl+Shift+. on Windows), to see the exact `sf` command behind every button and the last one sfDesk ran.
 - **Looks at home** on macOS 26 (Liquid Glass) and Windows 11 (Mica), in light, dark or colorful themes with six accent colors. Pick the app icon you like for the Dock or taskbar. Fold the sidebar to a slim strip of icons (⌃⌘S on macOS, Ctrl+B on Windows). ⌘1 to ⌘9 and ⌘0 (Ctrl+1 to Ctrl+9 and Ctrl+0) jump between pages.

@@ -1,11 +1,11 @@
-import { Fragment, type CSSProperties, type ReactNode } from 'react';
-import { ChevronsUpDown, Cloud, Download, Gauge, Info, Menu, Network, Package, PanelLeft, ScanSearch, ScrollText, Settings as Gear, SquareCode, SquareTerminal, Table2, TestTubes } from 'lucide-react';
+import { Fragment, useState, type CSSProperties, type ReactNode } from 'react';
+import { ChevronsUpDown, Cloud, Download, Gauge, Info, Menu, Network, Package, PanelLeft, ScanSearch, ScrollText, Settings as Gear, SquareCode, Table2, TestTubes } from 'lucide-react';
 import { GraphqlIcon } from './icons';
 import { useStore, type View } from '../state/store';
 import { useUi } from '../theme/theme';
 import { nameBreaks } from '../lib/orgs';
 import type { Settings, WindowButtons } from '../lib/types';
-import { AppIcon, KindAvatar, StatusDot } from './ui';
+import { KindAvatar, StatusDot } from './ui';
 import { ReminderDot, useReminderNote } from './Pools';
 
 /** Every page, in sidebar order. Command-1 to Command-9, then Command-0 (Ctrl on Windows), open the ones shown. */
@@ -112,10 +112,15 @@ export function Sidebar() {
   const rail = collapsed;
   const width = sidebarWidth(mac, collapsed, s.buttons);
   const active = s.orgs.find((o) => o.username === s.settings.activeUsername) ?? null;
-  const appUpdate = s.appUpd.state === 'available' || s.appUpd.state === 'ready';
-  const appLine = appUpdate ? 'Update available' : `Version ${s.appVersion || '…'}`;
-  const cliLine = s.cliUpd.state === 'available' ? 'Update available' : s.cli?.version ? `Version ${s.cli.version}` : 'Not found';
-  const anyUpdate = appUpdate || s.cliUpd.state === 'available';
+  // Updates show only when there is one, or one is under way.
+  const app = s.appUpd;
+  const cli = s.cliUpd;
+  const appNews = ['available', 'downloading', 'ready', 'restarting'].includes(app.state);
+  const cliNews = cli.state === 'available' || cli.state === 'updating';
+  const busy = ['downloading', 'ready', 'restarting'].includes(app.state) || cli.state === 'updating';
+  const newsKey = `${appNews ? app.version : ''}|${cliNews ? cli.latest : ''}`;
+  const [later, setLater] = useState('');
+  const anyUpdate = (appNews || cliNews) && (busy || later !== newsKey);
   const reminder = useReminderNote();
 
   /** Windows marks the current page with a short accent bar. */
@@ -209,10 +214,12 @@ export function Sidebar() {
               </RailButton>
             ))}
             <div style={{ flex: '1 1 24px', alignSelf: 'stretch' }} />
-            <RailButton label={anyUpdate ? 'Check for updates. An update is available' : 'Check for updates'} tip={anyUpdate ? 'Update available' : 'Check for updates'} onClick={() => togglePop('upd')} expanded={s.pop === 'upd'}>
-              <Download size={RAIL_ICON} strokeWidth={1.8} aria-hidden />
-              {anyUpdate && <span aria-hidden style={{ position: 'absolute', top: 9, right: 9, width: 8, height: 8, borderRadius: '50%', background: t.accent }} />}
-            </RailButton>
+            {anyUpdate && (
+              <RailButton label="An update is available" tip="Update available" onClick={() => togglePop('upd')} expanded={s.pop === 'upd'}>
+                <Download size={RAIL_ICON} strokeWidth={1.8} aria-hidden />
+                <span aria-hidden style={{ position: 'absolute', top: 9, right: 9, width: 8, height: 8, borderRadius: '50%', background: t.accent }} />
+              </RailButton>
+            )}
             <RailButton label="About sfDesk" tip="About sfDesk" onClick={() => act.set({ dialog: 'about', pop: null })}>
               <Info size={RAIL_ICON} strokeWidth={1.8} aria-hidden />
             </RailButton>
@@ -270,34 +277,37 @@ export function Sidebar() {
 
             <div style={{ flex: '1 1 24px' }} data-tauri-drag-region />
 
-            <div style={{ padding: 12, borderRadius: t.cardRadius, background: t.cliCardBg, border: t.cliCardBorder, display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <AppIcon size={28} />
-                <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
-                  <span style={{ fontSize: 12.5, fontWeight: 600 }}>sfDesk</span>
-                  <span style={{ fontSize: 11.5, color: t.sideText2 }}>{appLine}</span>
+            {anyUpdate && (
+              <div role="status" style={{ padding: '10px 12px 12px', borderRadius: t.cardRadius, background: t.cliCardBg, border: t.cliCardBorder, display: 'flex', flexDirection: 'column', gap: 9 }}>
+                <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+                  <span aria-hidden style={{ flex: '0 0 auto', width: 8, height: 8, marginTop: 5, borderRadius: '50%', background: t.accent }} />
+                  <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0, gap: 1 }}>
+                    <span style={{ fontSize: 12.5, fontWeight: 600 }}>
+                      {app.state === 'ready' ? 'Restart to finish updating' : app.state === 'restarting' ? 'Restarting…' : busy ? 'Updating…' : appNews && cliNews ? '2 updates available' : 'Update available'}
+                    </span>
+                    {appNews && <span style={{ fontSize: 11.5, color: t.sideText2 }}>sfDesk {app.version}</span>}
+                    {cliNews && <span style={{ fontSize: 11.5, color: t.sideText2 }}>Salesforce CLI {cli.latest}</span>}
+                  </div>
+                </div>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <button
+                    type="button"
+                    onClick={() => (app.state === 'ready' ? act.restartApp() : togglePop('upd'))}
+                    aria-haspopup={app.state === 'ready' ? undefined : 'dialog'}
+                    aria-expanded={app.state === 'ready' ? undefined : s.pop === 'upd'}
+                    disabled={app.state === 'restarting'}
+                    style={{ flex: 1, height: 28, border: 0, borderRadius: t.btnRadius, background: t.accent, boxShadow: t.primaryShadow, color: '#ffffff', fontSize: 12.5, fontWeight: 600, whiteSpace: 'nowrap' }}
+                  >
+                    {app.state === 'ready' ? 'Restart' : busy ? 'Details' : 'Update'}
+                  </button>
+                  {!busy && (
+                    <button type="button" onClick={() => setLater(newsKey)} style={{ height: 28, padding: '0 10px', borderRadius: t.btnRadius, border: t.sideBtnBorder, background: t.sideBtnBg, color: t.sideText, fontSize: 12.5, whiteSpace: 'nowrap' }}>
+                      Later
+                    </button>
+                  )}
                 </div>
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <span aria-hidden style={{ flex: '0 0 auto', width: 26, height: 26, borderRadius: t.avatarRadius, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: t.accent, color: '#ffffff' }}>
-                  <SquareTerminal size={15} strokeWidth={2} />
-                </span>
-                <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
-                  <span style={{ fontSize: 12.5, fontWeight: 600 }}>Salesforce CLI</span>
-                  <span style={{ fontSize: 11.5, color: t.sideText2 }}>{cliLine}</span>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => togglePop('upd')}
-                aria-haspopup="dialog"
-                aria-expanded={s.pop === 'upd'}
-                style={{ height: 30, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6, borderRadius: t.btnRadius, border: t.sideBtnBorder, background: t.sideBtnBg, color: t.sideText, fontSize: 12.5, fontWeight: 500, whiteSpace: 'nowrap' }}
-              >
-                <Download size={14} strokeWidth={2} aria-hidden />
-                <span>Check for updates</span>
-              </button>
-            </div>
+            )}
             <div style={{ marginTop: 6, display: 'flex', alignItems: 'center', gap: 2 }}>
               <button
                 type="button"

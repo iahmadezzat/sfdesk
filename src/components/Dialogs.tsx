@@ -1,4 +1,4 @@
-import { ArrowUpRight, Bug, FileJson, Lightbulb, Plus, TriangleAlert, X } from 'lucide-react';
+import { ArrowUpRight, Bug, Download, FileJson, Lightbulb, Plus, TriangleAlert, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { KINDS, plural, slug } from '../lib/orgs';
 import { buildDefinition, chosen, EDITIONS, FEATURES, settingsCount, type EditionKey, type ScratchFile } from '../lib/scratch';
@@ -604,8 +604,21 @@ export function AboutDialog() {
         <h2 id="about-title" style={{ margin: 0, fontSize: 20, fontWeight: 700, letterSpacing: '-0.01em' }}>
           sfDesk
         </h2>
-        <span style={{ fontSize: 12.5, color: t.text2 }}>Version {s.appVersion || '…'}</span>
+        <span style={{ fontSize: 12.5, color: t.text2 }}>
+          Version {s.appVersion || '…'}
+          {s.cli?.version ? ` · Salesforce CLI ${s.cli.version}` : ''}
+        </span>
         <span style={{ marginTop: 6, fontSize: 13, lineHeight: 1.45, color: t.text2 }}>A friendly desktop app for the Salesforce CLI.</span>
+        <SecondaryButton
+          onClick={() => {
+            close();
+            act.checkUpdates();
+          }}
+          style={{ marginTop: 10, height: 28, fontSize: 12.5 }}
+        >
+          <Download size={13} strokeWidth={2} aria-hidden />
+          Check for updates
+        </SecondaryButton>
         <span style={{ marginTop: 10, fontSize: 13 }}>
           Made by <strong style={{ fontWeight: 600 }}>Ahmad Ezzat</strong> ·{' '}
           <button type="button" onClick={() => open(AUTHOR_SITE)} style={link}>

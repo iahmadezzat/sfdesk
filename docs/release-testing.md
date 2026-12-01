@@ -73,6 +73,8 @@ machine, for the first-run steps.
 Needs two published releases, N and N+1.
 
 - [ ] With N installed, Check for updates offers N+1.
+- [ ] On N+1 the sidebar shows no updates card. On N it shows one; Later hides it
+  until a newer version, and the About window's Check for updates still finds it.
 - [ ] Update downloads it, checks its signature, installs it and reopens as N+1,
       on each platform in step 1.
 - [ ] Settings and connections are unchanged after the update.
