@@ -536,8 +536,9 @@ pub fn check_api_name(n: &str) -> Result<String, SfError> {
     }
 }
 
-/// The parts of `sf sobject describe` the Query page uses. A full describe can be
-/// several hundred KB because of picklist values and URLs.
+/// The parts of `sf sobject describe` that Query autocomplete, the record viewer
+/// and the schema browser use. A full describe can be several hundred KB because
+/// of picklist values and URLs.
 pub fn slim_describe(v: &Value) -> Value {
     let pick = |from: &Value, keys: &[&str]| {
         let mut m = serde_json::Map::new();
@@ -554,7 +555,20 @@ pub fn slim_describe(v: &Value) -> Value {
             .cloned()
             .unwrap_or_default()
     };
-    let mut out = pick(v, &["name", "label", "labelPlural", "queryable", "custom"]);
+    let mut out = pick(
+        v,
+        &[
+            "name",
+            "label",
+            "labelPlural",
+            "queryable",
+            "custom",
+            "keyPrefix",
+            "createable",
+            "updateable",
+            "deletable",
+        ],
+    );
     let fields: Vec<Value> = list("fields")
         .iter()
         .map(|f| {
@@ -567,8 +581,27 @@ pub fn slim_describe(v: &Value) -> Value {
                     "relationshipName",
                     "referenceTo",
                     "custom",
+                    "length",
+                    "precision",
+                    "scale",
+                    "nillable",
+                    "createable",
+                    "updateable",
+                    "unique",
+                    "externalId",
+                    "calculated",
+                    "calculatedFormula",
+                    "nameField",
+                    "defaultedOnCreate",
+                    "inlineHelpText",
+                    "restrictedPicklist",
+                    "dependentPicklist",
+                    "cascadeDelete",
+                    "relationshipOrder",
                 ],
             );
+            // Drop what's empty, to keep the payload small.
+            m.retain(|_, x| !(x.is_null() || x == &Value::Bool(false) || x.as_str() == Some("")));
             // Active picklist values, for autocomplete in WHERE clauses.
             let values: Vec<Value> = f
                 .get("picklistValues")
@@ -584,6 +617,25 @@ pub fn slim_describe(v: &Value) -> Value {
             if !values.is_empty() {
                 m.insert("picklistValues".into(), Value::Array(values));
             }
+            // Labels where they differ from the values, for the record viewer.
+            let labels: serde_json::Map<String, Value> = f
+                .get("picklistValues")
+                .and_then(Value::as_array)
+                .map(|vals| {
+                    vals.iter()
+                        .filter(|p| p.get("active").and_then(Value::as_bool).unwrap_or(true))
+                        .filter_map(|p| {
+                            let v = p.get("value")?.as_str()?;
+                            let l = p.get("label")?.as_str()?;
+                            (v != l).then(|| (v.to_owned(), Value::String(l.to_owned())))
+                        })
+                        .take(500)
+                        .collect()
+                })
+                .unwrap_or_default();
+            if !labels.is_empty() {
+                m.insert("picklistLabels".into(), Value::Object(labels));
+            }
             Value::Object(m)
         })
         .collect();
@@ -592,7 +644,20 @@ pub fn slim_describe(v: &Value) -> Value {
     let children: Vec<Value> = list("childRelationships")
         .iter()
         .filter(|c| c.get("relationshipName").is_some_and(Value::is_string))
-        .map(|c| Value::Object(pick(c, &["relationshipName", "childSObject", "field"])))
+        .map(|c| {
+            let mut m = pick(
+                c,
+                &[
+                    "relationshipName",
+                    "childSObject",
+                    "field",
+                    "cascadeDelete",
+                    "restrictedDelete",
+                ],
+            );
+            m.retain(|_, x| x != &Value::Bool(false));
+            Value::Object(m)
+        })
         .collect();
     if !children.is_empty() {
         out.insert("childRelationships".into(), Value::Array(children));
@@ -980,10 +1045,10 @@ mod tests {
 
     #[test]
     fn slims_describes() {
-        let v = json!({"name": "Account", "label": "Account", "queryable": true, "urls": {"x": "/y"}, "fields": [
-            {"name": "OwnerId", "label": "Owner ID", "type": "reference", "relationshipName": "Owner", "referenceTo": ["User"], "custom": false, "picklistValues": []},
+        let v = json!({"name": "Account", "label": "Account", "queryable": true, "keyPrefix": "001", "urls": {"x": "/y"}, "fields": [
+            {"name": "OwnerId", "label": "Owner ID", "type": "reference", "relationshipName": "Owner", "referenceTo": ["User"], "custom": false, "picklistValues": [], "updateable": true, "inlineHelpText": null, "length": 18},
             {"name": "Rating", "label": "Rating", "type": "picklist", "picklistValues": [
-                {"value": "Hot", "label": "Hot", "active": true}, {"value": "Old", "label": "Old", "active": false}
+                {"value": "Hot", "label": "Hot", "active": true}, {"value": "Old", "label": "Old", "active": false}, {"value": "W", "label": "Warm", "active": true}
             ]}
         ], "childRelationships": [
             {"relationshipName": "Contacts", "childSObject": "Contact", "field": "AccountId", "cascadeDelete": false},
@@ -991,9 +1056,9 @@ mod tests {
         ]});
         assert_eq!(
             slim_describe(&v),
-            json!({"name": "Account", "label": "Account", "queryable": true, "fields": [
-                {"name": "OwnerId", "label": "Owner ID", "type": "reference", "relationshipName": "Owner", "referenceTo": ["User"], "custom": false},
-                {"name": "Rating", "label": "Rating", "type": "picklist", "picklistValues": ["Hot"]}
+            json!({"name": "Account", "label": "Account", "queryable": true, "keyPrefix": "001", "fields": [
+                {"name": "OwnerId", "label": "Owner ID", "type": "reference", "relationshipName": "Owner", "referenceTo": ["User"], "length": 18, "updateable": true},
+                {"name": "Rating", "label": "Rating", "type": "picklist", "picklistValues": ["Hot", "W"], "picklistLabels": {"W": "Warm"}}
             ], "childRelationships": [
                 {"relationshipName": "Contacts", "childSObject": "Contact", "field": "AccountId"}
             ]})

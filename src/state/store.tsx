@@ -994,6 +994,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             labelPlural: info?.labelPlural,
             queryable: info?.queryable,
             custom: info?.custom,
+            keyPrefix: typeof info?.keyPrefix === 'string' ? info.keyPrefix : undefined,
+            createable: info?.createable,
+            updateable: info?.updateable,
+            deletable: info?.deletable,
             fields: Array.isArray(info?.fields) ? info.fields : [],
             childRelationships: Array.isArray(info?.childRelationships) ? info.childRelationships : [],
           };

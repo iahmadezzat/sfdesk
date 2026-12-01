@@ -11,12 +11,38 @@ export interface FieldInfo {
   custom?: boolean;
   /** Active picklist values. */
   picklistValues?: string[];
+  /** Picklist labels, only where a label differs from its value. */
+  picklistLabels?: Record<string, string>;
+  // The rest come from the describe as Salesforce sends it. A missing flag means false.
+  length?: number;
+  precision?: number;
+  scale?: number;
+  nillable?: boolean;
+  createable?: boolean;
+  updateable?: boolean;
+  unique?: boolean;
+  externalId?: boolean;
+  /** A formula or roll-up summary field. */
+  calculated?: boolean;
+  calculatedFormula?: string;
+  /** The field that names a record (Name, Subject, CaseNumber…). */
+  nameField?: boolean;
+  defaultedOnCreate?: boolean;
+  inlineHelpText?: string;
+  restrictedPicklist?: boolean;
+  dependentPicklist?: boolean;
+  /** Deleting the parent deletes this record (master-detail). */
+  cascadeDelete?: boolean;
+  /** 0 or 1 on master-detail fields. */
+  relationshipOrder?: number;
 }
 
 export interface ChildRelationship {
   relationshipName: string;
   childSObject: string;
   field?: string;
+  cascadeDelete?: boolean;
+  restrictedDelete?: boolean;
 }
 
 export interface ObjectInfo {
@@ -25,6 +51,11 @@ export interface ObjectInfo {
   labelPlural?: string;
   queryable?: boolean;
   custom?: boolean;
+  /** The first three characters of its record ids, like 001 for Account. */
+  keyPrefix?: string;
+  createable?: boolean;
+  updateable?: boolean;
+  deletable?: boolean;
   fields: FieldInfo[];
   childRelationships?: ChildRelationship[];
 }

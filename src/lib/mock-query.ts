@@ -155,7 +155,25 @@ export function fieldsFor(object: string, tooling: boolean): FieldInfo[] {
     referenceTo: ref ? [ref] : [],
     custom: name.endsWith('__c'),
     ...(type === 'picklist' && PICK[name] ? { picklistValues: PICK[name] } : {}),
+    ...mockFlags(name, type),
   }));
+}
+
+/** Describe flags much as Salesforce sets them: system fields read-only, Name required. */
+function mockFlags(name: string, type: string): Partial<FieldInfo> {
+  const system = type === 'id' || ['CreatedDate', 'CreatedById', 'LastModifiedDate', 'LastModifiedById', 'SystemModstamp', 'IsDeleted', 'LastActivityDate', 'LastViewedDate', 'LastReferencedDate'].includes(name);
+  const calculated = /^(Is|Has)[A-Z]/.test(name) && type === 'boolean' && name !== 'IsActive';
+  const required = ['Name', 'LastName', 'StageName', 'CloseDate', 'Subject', 'Status', 'Company'].includes(name);
+  const length = type === 'string' || type === 'email' || type === 'url' || type === 'phone' ? (name === 'Name' ? 255 : 80) : type === 'textarea' ? 32_000 : type === 'id' || type === 'reference' ? 18 : undefined;
+  return {
+    ...(length !== undefined ? { length } : {}),
+    ...(type === 'currency' ? { precision: 18, scale: 2 } : type === 'percent' || type === 'double' ? { precision: 18, scale: 0 } : {}),
+    ...(system || calculated ? {} : { createable: true, updateable: true }),
+    ...(required || system || type === 'boolean' ? {} : { nillable: true }),
+    ...(name === 'Name' || name === 'Subject' || name === 'CaseNumber' ? { nameField: true } : {}),
+    ...(calculated ? { calculated: true } : {}),
+    ...(name === 'OwnerId' ? { defaultedOnCreate: true } : {}),
+  };
 }
 
 const CHILDREN: Record<string, [string, string, string][]> = {
@@ -177,7 +195,8 @@ export function mockDescribe(object: string, tooling: boolean): ObjectInfo {
   }
   const name = (tooling ? TOOLING_OBJECTS : DATA_OBJECTS).find((o) => o.toLowerCase() === object.toLowerCase()) ?? object;
   const childRelationships = tooling ? [] : (CHILDREN[name] ?? []).map(([relationshipName, childSObject, field]) => ({ relationshipName, childSObject, field }));
-  return { name, label: name.replace(/__c$/, '').replace(/_/g, ' '), queryable: true, custom: name.endsWith('__c'), fields: fieldsFor(name, tooling), childRelationships };
+  const prefix = PREFIX[name];
+  return { name, label: name.replace(/__c$/, '').replace(/_/g, ' '), queryable: true, custom: name.endsWith('__c'), ...(prefix ? { keyPrefix: prefix } : {}), createable: !tooling, updateable: !tooling, deletable: !tooling, fields: fieldsFor(name, tooling), childRelationships };
 }
 
 export function mockValue(object: string, f: FieldInfo, i: number): unknown {
