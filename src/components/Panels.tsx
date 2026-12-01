@@ -68,10 +68,10 @@ export function Tabs<K extends string>({ items, value, onChange, label, style }:
   );
 }
 
-/** A compact dropdown for filters. */
-export function Select<V extends string>({ label, value, options, onChange, width }: { label: string; value: V; options: { value: V; label: string }[]; onChange: (v: V) => void; width?: number }) {
+/** A compact dropdown for filters. `plain` drops the highlight a filter gets when it isn't on its first choice (for settings). */
+export function Select<V extends string>({ label, value, options, onChange, width, plain }: { label: string; value: V; options: { value: V; label: string }[]; onChange: (v: V) => void; width?: number; plain?: boolean }) {
   const { t } = useUi();
-  const on = options[0] && value !== options[0].value;
+  const on = !plain && options[0] && value !== options[0].value;
   return (
     <label style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', flex: '0 1 auto', minWidth: 0, width }}>
       <span style={srOnly}>{label}</span>

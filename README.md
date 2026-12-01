@@ -67,7 +67,7 @@ Shortcuts are shown for macOS. On Windows, use Ctrl for ⌘, Alt for ⌥ and Ent
 - **Pools keep scratch orgs ready.** Describe a pool once and **Fill pool** makes the missing orgs, within your Dev Hub's limits. **Take one** hands you the org with the most days left.
 - **Expiry reminders** 1, 3 or 7 days before a scratch org expires: a banner, a dot in the sidebar, and a notification when sfDesk is in the background.
 
-Don't use scratch orgs much? Hide pools in Settings.
+Don't use scratch orgs much? Hide pools in Settings → General.
 
 ### Data
 
@@ -125,7 +125,7 @@ sfDesk installs the Code Analyzer plugin on first use, and tells you when an eng
 - **Install** any version, or any package by its 04t ID, in the active connection. Copy install links for production and sandboxes.
 - **New package** creates one for a folder of your project and adds it to `sfdx-project.json`.
 
-Packages are mostly for ISVs and teams that ship packages, so you can hide the page in Settings.
+Packages are mostly for ISVs and teams that ship packages, so you can hide the page in Settings → General.
 
 ### Org Info
 
@@ -139,11 +139,11 @@ Packages are mostly for ISVs and teams that ship packages, so you can hide the p
 ### Everywhere
 
 - **⌘K** switches connection, opens an org, goes to a page, runs an action or loads something you saved.
-- **Code colors.** Every editor colors SOQL, Apex and GraphQL. Pick the colors in Settings: sfDesk, Visual Studio Code, GitHub, One Light and One Dark, Xcode and Solarized follow light and dark mode; Dracula, Monokai, Nord and Tokyo Night stay dark.
+- **Code colors.** Every editor colors SOQL, Apex and GraphQL. Pick the colors in Settings → Appearance: sfDesk, Visual Studio Code, GitHub, One Light and One Dark, Xcode and Solarized follow light and dark mode; Dracula, Monokai, Nord and Tokyo Night stay dark.
 - **Saved queries and scripts.** Every editor has a **Saved** menu (⌘S saves), plus **Format** (⇧⌥F) and **Copy**. Saved items work on any org and stay on your computer.
 - **Updates** for sfDesk and the Salesforce CLI show as a card in the sidebar, only when there is one.
 - **First run:** if the Salesforce CLI isn't installed, sfDesk downloads Salesforce's official installer, checks its signature and runs it.
-- **See the commands if you want.** Turn on *Show sf commands* in Settings (⇧⌘.) to see the `sf` command behind every button.
+- **See the commands if you want.** Turn on *Show sf commands* in Settings → Advanced (⇧⌘.) to see the `sf` command behind every button.
 - **Looks at home** on macOS 26 (Liquid Glass) and Windows 11 (Mica), in light, dark or colorful themes with six accent colors and two app icons. Fold the sidebar to icons with ⌃⌘S (Ctrl+B on Windows).
 
 ## A quick tour

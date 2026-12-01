@@ -1,12 +1,12 @@
 import { Check, CircleAlert, KeyRound, Search, SquareTerminal, Trash2, Upload, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { canSignInAgain, KINDS, relTime, searchOrgs } from '../lib/orgs';
-import { highlightParts } from '../lib/palette';
+import { commandsShortcut, highlightParts } from '../lib/palette';
 import { useStore } from '../state/store';
 import { ACCENTS, type AccentKey } from '../theme/tokens';
 import { CODE_THEME_KEYS, codePalette, codeThemeLabel, codeVars, type CodeThemeKey } from '../lib/code-themes';
 import { highlightHtml } from '../lib/highlight';
-import { Select } from './Panels';
+import { Select, Tabs } from './Panels';
 import { useUi } from '../theme/theme';
 import { sidebarPopLeft } from './Sidebar';
 import { APP_ICONS, AppIcon, KindAvatar, PopHeader, Popover, Spinner, srOnly, StatusDot, Switch } from './ui';
@@ -410,7 +410,7 @@ function CodeColors() {
       <span id="od-set-code" style={{ fontSize: 12, fontWeight: 600, color: t.text2 }}>
         Code colors
       </span>
-      <Select<CodeThemeKey> label="Code colors" value={s.settings.codeTheme} options={CODE_THEME_KEYS.map((k) => ({ value: k, label: codeThemeLabel(k) }))} onChange={(codeTheme) => act.updateSettings({ codeTheme })} />
+      <Select<CodeThemeKey> label="Code colors" value={s.settings.codeTheme} options={CODE_THEME_KEYS.map((k) => ({ value: k, label: codeThemeLabel(k) }))} onChange={(codeTheme) => act.updateSettings({ codeTheme })} plain />
       <pre
         aria-hidden
         className="od-hl"
@@ -422,123 +422,166 @@ function CodeColors() {
   );
 }
 
+type SettingsTab = 'general' | 'appearance' | 'advanced';
+const SETTINGS_TABS: { key: SettingsTab; label: string }[] = [
+  { key: 'general', label: 'General' },
+  { key: 'appearance', label: 'Appearance' },
+  { key: 'advanced', label: 'Advanced' },
+];
+/** The tab Settings opens on: the one used last, while sfDesk is open. */
+let lastSettingsTab: SettingsTab = 'general';
+
+/** A titled group of settings. */
+function SettingGroup({ title, id, divider, children }: { title: string; id?: string; divider?: boolean; children: ReactNode }) {
+  const { t } = useUi();
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, ...(divider ? { borderTop: `1px solid ${t.divider}`, paddingTop: 12 } : {}) }}>
+      <span id={id} style={{ fontSize: 12, fontWeight: 600, color: t.text2 }}>
+        {title}
+      </span>
+      {children}
+    </div>
+  );
+}
+
 export function SettingsPopover() {
   const { s, act } = useStore();
   const { t, seg, dark, mac } = useUi();
+  const [tab, setTab] = useState<SettingsTab>(lastSettingsTab);
   if (s.pop !== 'settings') return null;
+  const pick = (k: SettingsTab) => {
+    lastSettingsTab = k;
+    setTab(k);
+  };
   const themes = [
     { key: 'system', label: 'Match system' },
     { key: 'light', label: 'Light' },
     { key: 'dark', label: 'Dark' },
     { key: 'colorful', label: 'Colorful' },
   ] as const;
+  const segGroup: CSSProperties = { alignSelf: 'flex-start', display: 'flex', flexWrap: 'wrap', gap: 2, padding: t.segPad, borderRadius: t.segRadius, background: t.segTrack };
+  const segItem: CSSProperties = { height: 28, padding: '0 10px', border: 0, borderRadius: t.segItemRadius, fontSize: 12.5 };
+  const panels: Record<SettingsTab, ReactNode> = {
+    general: (
+      <>
+        <SettingGroup title="Show in the sidebar">
+          <div style={{ display: 'flex', flexDirection: 'column', marginTop: -6 }}>
+            <Switch on={s.settings.showPackages} onClick={() => act.updateSettings({ showPackages: !s.settings.showPackages })} title="Packages" hint="For ISVs and teams that ship unlocked packages" />
+            <Switch on={s.settings.showPools} onClick={() => act.updateSettings({ showPools: !s.settings.showPools })} title="Scratch org pools" hint="For teams that create many scratch orgs" />
+          </div>
+        </SettingGroup>
+        <SettingGroup title="Remind me before scratch orgs expire" id="od-set-remind" divider>
+          <div role="group" aria-labelledby="od-set-remind" style={segGroup}>
+            {REMINDER_CHOICES.map((c) => {
+              const on = s.settings.expiryReminderDays === c.days;
+              return (
+                <button key={c.days} type="button" onClick={() => act.updateSettings({ expiryReminderDays: c.days })} aria-pressed={on} style={{ ...segItem, ...seg(on) }}>
+                  {c.label}
+                </button>
+              );
+            })}
+          </div>
+        </SettingGroup>
+        <SettingGroup title="Updates" divider>
+          <div style={{ marginTop: -6 }}>
+            <Switch on={s.settings.autoUpdateCheck} onClick={() => act.updateSettings({ autoUpdateCheck: !s.settings.autoUpdateCheck })} title="Check for updates automatically" hint="Once a day, for sfDesk and the Salesforce CLI" />
+          </div>
+        </SettingGroup>
+      </>
+    ),
+    appearance: (
+      <>
+        <SettingGroup title="Theme" id="od-set-theme">
+          <div role="group" aria-labelledby="od-set-theme" style={segGroup}>
+            {themes.map((m) => {
+              const on = s.settings.theme === m.key;
+              return (
+                <button key={m.key} type="button" onClick={() => act.updateSettings({ theme: m.key })} aria-pressed={on} style={{ ...segItem, ...seg(on) }}>
+                  {m.label}
+                </button>
+              );
+            })}
+          </div>
+        </SettingGroup>
+        <SettingGroup title="Accent color">
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+            {(Object.keys(ACCENTS) as AccentKey[]).map((k) => {
+              const on = s.settings.accent === k;
+              return (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => act.updateSettings({ accent: k })}
+                  aria-label={ACCENTS[k].name}
+                  aria-pressed={on}
+                  title={ACCENTS[k].name}
+                  style={{ width: 24, height: 24, borderRadius: '50%', padding: 0, border: `2px solid ${on ? t.text : 'transparent'}`, background: ACCENTS[k].fill, boxShadow: `inset 0 0 0 2px ${on ? (dark ? '#2c2c32' : '#ffffff') : 'transparent'}` }}
+                />
+              );
+            })}
+          </div>
+        </SettingGroup>
+        <CodeColors />
+        <SettingGroup title="App icon">
+          <div role="group" aria-label="App icon" style={{ display: 'flex', gap: 8 }}>
+            {APP_ICONS.map((i) => {
+              const on = s.settings.appIcon === i.key;
+              return (
+                <button
+                  key={i.key}
+                  type="button"
+                  onClick={() => act.updateSettings({ appIcon: i.key })}
+                  aria-pressed={on}
+                  aria-label={`${i.label} icon`}
+                  style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, width: 72, padding: '8px 0 6px', borderRadius: 12, border: `2px solid ${on ? t.accent : 'transparent'}`, background: on ? t.selBg : 'transparent', color: t.text }}
+                >
+                  <img src={i.src} width={40} height={40} alt="" draggable={false} />
+                  <span style={{ fontSize: 12, fontWeight: on ? 600 : 400 }}>{i.label}</span>
+                </button>
+              );
+            })}
+          </div>
+          <span style={{ fontSize: 11.5, lineHeight: 1.4, color: t.text2 }}>{mac ? 'Shows in the Dock while sfDesk is open.' : 'Shows in the taskbar while sfDesk is open.'}</span>
+        </SettingGroup>
+      </>
+    ),
+    advanced: (
+      <>
+        <SettingGroup title="Commands">
+          <div style={{ marginTop: -6 }}>
+            <Switch
+              on={s.settings.showCommands}
+              onClick={() => act.updateSettings({ showCommands: !s.settings.showCommands })}
+              title="Show sf commands"
+              hint={`See the command behind each button, to learn it or copy it into Terminal (${commandsShortcut(mac)})`}
+            />
+          </div>
+        </SettingGroup>
+        <SettingGroup title="Salesforce CLI" divider>
+          {s.cli?.path ? (
+            <span style={{ fontSize: 12.5, lineHeight: 1.45, color: t.text2, overflowWrap: 'anywhere' }}>
+              sfDesk uses sf {s.cli.version ? `${s.cli.version} ` : ''}at <span style={{ fontFamily: t.mono, fontSize: 12, color: t.text, userSelect: 'text', WebkitUserSelect: 'text' }}>{s.cli.path}</span>
+            </span>
+          ) : (
+            <span style={{ fontSize: 12.5, color: t.text2 }}>sfDesk hasn’t found the Salesforce CLI.</span>
+          )}
+        </SettingGroup>
+      </>
+    ),
+  };
   return (
-    <Popover label="Settings" style={{ left: sidebarPopLeft(mac, s.settings.sidebarCollapsed, s.buttons), bottom: 16, gap: 14, maxHeight: 'calc(100% - 32px)', overflowY: 'auto' }}>
+    <Popover label="Settings" style={{ left: sidebarPopLeft(mac, s.settings.sidebarCollapsed, s.buttons), bottom: 16, gap: 12, maxHeight: 'calc(100% - 32px)', overflow: 'hidden' }}>
       <PopHeader title="Settings" onClose={() => act.set({ pop: null })} />
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        <span style={{ fontSize: 12, fontWeight: 600, color: t.text2 }}>Appearance</span>
-        <div role="group" aria-label="Appearance" style={{ alignSelf: 'flex-start', display: 'flex', flexWrap: 'wrap', gap: 2, padding: t.segPad, borderRadius: t.segRadius, background: t.segTrack }}>
-          {themes.map((m) => {
-            const on = s.settings.theme === m.key;
-            return (
-              <button key={m.key} type="button" onClick={() => act.updateSettings({ theme: m.key })} aria-pressed={on} style={{ height: 28, padding: '0 10px', border: 0, borderRadius: t.segItemRadius, fontSize: 12.5, ...seg(on) }}>
-                {m.label}
-              </button>
-            );
-          })}
-        </div>
+      <Tabs items={SETTINGS_TABS} value={tab} onChange={pick} label="Settings sections" style={{ alignSelf: 'flex-start' }} />
+      {/* Every tab sits in the same grid cell, so the popover keeps the tallest
+          one's height and the tabs don't move when you switch. */}
+      <div style={{ display: 'grid', flex: '1 1 auto', minHeight: 0, overflowY: 'auto', margin: '0 -16px', padding: '2px 16px 0' }}>
+        {SETTINGS_TABS.map(({ key, label }) => (
+          <div key={key} role="tabpanel" aria-label={label} style={{ gridArea: '1 / 1', display: 'flex', flexDirection: 'column', gap: 14, visibility: key === tab ? 'visible' : 'hidden' }}>
+            {panels[key]}
+          </div>
+        ))}
       </div>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        <span style={{ fontSize: 12, fontWeight: 600, color: t.text2 }}>Accent color</span>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-          {(Object.keys(ACCENTS) as AccentKey[]).map((k) => {
-            const on = s.settings.accent === k;
-            return (
-              <button
-                key={k}
-                type="button"
-                onClick={() => act.updateSettings({ accent: k })}
-                aria-label={ACCENTS[k].name}
-                aria-pressed={on}
-                title={ACCENTS[k].name}
-                style={{ width: 24, height: 24, borderRadius: '50%', padding: 0, border: `2px solid ${on ? t.text : 'transparent'}`, background: ACCENTS[k].fill, boxShadow: `inset 0 0 0 2px ${on ? (dark ? '#2c2c32' : '#ffffff') : 'transparent'}` }}
-              />
-            );
-          })}
-        </div>
-      </div>
-      <CodeColors />
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        <span style={{ fontSize: 12, fontWeight: 600, color: t.text2 }}>App icon</span>
-        <div role="group" aria-label="App icon" style={{ display: 'flex', gap: 8 }}>
-          {APP_ICONS.map((i) => {
-            const on = s.settings.appIcon === i.key;
-            return (
-              <button
-                key={i.key}
-                type="button"
-                onClick={() => act.updateSettings({ appIcon: i.key })}
-                aria-pressed={on}
-                aria-label={`${i.label} icon`}
-                style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, width: 72, padding: '8px 0 6px', borderRadius: 12, border: `2px solid ${on ? t.accent : 'transparent'}`, background: on ? t.selBg : 'transparent', color: t.text }}
-              >
-                <img src={i.src} width={40} height={40} alt="" draggable={false} />
-                <span style={{ fontSize: 12, fontWeight: on ? 600 : 400 }}>{i.label}</span>
-              </button>
-            );
-          })}
-        </div>
-        <span style={{ fontSize: 11.5, lineHeight: 1.4, color: t.text2 }}>{mac ? 'Shows in the Dock while sfDesk is open.' : 'Shows in the taskbar while sfDesk is open.'}</span>
-      </div>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        <span id="od-set-remind" style={{ fontSize: 12, fontWeight: 600, color: t.text2 }}>
-          Remind me before scratch orgs expire
-        </span>
-        <div role="group" aria-labelledby="od-set-remind" style={{ alignSelf: 'flex-start', display: 'flex', flexWrap: 'wrap', gap: 2, padding: t.segPad, borderRadius: t.segRadius, background: t.segTrack }}>
-          {REMINDER_CHOICES.map((c) => {
-            const on = s.settings.expiryReminderDays === c.days;
-            return (
-              <button key={c.days} type="button" onClick={() => act.updateSettings({ expiryReminderDays: c.days })} aria-pressed={on} style={{ height: 28, padding: '0 10px', border: 0, borderRadius: t.segItemRadius, fontSize: 12.5, ...seg(on) }}>
-                {c.label}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-      <div style={{ display: 'flex', flexDirection: 'column', borderTop: `1px solid ${t.divider}`, paddingTop: 10 }}>
-        <span style={{ fontSize: 12, fontWeight: 600, color: t.text2 }}>Show</span>
-        <Switch
-          on={s.settings.showPackages}
-          onClick={() => act.updateSettings({ showPackages: !s.settings.showPackages })}
-          title="Packages"
-          hint="For ISVs and teams that ship unlocked packages"
-        />
-        <Switch
-          on={s.settings.showPools}
-          onClick={() => act.updateSettings({ showPools: !s.settings.showPools })}
-          title="Scratch org pools"
-          hint="For teams that create many scratch orgs"
-        />
-      </div>
-      <div style={{ display: 'flex', flexDirection: 'column', borderTop: `1px solid ${t.divider}`, paddingTop: 2 }}>
-        <Switch
-          on={s.settings.showCommands}
-          onClick={() => act.updateSettings({ showCommands: !s.settings.showCommands })}
-          title="Show sf commands"
-          hint="See the command behind each button, to learn it or copy it into Terminal"
-        />
-        <Switch
-          on={s.settings.autoUpdateCheck}
-          onClick={() => act.updateSettings({ autoUpdateCheck: !s.settings.autoUpdateCheck })}
-          title="Check for updates automatically"
-          hint="Once a day, for sfDesk and the Salesforce CLI"
-        />
-      </div>
-      {s.cli?.path && (
-        <span style={{ fontSize: 11.5, color: t.text2, overflowWrap: 'anywhere' }}>
-          Using sf at <span style={{ fontFamily: t.mono, userSelect: 'text' }}>{s.cli.path}</span>
-        </span>
-      )}
     </Popover>
   );
 }
