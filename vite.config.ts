@@ -14,5 +14,14 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
+    // `npm run coverage` counts every file under src, so screens without tests
+    // show up as uncovered instead of being left out. The mock files are the
+    // sample data behind `npm run dev`, not part of the app.
+    coverage: {
+      provider: 'v8',
+      include: ['src/**/*.{ts,tsx}'],
+      exclude: ['src/**/*.test.{ts,tsx}', 'src/**/*.d.ts', 'src/lib/mock*.ts'],
+      reporter: ['text-summary', 'lcov'],
+    },
   },
 });
