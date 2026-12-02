@@ -124,11 +124,11 @@ Production orgs ask before the first Apex run and before saving a record edit.
 
 - **Pick what to move** from your project or straight from the org, type by type, or open a `package.xml` from the project. Copy or save what you picked as a `package.xml`.
 - **Compare before anything changes.** sfDesk fetches the org's copy of what you picked and lists every file that is new, changed or only on one side, with a line-by-line diff. Nothing changes in the org or in your project.
-- **Deploy or validate** with the tests you need: none, the ones you name, the relevant tests Salesforce picks (beta), local tests or all tests. Follow components and tests as they run, then see errors at their file and line, test failures and coverage warnings.
+- **Deploy or validate** with the tests you need: none, the ones you name, the relevant tests Salesforce picks (beta), local tests or all tests. Follow components and tests as they run, each in a ring with its count and errors, then see errors at their file and line, test failures and coverage warnings.
 - **Retrieve** writes the org's versions into your project and lists what was created and what changed.
 - **Edit an Apex class or trigger** from the project list, with completion for your org's objects and fields. Save writes the file; Save and deploy sends that file alone, with the same test choices. If the file changed on disk since you opened it, sfDesk asks before writing over it.
 - **A file sf can't read** (say, a field translation outside its object's folder) stops every deploy and retrieve in a project. sfDesk names it, says what's wrong, and can add it to the project's `.forceignore`.
-- **Deployment status** lists the org's recent and running deployments, from sfDesk, the CLI, change sets or any other tool, with who started each one, how long it took and what failed. Cancel one that's running, or quick deploy a validation that passed with tests in the last 10 days.
+- **Deployment status** lists the org's recent deployments, from sfDesk, the CLI, change sets or any other tool, with who started each one, how long it took and what failed. The one running comes first, then the ones waiting their turn (Salesforce runs one at a time in an org), then the finished ones. Cancel one that's running, or quick deploy a validation that passed with tests in the last 10 days.
 
 Production orgs ask before a deploy or quick deploy. Validating doesn't change anything, so it doesn't ask.
 
@@ -203,10 +203,10 @@ Open **Deploy & Retrieve** (⌘9) and choose your project folder. Tick what to d
   <img src="docs/screenshots/deploy-macos.webp" width="900" alt="The Deploy tab on macOS: seven picked components compared with a production org, with 3 changed files, 8 new to the org and 3 the same, and a line-by-line diff of PropertyController.cls with the org's version in red and the project's in green.">
 </p>
 
-**Deployment status** shows every recent deployment in the org, whoever started it. Pick one to see its errors and test failures, or quick deploy a validation that passed.
+**Deployment status** shows every recent deployment in the org, whoever started it: the one running first, then the queue, then the finished ones. Pick one to see its components and tests as they run, its errors and test failures, or quick deploy a validation that passed.
 
 <p align="center">
-  <img src="docs/screenshots/deploy-status-macos.webp" width="900" alt="The Deployment status tab in dark mode on macOS: ten recent deployments, one still running, with validations, failures and change sets, and the details of a passed validation with a Quick deploy button.">
+  <img src="docs/screenshots/deploy-status-macos.webp" width="900" alt="The Deployment status tab in dark mode on macOS: a running change set deploy at the top, two deployments waiting to start below it, then the finished ones. The running deploy is open, with a green ring for its 10 of 10 components and a ring for its Apex tests at 15 of 46, with 1 failed in red.">
 </p>
 
 ### Edit a class and deploy it

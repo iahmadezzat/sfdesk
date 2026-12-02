@@ -2,7 +2,7 @@
 // files and their diff, and a deploy's progress and results, which the
 // Deployment status tab shows too.
 
-import { ChevronDown, ChevronRight, CircleCheck, CircleSlash, CircleX, FileDiff, FilePlus2, FileMinus2, FileText, Pencil, TriangleAlert } from 'lucide-react';
+import { ChevronDown, ChevronRight, CircleCheck, CircleSlash, CircleX, FileDiff, FilePlus2, FileMinus2, FileText, Hourglass, Pencil, TriangleAlert } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import {
   fileProblem,
@@ -11,9 +11,9 @@ import {
   COMMON_TYPES,
   compareCounts,
   deployFinished,
-  deployProgress,
   deployStatusText,
   deployTone,
+  deployWaiting,
   progressText,
   setPicked,
   stateHint,
@@ -34,7 +34,8 @@ import { diffTexts, foldRows, type DiffRow } from '../lib/diff';
 import { useUi } from '../theme/theme';
 import { getBackend } from '../lib/backend';
 import { ErrorAlert, Placeholder, RunError } from './Page';
-import { Badge, Meter, SearchField, Section, ago, stamp } from './Panels';
+import { Badge, SearchField, Section, ago, stamp } from './Panels';
+import { useWidth } from './AnalyzerResults';
 import { EDITABLE } from './DeployEdit';
 import { IconButton, SecondaryButton, Spinner } from './ui';
 import { errorText, type Org } from '../lib/types';
@@ -423,6 +424,7 @@ export function DiffView({ file, sides, dir, loading, error, org }: { file: Comp
 
 export function StatusIcon({ status, size = 16 }: { status: string; size?: number }) {
   const { tone, t } = useUi();
+  if (deployWaiting(status)) return <Hourglass size={size - 1} strokeWidth={2} color={t.text2} aria-hidden style={{ flex: '0 0 auto' }} />;
   if (!deployFinished(status)) return <Spinner size={size - 3} />;
   if (status === 'Succeeded') return <CircleCheck size={size} strokeWidth={2.2} color={tone('green')[2]} aria-hidden style={{ flex: '0 0 auto' }} />;
   if (status === 'Canceled') return <CircleSlash size={size} strokeWidth={2.2} color={t.text2} aria-hidden style={{ flex: '0 0 auto' }} />;
@@ -523,30 +525,151 @@ export function DeployDetails({ info, detailsLoading }: { info: DeployInfo; deta
   );
 }
 
-/** Where a deploy is: its status, a bar, and the counts. */
-export function DeployHeadline({ info, now, actions }: { info: DeployInfo; now: number; actions?: ReactNode }) {
+/**
+ * Where a deploy is: its status, then, while it runs, a ring each for its
+ * components and its tests (as Salesforce's Deployment Status page shows them),
+ * or its place in the queue while it waits. A finished one gets its counts.
+ * `ahead` is how many deployments sent before it are still running or waiting,
+ * when the list is known.
+ */
+export function DeployHeadline({ info, now, actions, ahead }: { info: DeployInfo; now: number; actions?: ReactNode; ahead?: number }) {
   const { t } = useUi();
   const finished = deployFinished(info.status);
+  const waiting = deployWaiting(info.status);
   const started = info.started ?? info.created;
   const took = started ? Math.max(0, (info.completed ? Date.parse(info.completed) : now) - Date.parse(started)) : null;
   const progress = progressText(info.components, info.tests);
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
         <StatusIcon status={info.status} size={20} />
         <strong style={{ fontSize: 15 }}>{deployStatusText(info.status, info.checkOnly)}</strong>
         <Badge tone={deployTone(info.status)}>{info.checkOnly ? 'Validation' : 'Deploy'}</Badge>
-        {took !== null && Number.isFinite(took) && <span style={{ fontSize: 12.5, color: t.text2 }}>{finished ? `took ${clock(took)}` : clock(took)}</span>}
+        {took !== null && Number.isFinite(took) && <span style={{ fontSize: 12.5, color: t.text2 }}>{finished ? `took ${clock(took)}` : waiting ? `waiting ${clock(took)}` : clock(took)}</span>}
         <span style={{ flex: 1 }} />
         {actions}
       </div>
-      {!finished && <Meter value={deployProgress(info.components, info.tests)} tone="accent" label="Deploy progress" />}
-      {(progress || info.stateDetail) && (
-        <span style={{ fontSize: 12.5, color: t.text2 }}>
-          {progress}
-          {!finished && info.stateDetail ? `${progress ? ' · ' : ''}${info.stateDetail}` : ''}
-        </span>
+      {finished ? (
+        progress && <span style={{ fontSize: 12.5, color: t.text2 }}>{progress}</span>
+      ) : waiting ? (
+        <QueueNote ahead={ahead} />
+      ) : (
+        <>
+          {info.stateDetail && <span style={{ fontSize: 12.5, color: t.text2, overflowWrap: 'anywhere' }}>{info.stateDetail}</span>}
+          <DeployRings info={info} />
+        </>
       )}
+    </div>
+  );
+}
+
+/** A running deploy's components and tests, each as a ring with its counts and errors. */
+export function DeployRings({ info }: { info: DeployInfo }) {
+  const [ref, width] = useWidth();
+  const c = info.components;
+  const tt = info.tests;
+  const componentsDone = c.total > 0 && c.deployed + c.errors >= c.total;
+  // Side by side with their counts next to them when there's room; in a narrow pane the counts go under the rings.
+  const stacked = width < 480;
+  return (
+    <div ref={ref} style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
+      <ProgressRing
+        stacked={stacked}
+        label="Components"
+        total={c.total}
+        ok={c.deployed}
+        errors={c.errors}
+        okWord={info.checkOnly ? 'checked' : 'deployed'}
+        errorWord={c.errors === 1 ? 'error' : 'errors'}
+        none="No errors"
+        notYet="Salesforce is counting them"
+      />
+      {(info.runTests || tt.total > 0) && (
+        <ProgressRing
+          stacked={stacked}
+          label="Apex tests"
+          total={tt.total}
+          ok={tt.completed}
+          errors={tt.errors}
+          okWord="passed"
+          errorWord="failed"
+          none="No failures"
+          notYet={componentsDone ? 'Starting' : 'They run after the components'}
+        />
+      )}
+    </div>
+  );
+}
+
+const RING = 96;
+const RING_STROKE = 9;
+
+function ProgressRing({ label, total, ok, errors, okWord, errorWord, none, notYet, stacked }: { label: string; total: number; ok: number; errors: number; okWord: string; errorWord: string; none: string; notYet: string; stacked: boolean }) {
+  const { t, tone } = useUi();
+  const done = ok + errors;
+  const r = (RING - RING_STROKE) / 2;
+  const len = 2 * Math.PI * r;
+  const part = (n: number) => (total > 0 ? Math.min(1, Math.max(0, n / total)) * len : 0);
+  const okLen = part(ok);
+  const errLen = Math.min(part(errors), len - okLen);
+  const red = tone('red')[2];
+  // A finished stage with nothing wrong turns green.
+  const okColor = total > 0 && done >= total && !errors ? tone('green')[2] : t.accent;
+  const arc = (stroke: string, length: number, offset: number) => (
+    <circle cx={RING / 2} cy={RING / 2} r={r} fill="none" stroke={stroke} strokeWidth={RING_STROKE} strokeDasharray={`${length} ${len}`} strokeDashoffset={-offset} style={{ transition: 'stroke-dasharray 0.4s ease, stroke-dashoffset 0.4s ease' }} />
+  );
+  const counted = total > 0;
+  return (
+    <div role="group" aria-label={label} style={{ flex: stacked ? '1 1 130px' : '1 1 230px', boxSizing: 'border-box', display: 'flex', flexDirection: stacked ? 'column' : 'row', alignItems: 'center', gap: stacked ? 10 : 16, padding: stacked ? '14px 12px' : '12px 16px', borderRadius: t.cardRadius, border: `1px solid ${t.divider}`, textAlign: stacked ? 'center' : undefined }}>
+      <span
+        role="meter"
+        aria-label={`${label} done`}
+        aria-valuemin={0}
+        aria-valuemax={Math.max(total, 1)}
+        aria-valuenow={Math.min(done, Math.max(total, 1))}
+        aria-valuetext={counted ? `${done.toLocaleString()} of ${total.toLocaleString()}` : notYet}
+        style={{ position: 'relative', flex: '0 0 auto', width: RING, height: RING }}
+      >
+        <svg width={RING} height={RING} viewBox={`0 0 ${RING} ${RING}`} aria-hidden style={{ display: 'block', transform: 'rotate(-90deg)' }}>
+          <circle cx={RING / 2} cy={RING / 2} r={r} fill="none" stroke={t.codeBg} strokeWidth={RING_STROKE} />
+          {okLen > 0 && arc(okColor, okLen, 0)}
+          {errLen > 0 && arc(red, errLen, okLen)}
+        </svg>
+        <span style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', lineHeight: 1.15 }}>
+          <strong style={{ fontSize: counted && done >= 10_000 ? 16 : 20, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{counted ? done.toLocaleString() : '–'}</strong>
+          {counted && <span style={{ fontSize: 11.5, color: t.text2, fontVariantNumeric: 'tabular-nums' }}>of {total.toLocaleString()}</span>}
+        </span>
+      </span>
+      <span style={{ display: 'flex', flexDirection: 'column', alignItems: stacked ? 'center' : 'flex-start', gap: 3, minWidth: 0, fontSize: 12.5 }}>
+        <strong style={{ fontSize: 13.5, fontWeight: 600 }}>{label}</strong>
+        {counted ? (
+          <>
+            <span style={{ fontVariantNumeric: 'tabular-nums' }}>
+              {ok.toLocaleString()} {okWord}
+            </span>
+            <span style={{ color: errors ? t.danger : t.text2, fontWeight: errors ? 600 : undefined, fontVariantNumeric: 'tabular-nums' }}>{errors ? `${errors.toLocaleString()} ${errorWord}` : none}</span>
+          </>
+        ) : (
+          <span style={{ color: t.text2 }}>{notYet}</span>
+        )}
+      </span>
+    </div>
+  );
+}
+
+/** A deploy waiting its turn: Salesforce runs one deployment at a time in an org. */
+function QueueNote({ ahead }: { ahead?: number }) {
+  const { t } = useUi();
+  const line =
+    ahead === undefined
+      ? 'It starts when the deployments ahead of it finish.'
+      : ahead === 0
+        ? 'Nothing sent before it is still running, so it should start in a moment.'
+        : `${ahead.toLocaleString()} ${ahead === 1 ? 'deployment' : 'deployments'} sent before it ${ahead === 1 ? 'is' : 'are'} still running or waiting.`;
+  return (
+    <div role="status" style={{ display: 'flex', flexDirection: 'column', gap: 2, padding: '12px 16px', borderRadius: t.cardRadius, border: `1px solid ${t.divider}`, fontSize: 12.5, lineHeight: 1.5 }}>
+      <strong style={{ fontSize: 13.5, fontWeight: 600 }}>Waiting in the queue</strong>
+      <span style={{ color: t.text2 }}>Salesforce runs one deployment at a time in an org. {line}</span>
     </div>
   );
 }

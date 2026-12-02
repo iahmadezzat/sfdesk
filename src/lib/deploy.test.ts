@@ -7,9 +7,10 @@ import {
   compareCounts,
   deployDuration,
   deployKind,
-  deployProgress,
   deployStatusText,
   deployTone,
+  deploysAhead,
+  deployStage,
   durationText,
   filterHistory,
   fromItems,
@@ -20,6 +21,7 @@ import {
   normalizeHistory,
   normalizeRetrieve,
   normalizeTypes,
+  orderHistory,
   parseTests,
   pickedCount,
   pickedItems,
@@ -163,8 +165,8 @@ describe('deploy status', () => {
     expect(deployStatusText('Canceled', false)).toBe('Cancelled');
     expect(deployTone('Failed')).toBe('red');
     expect(deployTone('Pending')).toBe('slate');
-    expect(deployProgress(info.components, info.tests)).toBeCloseTo(20 / 60);
-    expect(progressText(info.components, info.tests)).toBe('14 of 40 components, 2 with errors · 6 of 20 tests, 1 failed');
+    // Salesforce counts passed tests apart from failed ones.
+    expect(progressText(info.components, info.tests)).toBe('14 of 40 components, 2 with errors · 7 of 20 tests, 1 failed');
     expect(progressText({ total: 0, deployed: 0, errors: 0 }, { total: 0, completed: 0, errors: 0 })).toBe('');
   });
 
@@ -215,6 +217,42 @@ describe('deployment history', () => {
     expect(filterHistory(rows, 'validations').map((r) => r.id)).toEqual(['0Af2']);
     expect(filterHistory(rows, 'succeeded').map((r) => r.id)).toEqual(['0Af3']);
     expect(filterHistory(rows, 'all')).toHaveLength(3);
+  });
+
+  it('puts the running one first, then the queue in the order it runs, then the finished ones', () => {
+    // As the query reads them: newest first.
+    const list = normalizeHistory([
+      { id: 'waiting2', status: 'Pending', created: '2026-12-01T10:06:00.000Z' },
+      { id: 'done3', status: 'Failed', created: '2026-12-01T10:05:00.000Z' },
+      { id: 'waiting1', status: 'Queued', created: '2026-12-01T10:04:00.000Z' },
+      { id: 'running', status: 'InProgress', created: '2026-12-01T10:02:00.000Z' },
+      { id: 'done2', status: 'Succeeded', created: '2026-12-01T10:01:00.000Z' },
+      { id: 'cancelling', status: 'Canceling', created: '2026-12-01T09:59:00.000Z' },
+      { id: 'done1', status: 'Canceled', created: '2026-12-01T09:00:00.000Z' },
+    ]);
+    expect(orderHistory(list).map((r) => r.id)).toEqual(['running', 'cancelling', 'waiting1', 'waiting2', 'done3', 'done2', 'done1']);
+    expect(list.map((r) => deployStage(r.status))).toEqual(['waiting', 'finished', 'waiting', 'running', 'finished', 'running', 'finished']);
+    // Without times, the query's order stands (the queue reversed).
+    const bare = normalizeHistory([
+      { id: 'b', status: 'Pending' },
+      { id: 'a', status: 'Pending' },
+      { id: 'x', status: 'Succeeded' },
+      { id: 'y', status: 'Failed' },
+    ]);
+    expect(orderHistory(bare).map((r) => r.id)).toEqual(['a', 'b', 'x', 'y']);
+  });
+
+  it('counts the deployments ahead of a waiting one', () => {
+    const list = normalizeHistory([
+      { id: 'w2', status: 'Pending', created: '2026-12-01T10:06:00.000Z' },
+      { id: 'w1', status: 'Pending', created: '2026-12-01T10:04:00.000Z' },
+      { id: 'run', status: 'InProgress', created: '2026-12-01T10:02:00.000Z' },
+      { id: 'old', status: 'Succeeded', created: '2026-12-01T10:00:00.000Z' },
+    ]);
+    expect(deploysAhead(list, 'w2')).toBe(2);
+    expect(deploysAhead(list, 'w1')).toBe(1);
+    expect(deploysAhead(list, 'run')).toBe(0);
+    expect(deploysAhead(list, 'nope')).toBe(0);
   });
 });
 
