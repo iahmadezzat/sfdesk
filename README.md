@@ -29,15 +29,15 @@ https://github.com/user-attachments/assets/ce7468d3-2e1e-4372-8e1a-37ffcb58dee3
 ## Download
 
 <!-- download:start -->
-**[sfDesk v0.2.2](https://github.com/iahmadezzat/sfdesk/releases/tag/v0.2.2)**, released 2026-12-02
+**[sfDesk v0.2.3](https://github.com/iahmadezzat/sfdesk/releases/tag/v0.2.3)**, released 2026-12-02
 
 | Your computer | Download |
 | --- | --- |
-| macOS, Apple silicon | [sfDesk_0.2.2_aarch64.dmg](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.2/sfDesk_0.2.2_aarch64.dmg) |
-| macOS, Intel | [sfDesk_0.2.2_x64.dmg](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.2/sfDesk_0.2.2_x64.dmg) |
-| Windows, x64 | [sfDesk_0.2.2_x64-setup.exe](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.2/sfDesk_0.2.2_x64-setup.exe) |
-| Windows, x64 (MSI) | [sfDesk_0.2.2_x64_en-US.msi](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.2/sfDesk_0.2.2_x64_en-US.msi) |
-| Windows, ARM | [sfDesk_0.2.2_arm64-setup.exe](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.2/sfDesk_0.2.2_arm64-setup.exe) |
+| macOS, Apple silicon | [sfDesk_0.2.3_aarch64.dmg](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.3/sfDesk_0.2.3_aarch64.dmg) |
+| macOS, Intel | [sfDesk_0.2.3_x64.dmg](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.3/sfDesk_0.2.3_x64.dmg) |
+| Windows, x64 | [sfDesk_0.2.3_x64-setup.exe](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.3/sfDesk_0.2.3_x64-setup.exe) |
+| Windows, x64 (MSI) | [sfDesk_0.2.3_x64_en-US.msi](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.3/sfDesk_0.2.3_x64_en-US.msi) |
+| Windows, ARM | [sfDesk_0.2.3_arm64-setup.exe](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.3/sfDesk_0.2.3_arm64-setup.exe) |
 
 Not sure which Mac you have? Apple menu → About This Mac: "Apple M…" means Apple silicon.
 <!-- download:end -->
@@ -271,11 +271,11 @@ See [SECURITY.md](SECURITY.md) for details and how to report a problem.
 ## What's new
 
 <!-- whats-new:start -->
-**v0.2.2**
+**v0.2.3**
 
-#### Bug Fixes
+#### Features
 
-* quote shown sf commands and SOQL quick fixes correctly ([#15](https://github.com/iahmadezzat/sfdesk/issues/15)) ([8af0737](https://github.com/iahmadezzat/sfdesk/commit/8af07372d111077f44c798920a979b06099a8ccb))
+* install on macOS with Homebrew ([#17](https://github.com/iahmadezzat/sfdesk/issues/17)) ([247f29e](https://github.com/iahmadezzat/sfdesk/commit/247f29e8cf621d5379b5e983c19832cc68dc4fdc))
 <!-- whats-new:end -->
 
 The full history is in [CHANGELOG.md](CHANGELOG.md) and on the [releases page](https://github.com/iahmadezzat/sfdesk/releases).
