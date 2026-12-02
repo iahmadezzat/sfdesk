@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.2.4](https://github.com/iahmadezzat/sfdesk/compare/v0.2.3...v0.2.4) (2026-12-02)
+
+
+### Features
+
+* copy the last command, or show all of it ([#21](https://github.com/iahmadezzat/sfdesk/issues/21)) ([c30acf7](https://github.com/iahmadezzat/sfdesk/commit/c30acf7c351d011cf45e6cfa0c22f33c52d76de1))
+
+
+### Bug Fixes
+
+* open orgs on their home page, not Setup ([#20](https://github.com/iahmadezzat/sfdesk/issues/20)) ([712ff85](https://github.com/iahmadezzat/sfdesk/commit/712ff853737d9cd63d173d46cd53bae7fda46667))
+
 ## [0.2.3](https://github.com/iahmadezzat/sfdesk/compare/v0.2.2...v0.2.3) (2026-12-02)
 
 
