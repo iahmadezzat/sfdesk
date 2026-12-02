@@ -305,7 +305,8 @@ export function lintSoql(text: string, opts: LintOptions = {}): Lint {
     add(t, t, `${show(t)[0].toUpperCase()}${show(t).slice(1)} doesn't belong here.`, { incomplete: isLast(i) });
   };
   const doubleQuotes = (t: Tok) => {
-    const inner = t.v.slice(1, -1).replace(/\\"/g, '"').replace(/'/g, "\\'");
+    // Keeps the text's escapes, drops the one a " needed and adds one before each bare '.
+    const inner = t.v.slice(1, -1).replace(/\\([\s\S])|'/g, (m, c?: string) => (c === undefined ? "\\'" : c === '"' ? '"' : m));
     add(t, t, 'Use single quotes for text in SOQL.', { fix: change(t, `'${inner}'`, 'Use single quotes') });
   };
   /** Takes a misspelled keyword as the keyword and reads the query again. */

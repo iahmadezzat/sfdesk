@@ -21,7 +21,7 @@ const opts = { objects: ['Account', 'Contact', 'Opportunity', 'Task', 'User'], d
 /** Completes at the "|" in the text. */
 function at(textWithCaret: string, o = opts) {
   const caret = textWithCaret.indexOf('|');
-  return completeSoql(textWithCaret.replace('|', ''), caret, o);
+  return completeSoql(textWithCaret.slice(0, caret) + textWithCaret.slice(caret + 1), caret, o);
 }
 const labels = (t: string) => at(t)?.items.map((i) => i.label) ?? [];
 

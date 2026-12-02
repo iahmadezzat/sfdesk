@@ -5,6 +5,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { getBackend, type Backend, type SaveKind } from '../lib/backend';
 import { linkOf, parseSandboxes, type SandboxLinks } from '../lib/families';
 import { mergeKnownStatus, nameList, normalizeOrgs, plural, slug, STATUS, statusFromDisplay, type FilterKey } from '../lib/orgs';
+import { shellArg } from '../lib/shell';
 import { oneLine, type Cell, type ObjectInfo } from '../lib/soql';
 import { exportable, importRows, MAX_FILE, passwordProblem, toTransfer, transferName, type Exported, type ImportRow } from '../lib/transfer';
 import { buildDefinition, canonicalFeature, chosen, featureProblem, findFeature, parseScratchDef, withFeature, withoutFeature, type EditionKey, type ScratchFile } from '../lib/scratch';
@@ -255,7 +256,7 @@ export const cmd = {
   setHub: (o: Org | null) => (o ? `sf config set target-dev-hub=${o.target} --global` : 'sf config unset target-dev-hub --global'),
   list: 'sf org list --all --json',
   query: (target: string, q: string, tooling: boolean, allRows: boolean) =>
-    `sf data query --query "${oneLine(q).replace(/"/g, '\\"')}" --target-org ${target}${tooling ? ' --use-tooling-api' : ''}${allRows ? ' --all-rows' : ''} --json`,
+    `sf data query --query ${shellArg(oneLine(q))} --target-org ${target}${tooling ? ' --use-tooling-api' : ''}${allRows ? ' --all-rows' : ''} --json`,
   objects: (target: string) => `sf sobject list --sobject all --target-org ${target} --json`,
   describe: (target: string, name: string, tooling: boolean) => `sf sobject describe --sobject ${name} --target-org ${target}${tooling ? ' --use-tooling-api' : ''} --json`,
   graphql: (target: string) => `sf api request graphql --body query.graphql --target-org ${target} --json`,
