@@ -26,15 +26,15 @@
 ## Download
 
 <!-- download:start -->
-**[sfDesk v0.1.0](https://github.com/iahmadezzat/sfdesk/releases/tag/v0.1.0)**, released 2026-12-01
+**[sfDesk v0.2.0](https://github.com/iahmadezzat/sfdesk/releases/tag/v0.2.0)**, released 2026-12-02
 
 | Your computer | Download |
 | --- | --- |
-| macOS, Apple silicon | [sfDesk_0.1.0_aarch64.dmg](https://github.com/iahmadezzat/sfdesk/releases/download/v0.1.0/sfDesk_0.1.0_aarch64.dmg) |
-| macOS, Intel | [sfDesk_0.1.0_x64.dmg](https://github.com/iahmadezzat/sfdesk/releases/download/v0.1.0/sfDesk_0.1.0_x64.dmg) |
-| Windows, x64 | [sfDesk_0.1.0_x64-setup.exe](https://github.com/iahmadezzat/sfdesk/releases/download/v0.1.0/sfDesk_0.1.0_x64-setup.exe) |
-| Windows, x64 (MSI) | [sfDesk_0.1.0_x64_en-US.msi](https://github.com/iahmadezzat/sfdesk/releases/download/v0.1.0/sfDesk_0.1.0_x64_en-US.msi) |
-| Windows, ARM | [sfDesk_0.1.0_arm64-setup.exe](https://github.com/iahmadezzat/sfdesk/releases/download/v0.1.0/sfDesk_0.1.0_arm64-setup.exe) |
+| macOS, Apple silicon | [sfDesk_0.2.0_aarch64.dmg](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.0/sfDesk_0.2.0_aarch64.dmg) |
+| macOS, Intel | [sfDesk_0.2.0_x64.dmg](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.0/sfDesk_0.2.0_x64.dmg) |
+| Windows, x64 | [sfDesk_0.2.0_x64-setup.exe](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.0/sfDesk_0.2.0_x64-setup.exe) |
+| Windows, x64 (MSI) | [sfDesk_0.2.0_x64_en-US.msi](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.0/sfDesk_0.2.0_x64_en-US.msi) |
+| Windows, ARM | [sfDesk_0.2.0_arm64-setup.exe](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.0/sfDesk_0.2.0_arm64-setup.exe) |
 
 Not sure which Mac you have? Apple menu → About This Mac: "Apple M…" means Apple silicon.
 <!-- download:end -->
@@ -262,11 +262,11 @@ See [SECURITY.md](SECURITY.md) for details and how to report a problem.
 ## What's new
 
 <!-- whats-new:start -->
-**v0.1.0**
+**v0.2.0**
 
 #### Features
 
-* sfDesk, a friendly desktop app for the Salesforce CLI ([8c614f3](https://github.com/iahmadezzat/sfdesk/commit/8c614f3620bc6ceee49207b74962fc5aa4a409bc))
+* **connections:** group connections by org family ([#9](https://github.com/iahmadezzat/sfdesk/issues/9)) ([0474371](https://github.com/iahmadezzat/sfdesk/commit/0474371a53984c9a2aa8b5d21cf2d921127bceff))
 <!-- whats-new:end -->
 
 The full history is in [CHANGELOG.md](CHANGELOG.md) and on the [releases page](https://github.com/iahmadezzat/sfdesk/releases).
