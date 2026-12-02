@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/iahmadezzat/sfdesk/compare/v0.2.0...v0.2.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **updates:** keep one Dock icon when sfDesk restarts after an update ([#12](https://github.com/iahmadezzat/sfdesk/issues/12)) ([8212a9f](https://github.com/iahmadezzat/sfdesk/commit/8212a9f04831390c04318cd471d301f9bb3f22fb))
+
 ## [0.2.0](https://github.com/iahmadezzat/sfdesk/compare/v0.1.0...v0.2.0) (2026-12-02)
 
 
