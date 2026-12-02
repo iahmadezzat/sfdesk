@@ -6,6 +6,7 @@
 //   ?firstrun=1  start with no Salesforce CLI installed
 //   ?empty=1     start with no connections
 //   ?theme=dark|light|colorful  &accent=grape  &platform=mac|windows
+//   ?group=org|type|none  how Connections groups the list
 
 import type { Backend } from './backend';
 import { mockDescribe, mockObjects, mockPrefixes, mockQuery } from './mock-query';
@@ -60,6 +61,8 @@ function seed(): MockOrg[] {
     { username: 'devhub@acme.example', alias: 'devhub', orgId: '00D5j00000HubAcEAQ', instanceUrl: 'https://acme-hub.my.salesforce.com', health: 'Connected', isDevHub: true, isDefaultDevHubUsername: true, usesJwt: true, lastUsed: ago(1.1) },
     { username: 'admin@acme.example.uat', alias: 'acme-uat', orgId: '00D7a00000UatXYEA2', instanceUrl: 'https://acme--uat.sandbox.my.salesforce.com', isSandbox: true, health: 'Connected', lastUsed: ago(1.3) },
     { username: 'admin@acme.example.dev1', alias: 'acme-dev1', orgId: '00D7a00000Dev1QEAS', instanceUrl: 'https://acme--dev1.sandbox.my.salesforce.com', isSandbox: true, health: 'RefreshTokenAuthError', lastUsed: ago(12) },
+    // Made before acme renamed its My Domain, by another user: only acme-prod's SandboxProcess links it.
+    { username: 'release@acme.example.full', alias: 'acme-full', orgId: '00D7a00000FullQEA3', instanceUrl: 'https://acmecorp--full.sandbox.my.salesforce.com', isSandbox: true, health: 'Connected', lastUsed: ago(3) },
     { username: 'test-x7ak2lqm@example.com', alias: 'feature-cart', orgId: '00DDn00000Cart1EAB', instanceUrl: 'https://ruby-flow-4821.scratch.my.salesforce.com', scratch: true, status: 'Active', expirationDate: day(2), devHubUsername: 'devhub@acme.example', health: 'Connected', lastUsed: ago(0.13) },
     { username: 'test-p9qd1vzr@example.com', alias: 'feature-login', orgId: '00DDn00000Logn2EAC', instanceUrl: 'https://calm-sea-1180.scratch.my.salesforce.com', scratch: true, status: 'Active', expirationDate: day(-9), devHubUsername: 'devhub@acme.example', health: 'Connected', lastUsed: ago(10) },
     { username: 'test-kd82mwye@example.com', alias: 'pkg-smoke', orgId: '00DDn00000Smok3EAD', instanceUrl: 'https://bold-pine-7713.scratch.my.salesforce.com', scratch: true, status: 'Active', expirationDate: day(-16), devHubUsername: 'devhub@acme.example', health: 'Connected', lastUsed: ago(17) },
@@ -103,6 +106,7 @@ export function mockBackend(): Backend {
     accent: (p.get('accent') as Settings['accent']) || DEFAULT_SETTINGS.accent,
     showCommands: p.get('cmds') === '1',
     codeTheme: isCodeTheme(p.get('code')) ? (p.get('code') as CodeThemeKey) : DEFAULT_SETTINGS.codeTheme,
+    groupBy: (['type', 'org', 'none'] as const).find((g) => g === p.get('group')) ?? DEFAULT_SETTINGS.groupBy,
   };
   let appVersion = APP_VERSION;
   let loginCancelled = false;
@@ -692,6 +696,14 @@ export function mockBackend(): Backend {
       needCli();
       const o = signedIn(target);
       return ran(`sf data query --query "SELECT Id, Name, OrganizationType, InstanceName, IsSandbox, … FROM Organization" --target-org ${target} --json`, 900, mockOverview(o));
+    },
+    async orgSandboxes(target) {
+      needCli();
+      const o = signedIn(target);
+      // What acme's production org lists in SandboxProcess.
+      const mine = o.username === 'admin@acme.example' ? orgs.filter((x) => x.isSandbox && /acme/.test(String(x.instanceUrl))) : [];
+      const records = mine.map((x) => ({ SandboxName: x.username.split('.').pop(), SandboxOrganization: String(x.orgId).slice(0, 15), Status: 'Completed' }));
+      return ran(`sf data query --query "SELECT SandboxName, SandboxOrganization, Status FROM SandboxProcess ORDER BY CreatedDate DESC LIMIT 2000" --target-org ${target} --use-tooling-api --json`, 800, { records });
     },
     async orgLimits(target) {
       needCli();

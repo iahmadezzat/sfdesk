@@ -2,6 +2,7 @@ import { Check, CircleDot, EyeOff, ExternalLink, FlaskConical, FolderOpen, Refre
 import { useEffect, useState, type ReactNode } from 'react';
 import { folderName } from '../lib/analyzer';
 import { getBackend } from '../lib/backend';
+import { canHead, familyChoicesFor, familyKeys, linkHint, linkOf } from '../lib/families';
 import { canSignInAgain, formatDay, KINDS, relTime, slug } from '../lib/orgs';
 import { errorText, type Org } from '../lib/types';
 import { cmd, liveStatus, useStore } from '../state/store';
@@ -206,6 +207,8 @@ export function Inspector({ o, overlay }: { o: Org; overlay: boolean }) {
           </div>
         )}
 
+        {s.settings.groupBy === 'org' && <FamilyPicker o={o} />}
+
         <div style={{ display: 'flex', flexDirection: 'column', borderTop: `1px solid ${t.divider}`, paddingTop: 4 }}>
           <Switch
             on={o.isDefault}
@@ -232,6 +235,50 @@ export function Inspector({ o, overlay }: { o: Org; overlay: boolean }) {
         </div>
       </div>
     </aside>
+  );
+}
+
+/**
+ * Which org family the connection is listed under when Connections groups by org:
+ * the one sfDesk found, another production or Developer Edition org, or none.
+ */
+function FamilyPicker({ o }: { o: Org }) {
+  const { s, act } = useStore();
+  const { t } = useUi();
+  const { orgFamilies: choices } = s.settings;
+  const chosen = choices[o.username];
+  const options = familyChoicesFor(o, s.orgs, choices, s.sandboxLinks);
+  // What automatic would pick, leaving this connection's own choice out.
+  const rest = Object.fromEntries(Object.entries(choices).filter(([u]) => u !== o.username));
+  const autoKey = familyKeys(s.orgs, rest, s.sandboxLinks).get(o.username) ?? o.username;
+  const autoName = autoKey === o.username ? (canHead(o) ? 'its own family' : 'none found') : (s.orgs.find((x) => x.username === autoKey)?.name ?? autoKey.replace(/^(domain|hub):/, ''));
+  const value = chosen === '' ? 'none' : chosen && options.some((x) => x.username === chosen) ? `u:${chosen}` : 'auto';
+  const link = linkOf(o, s.orgs, choices, s.sandboxLinks);
+  const parent = link.parent ? (s.orgs.find((x) => x.username === link.parent) ?? null) : null;
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      <label htmlFor="od-family" style={{ fontSize: 12, fontWeight: 600, color: t.text2 }}>
+        Org family
+      </label>
+      <select
+        id="od-family"
+        value={value}
+        onChange={(e) => {
+          const v = e.target.value;
+          act.setFamily(o, v === 'auto' ? undefined : v === 'none' ? null : v.slice(2));
+        }}
+        style={{ ...fieldStyle(t), height: 30, padding: '0 8px' }}
+      >
+        <option value="auto">Automatic: {autoName}</option>
+        {options.map((x) => (
+          <option key={x.username} value={`u:${x.username}`}>
+            {x.name}
+          </option>
+        ))}
+        {(!canHead(o) || chosen === '') && <option value="none">On its own</option>}
+      </select>
+      <span style={{ fontSize: 11.5, color: t.text2 }}>{linkHint(o, link, parent)}</span>
+    </div>
   );
 }
 

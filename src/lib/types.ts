@@ -98,6 +98,8 @@ export interface WindowButtons {
  */
 export const DEFAULT_BUTTONS: WindowButtons = { left: 20, right: 80, centerY: 29 };
 
+export type GroupBy = 'type' | 'org' | 'none';
+
 export interface Settings {
   theme: 'system' | 'light' | 'dark' | 'colorful';
   accent: 'ocean' | 'grape' | 'sunset' | 'forest' | 'rose' | 'graphite';
@@ -107,7 +109,10 @@ export interface Settings {
   categories: Record<string, 'prod' | 'dev'>;
   sfPath: string | null;
   lastUsed: Record<string, number>;
-  groupByType: boolean;
+  /** How Connections groups the list: by type, by org family (a production org with its sandboxes and scratch orgs), or not at all. */
+  groupBy: GroupBy;
+  /** Org families picked by hand, by username: the production or Developer Edition org it belongs with, or '' for on its own (see lib/families.ts). */
+  orgFamilies: Record<string, string>;
   appIcon: 'orgs' | 'sf';
   sidebarCollapsed: boolean;
   /** Days before a scratch org expires to remind about it: 0 (off), 1, 3 or 7. */
@@ -133,7 +138,8 @@ export const DEFAULT_SETTINGS: Settings = {
   categories: {},
   sfPath: null,
   lastUsed: {},
-  groupByType: true,
+  groupBy: 'type',
+  orgFamilies: {},
   appIcon: 'orgs',
   sidebarCollapsed: false,
   expiryReminderDays: 3,

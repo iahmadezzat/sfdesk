@@ -24,8 +24,15 @@ pub struct Settings {
     pub sf_path: Option<String>,
     /// When sfDesk last used each org (milliseconds since 1970), by username.
     pub last_used: BTreeMap<String, i64>,
-    /// Group the list by org type.
+    /// How Connections groups the list: "type", "org" (each production org with its
+    /// sandboxes and scratch orgs) or "none". Files from before it hold `groupByType`.
+    pub group_by: Option<String>,
+    /// The old on/off switch for grouping by type, read once into `group_by`.
+    #[serde(skip_serializing)]
     pub group_by_type: bool,
+    /// Org families picked by hand, by username: the username of the production or
+    /// Developer Edition org it belongs with, or "" to keep it on its own.
+    pub org_families: BTreeMap<String, String>,
     /// The icon shown in the Dock or taskbar: "orgs" or "sf".
     pub app_icon: String,
     /// Show the sidebar as a slim column of icons.
@@ -72,7 +79,9 @@ impl Default for Settings {
             categories: BTreeMap::new(),
             sf_path: None,
             last_used: BTreeMap::new(),
+            group_by: None,
             group_by_type: true,
+            org_families: BTreeMap::new(),
             app_icon: crate::icon::DEFAULT.into(),
             sidebar_collapsed: false,
             expiry_reminder_days: 3,
@@ -96,6 +105,9 @@ fn project_ok(username: &str, path: &str) -> bool {
         && !path.chars().any(char::is_control)
         && p.is_absolute()
 }
+
+/// The ways Connections can group the list.
+pub const GROUP_BY: [&str; 3] = ["type", "org", "none"];
 
 /// The reminder choices: off, or 1, 3 or 7 days before a scratch org expires.
 pub const REMINDER_DAYS: &[u8] = &[0, 1, 3, 7];
@@ -156,6 +168,22 @@ impl Settings {
             self.code_theme = "sfdesk".into();
         }
         self.categories.retain(|_, v| v == "prod" || v == "dev");
+        if !self
+            .group_by
+            .as_deref()
+            .is_some_and(|g| GROUP_BY.contains(&g))
+        {
+            let legacy = if self.group_by_type { "type" } else { "none" };
+            self.group_by = Some(legacy.into());
+        }
+        self.org_families.retain(|u, p| {
+            u != p
+                && crate::sf::check_target(u).is_ok()
+                && (p.is_empty() || crate::sf::check_target(p).is_ok())
+        });
+        if self.org_families.len() > 500 {
+            self.org_families = self.org_families.into_iter().take(500).collect();
+        }
         if !REMINDER_DAYS.contains(&self.expiry_reminder_days) {
             self.expiry_reminder_days = 3;
         }
@@ -210,7 +238,7 @@ mod tests {
         let s: Settings = serde_json::from_str("{\"accent\":\"rose\"}").unwrap();
         assert_eq!(s.accent, "rose");
         assert!(s.auto_update_check);
-        assert!(s.group_by_type);
+        assert_eq!(s.clone().sanitized().group_by.as_deref(), Some("type"));
         assert_eq!(s.app_icon, "orgs");
         assert_eq!(s.code_theme, "sfdesk");
         let d: Settings = serde_json::from_str("{\"codeTheme\":\"dracula\"}").unwrap();
@@ -218,6 +246,43 @@ mod tests {
         assert!(!s.sidebar_collapsed);
         assert_eq!(s.expiry_reminder_days, 3);
         assert!(s.expiry_dismissed.is_empty());
+    }
+
+    #[test]
+    fn group_by_reads_the_old_switch() {
+        let off: Settings = serde_json::from_str("{\"groupByType\":false}").unwrap();
+        assert_eq!(off.sanitized().group_by.as_deref(), Some("none"));
+        let on: Settings = serde_json::from_str("{\"groupByType\":true}").unwrap();
+        assert_eq!(on.sanitized().group_by.as_deref(), Some("type"));
+        let org: Settings =
+            serde_json::from_str("{\"groupByType\":false,\"groupBy\":\"org\"}").unwrap();
+        let org = org.sanitized();
+        assert_eq!(org.group_by.as_deref(), Some("org"));
+        let bad: Settings = serde_json::from_str("{\"groupBy\":\"color\"}").unwrap();
+        assert_eq!(bad.sanitized().group_by.as_deref(), Some("type"));
+        // The old switch is read, never written back.
+        let saved = serde_json::to_string(&org).unwrap();
+        assert!(saved.contains("\"groupBy\":\"org\""));
+        assert!(!saved.contains("groupByType"));
+    }
+
+    #[test]
+    fn keeps_only_valid_org_families() {
+        let mut s = Settings::default();
+        for (u, p) in [
+            ("admin@acme.com.uat", "admin@acme.com"),
+            ("solo@acme.com.qa", ""),
+            ("self@acme.com", "self@acme.com"),
+            ("--bad", "admin@acme.com"),
+            ("ok@acme.com.dev", "--target-org"),
+        ] {
+            s.org_families.insert(u.into(), p.into());
+        }
+        let s = s.sanitized();
+        assert_eq!(
+            s.org_families.keys().collect::<Vec<_>>(),
+            vec!["admin@acme.com.uat", "solo@acme.com.qa"]
+        );
     }
 
     #[test]

@@ -87,6 +87,8 @@ export interface Backend {
   coverageDetail(target: string, id: string): Promise<Ran>;
   /** The org's details (edition, instance, locale…) and the release it runs. */
   orgOverview(target: string): Promise<Ran>;
+  /** A production org's sandboxes from SandboxProcess: `{records: [{SandboxName, SandboxOrganization, Status}]}`. Only reads. */
+  orgSandboxes(target: string): Promise<Ran>;
   /** The org's limits: [{name, max, remaining}]. */
   orgLimits(target: string): Promise<Ran>;
   /** User and permission set licenses, active users per profile, and users who haven't signed in for 90 days. */
@@ -452,6 +454,7 @@ async function tauriBackend(): Promise<Backend> {
     coverageList: (target) => invoke('coverage_list', { target }),
     coverageDetail: (target, id) => invoke('coverage_detail', { target, id }),
     orgOverview: (target) => invoke('org_overview', { target }),
+    orgSandboxes: (target) => invoke('org_sandboxes', { target }),
     orgLimits: (target) => invoke('org_limits', { target }),
     orgLicenses: (target) => invoke('org_licenses', { target }),
     orgPackages: (target) => invoke('org_packages', { target }),

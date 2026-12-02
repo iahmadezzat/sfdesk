@@ -115,6 +115,7 @@ pub fn run() {
             records::record_update,
             records::sobject_prefixes,
             orginfo::org_overview,
+            orginfo::org_sandboxes,
             orginfo::org_limits,
             orginfo::org_licenses,
             orginfo::org_packages,
