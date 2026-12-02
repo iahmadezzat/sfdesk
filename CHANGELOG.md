@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.3](https://github.com/iahmadezzat/sfdesk/compare/v0.2.2...v0.2.3) (2026-12-02)
+
+
+### Features
+
+* install on macOS with Homebrew ([#17](https://github.com/iahmadezzat/sfdesk/issues/17)) ([247f29e](https://github.com/iahmadezzat/sfdesk/commit/247f29e8cf621d5379b5e983c19832cc68dc4fdc))
+
 ## [0.2.2](https://github.com/iahmadezzat/sfdesk/compare/v0.2.1...v0.2.2) (2026-12-02)
 
 
