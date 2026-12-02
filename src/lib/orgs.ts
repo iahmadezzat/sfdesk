@@ -359,3 +359,23 @@ export function searchOrgs(orgs: readonly Org[], query: string): { org: Org; hit
   }));
   return rankEntries(entries, query).map((r) => ({ org: r.entry.org, hits: r.hits }));
 }
+
+/** Pages `sf org open` goes to for a connection. */
+export type OpenPage = 'home' | 'setup' | 'health' | 'deploys';
+
+/**
+ * The `--path` for each page, the same as `open_path` in the Rust core. "home"
+ * names the Lightning home page, because without `--path` Salesforce picks the
+ * landing page itself and scratch orgs usually open in Setup.
+ */
+export const OPEN_PATH: Record<OpenPage, string> = {
+  home: 'lightning/page/home',
+  setup: 'lightning/setup/SetupOneHome/home',
+  health: 'lightning/setup/HealthCheck/home',
+  deploys: 'lightning/setup/DeployStatus/home',
+};
+
+/** The `sf org open` command shown for opening a connection's page. */
+export function openCommand(target: string, page: OpenPage = 'home', priv = false): string {
+  return `sf org open --target-org ${target} --path ${OPEN_PATH[page]}${priv ? ' --private' : ''}`;
+}
