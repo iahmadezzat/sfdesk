@@ -29,15 +29,15 @@ https://github.com/user-attachments/assets/ce7468d3-2e1e-4372-8e1a-37ffcb58dee3
 ## Download
 
 <!-- download:start -->
-**[sfDesk v0.2.1](https://github.com/iahmadezzat/sfdesk/releases/tag/v0.2.1)**, released 2026-12-02
+**[sfDesk v0.2.2](https://github.com/iahmadezzat/sfdesk/releases/tag/v0.2.2)**, released 2026-12-02
 
 | Your computer | Download |
 | --- | --- |
-| macOS, Apple silicon | [sfDesk_0.2.1_aarch64.dmg](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.1/sfDesk_0.2.1_aarch64.dmg) |
-| macOS, Intel | [sfDesk_0.2.1_x64.dmg](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.1/sfDesk_0.2.1_x64.dmg) |
-| Windows, x64 | [sfDesk_0.2.1_x64-setup.exe](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.1/sfDesk_0.2.1_x64-setup.exe) |
-| Windows, x64 (MSI) | [sfDesk_0.2.1_x64_en-US.msi](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.1/sfDesk_0.2.1_x64_en-US.msi) |
-| Windows, ARM | [sfDesk_0.2.1_arm64-setup.exe](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.1/sfDesk_0.2.1_arm64-setup.exe) |
+| macOS, Apple silicon | [sfDesk_0.2.2_aarch64.dmg](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.2/sfDesk_0.2.2_aarch64.dmg) |
+| macOS, Intel | [sfDesk_0.2.2_x64.dmg](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.2/sfDesk_0.2.2_x64.dmg) |
+| Windows, x64 | [sfDesk_0.2.2_x64-setup.exe](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.2/sfDesk_0.2.2_x64-setup.exe) |
+| Windows, x64 (MSI) | [sfDesk_0.2.2_x64_en-US.msi](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.2/sfDesk_0.2.2_x64_en-US.msi) |
+| Windows, ARM | [sfDesk_0.2.2_arm64-setup.exe](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.2/sfDesk_0.2.2_arm64-setup.exe) |
 
 Not sure which Mac you have? Apple menu → About This Mac: "Apple M…" means Apple silicon.
 <!-- download:end -->
@@ -265,11 +265,11 @@ See [SECURITY.md](SECURITY.md) for details and how to report a problem.
 ## What's new
 
 <!-- whats-new:start -->
-**v0.2.1**
+**v0.2.2**
 
 #### Bug Fixes
 
-* **updates:** keep one Dock icon when sfDesk restarts after an update ([#12](https://github.com/iahmadezzat/sfdesk/issues/12)) ([8212a9f](https://github.com/iahmadezzat/sfdesk/commit/8212a9f04831390c04318cd471d301f9bb3f22fb))
+* quote shown sf commands and SOQL quick fixes correctly ([#15](https://github.com/iahmadezzat/sfdesk/issues/15)) ([8af0737](https://github.com/iahmadezzat/sfdesk/commit/8af07372d111077f44c798920a979b06099a8ccb))
 <!-- whats-new:end -->
 
 The full history is in [CHANGELOG.md](CHANGELOG.md) and on the [releases page](https://github.com/iahmadezzat/sfdesk/releases).
