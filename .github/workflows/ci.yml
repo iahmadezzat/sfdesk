@@ -25,8 +25,14 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
-      - run: npm test
+      # The same tests as `npm test`, with coverage recorded.
+      - run: npm run coverage
       - run: npm run build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: coverage-interface
+          path: coverage/lcov.info
+          if-no-files-found: error
 
   rust:
     name: Core (${{ matrix.os }})
@@ -50,7 +56,7 @@ jobs:
       - run: npm run build
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: rustfmt, clippy
+          components: rustfmt, clippy, llvm-tools-preview
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
@@ -64,5 +70,50 @@ jobs:
         working-directory: src-tauri
         run: cargo clippy --all-targets -- -D warnings
       - name: cargo test
+        if: runner.os != 'Linux'
         working-directory: src-tauri
         run: cargo test
+      # Linux runs the same tests with coverage recorded.
+      - uses: taiki-e/install-action@v2
+        if: runner.os == 'Linux'
+        with:
+          tool: cargo-llvm-cov
+      - name: cargo test (with coverage)
+        if: runner.os == 'Linux'
+        working-directory: src-tauri
+        run: cargo llvm-cov --lcov --output-path lcov.info
+      - uses: actions/upload-artifact@v7
+        if: runner.os == 'Linux'
+        with:
+          name: coverage-core
+          path: src-tauri/lcov.info
+          if-no-files-found: error
+
+  coverage:
+    name: Coverage upload
+    needs: [web, rust]
+    runs-on: ubuntu-latest
+    # Only this job can ask GitHub for a sign-in token (OIDC), which Codecov
+    # accepts instead of a stored secret. It runs no project code: it checks out
+    # the sources so Codecov can match file paths, then uploads the two reports.
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: coverage-*
+      - uses: codecov/codecov-action@v7.1.1
+        with:
+          files: coverage-interface/lcov.info
+          flags: interface
+          disable_search: true
+          # Pull requests from forks get no OIDC token and upload without one.
+          use_oidc: ${{ !github.event.pull_request.head.repo.fork }}
+      - uses: codecov/codecov-action@v7.1.1
+        with:
+          files: coverage-core/lcov.info
+          flags: core
+          disable_search: true
+          use_oidc: ${{ !github.event.pull_request.head.repo.fork }}

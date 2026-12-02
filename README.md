@@ -13,6 +13,7 @@
   <a href="https://github.com/iahmadezzat/sfdesk/releases/latest"><img src="https://img.shields.io/github/v/release/iahmadezzat/sfdesk?label=release" alt="Latest release"></a>
   <a href="https://github.com/iahmadezzat/sfdesk/releases"><img src="https://img.shields.io/github/downloads/iahmadezzat/sfdesk/total" alt="Downloads"></a>
   <a href="https://github.com/iahmadezzat/sfdesk/actions/workflows/ci.yml"><img src="https://github.com/iahmadezzat/sfdesk/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://codecov.io/gh/iahmadezzat/sfdesk"><img src="https://codecov.io/gh/iahmadezzat/sfdesk/graph/badge.svg" alt="Code coverage"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/iahmadezzat/sfdesk" alt="License: Apache 2.0"></a>
 </p>
 
@@ -316,6 +317,8 @@ npm run typecheck
 npm test
 cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 ```
+
+`npm run coverage` runs the interface tests and writes a coverage report to `coverage/` (open `coverage/lcov-report/index.html`). For the Rust core, install [cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov) and run `cargo llvm-cov --open` in `src-tauri`. CI sends both reports to [Codecov](https://codecov.io/gh/iahmadezzat/sfdesk).
 
 ## Project layout
 

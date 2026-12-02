@@ -1,0 +1,18 @@
+# Codecov settings: https://docs.codecov.com/docs/codecov-yaml
+# Coverage is shown, not enforced: these checks never fail a pull request.
+coverage:
+  status:
+    project:
+      default:
+        informational: true
+    patch:
+      default:
+        informational: true
+
+# CI uploads two reports. If one of them is missing for a commit, Codecov
+# keeps that part's last numbers instead of dropping it from the total.
+flag_management:
+  default_rules:
+    carryforward: true
+
+comment: false
