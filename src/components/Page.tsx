@@ -2,7 +2,7 @@
 // Query, GraphQL and Anonymous Apex.
 
 import { ArrowDown, ArrowUp, ChevronDown, ExternalLink, FolderOpen, Play, Search, Square, TriangleAlert, X, type LucideIcon } from 'lucide-react';
-import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
 import { KINDS } from '../lib/orgs';
 import { isRecordId, jsonText, keyRange, recordsJson, rowsJson } from '../lib/records';
 import { cellText, resultName, sortRows, toCsv, toTsv, type Cell } from '../lib/soql';
@@ -704,9 +704,12 @@ export function useTableExport(onSaved: (file: string) => void) {
 /** Copies text, with a toast either way. */
 export function useCopy() {
   const { act } = useStore();
-  return (text: string, what: string) =>
-    navigator.clipboard
-      .writeText(text)
-      .then(() => act.toast(`Copied ${what}`))
-      .catch(() => act.toast("Couldn't copy to the clipboard", 'error'));
+  return useCallback(
+    (text: string, what: string) =>
+      navigator.clipboard
+        .writeText(text)
+        .then(() => act.toast(`Copied ${what}`))
+        .catch(() => act.toast("Couldn't copy to the clipboard", 'error')),
+    [act],
+  );
 }

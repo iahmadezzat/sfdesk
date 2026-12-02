@@ -166,7 +166,7 @@ Packages are mostly for ISVs and teams that ship packages, so you can hide the p
 - **Saved queries and scripts.** Every editor has a **Saved** menu (⌘S saves), plus **Format** (⇧⌥F) and **Copy**. Saved items work on any org and stay on your computer.
 - **Updates** for sfDesk and the Salesforce CLI show as a card in the sidebar, only when there is one.
 - **First run:** if the Salesforce CLI isn't installed, sfDesk downloads Salesforce's official installer, checks its signature and runs it.
-- **See the commands if you want.** Turn on *Show sf commands* in Settings → Advanced (⇧⌘.) to see the `sf` command behind every button.
+- **See the commands if you want.** Turn on *Show sf commands* in Settings → Advanced (⇧⌘.) to see the `sf` command behind every button. The last one that ran stays at the bottom of the window, with a button to copy it and one to show all of it.
 - **Looks at home** on macOS 26 (Liquid Glass) and Windows 11 (Mica), in light, dark or colorful themes with six accent colors and two app icons. Fold the sidebar to icons with ⌃⌘S (Ctrl+B on Windows).
 
 ## A quick tour

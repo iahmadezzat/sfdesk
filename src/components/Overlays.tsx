@@ -1,4 +1,4 @@
-import { Check, CircleAlert, KeyRound, Search, SquareTerminal, Trash2, Upload, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, CircleAlert, Copy, KeyRound, Search, SquareTerminal, Trash2, Upload, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { canSignInAgain, KINDS, relTime, searchOrgs } from '../lib/orgs';
 import { commandsShortcut, highlightParts } from '../lib/palette';
@@ -6,6 +6,7 @@ import { useStore } from '../state/store';
 import { ACCENTS, type AccentKey } from '../theme/tokens';
 import { CODE_THEME_KEYS, codePalette, codeThemeLabel, codeVars, type CodeThemeKey } from '../lib/code-themes';
 import { highlightHtml } from '../lib/highlight';
+import { useCopy } from './Page';
 import { Select, Tabs } from './Panels';
 import { useUi } from '../theme/theme';
 import { sidebarPopLeft } from './Sidebar';
@@ -21,25 +22,104 @@ export function useTick(ms = 30_000) {
   }, [ms]);
 }
 
+/** How far the floating bars sit above the bottom: the gap left over the "Last command" bar, which can grow. */
+const ABOVE_COMMAND_BAR = 'calc(var(--od-cmdbar, 37px) + 15px)';
+
 export function LastCommand() {
   const { s } = useStore();
   const { t } = useUi();
+  const copy = useCopy();
   useTick();
-  if (!s.settings.showCommands) return null;
+  // Whole: the command wraps onto as many lines as it needs, instead of being cut short with "…".
+  const [whole, setWhole] = useState(false);
+  const [cut, setCut] = useState(false);
+  const bar = useRef<HTMLDivElement | null>(null);
+  const text = useRef<HTMLElement | null>(null);
+  const shown = s.settings.showCommands;
+  const command = s.last?.command ?? '';
+
+  // Is the one-line command cut short? Checked again as the window resizes.
+  useLayoutEffect(() => {
+    const el = text.current;
+    if (!el || whole) return setCut(false);
+    const check = () => setCut(el.scrollWidth > el.clientWidth + 1);
+    check();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [command, whole, shown]);
+
+  // The selection bar and toasts float above this bar, so they move up when it grows.
+  useLayoutEffect(() => {
+    const el = bar.current;
+    const host = el?.parentElement;
+    if (!el || !host) return;
+    const put = () => host.style.setProperty('--od-cmdbar', `${el.offsetHeight}px`);
+    put();
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(put);
+    ro?.observe(el);
+    return () => {
+      ro?.disconnect();
+      host.style.removeProperty('--od-cmdbar');
+    };
+  }, [shown]);
+
+  if (!shown) return null;
   const l = s.last;
   const when = l ? relTime(l.at, Date.now()).toLowerCase() : '';
   const meta = !l ? 'Nothing run yet' : l.running ? 'running…' : l.cancelled ? `cancelled · ${when}` : l.ok ? `✓ ${(l.ms / 1000).toFixed(1)} s · ${when}` : `✕ failed · ${when}`;
+  const line = { flex: '0 0 auto', lineHeight: '20px' } as const;
+  const iconBtn = { flex: '0 0 auto', width: 20, height: 20, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', border: 0, borderRadius: 5, background: 'transparent', color: t.text2 } as const;
+  const toggle = whole ? 'Show on one line' : 'Show the whole command';
   return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 18px', borderTop: `1px solid ${t.divider}`, fontSize: 12, color: t.text2, whiteSpace: 'nowrap' }}>
-      <SquareTerminal size={14} strokeWidth={2} aria-hidden style={{ flex: '0 0 auto' }} />
-      <span>Last command</span>
+    <div ref={bar} style={{ flex: '0 0 auto', display: 'flex', alignItems: 'flex-start', gap: 10, padding: '8px 18px', borderTop: `1px solid ${t.divider}`, fontSize: 12, color: t.text2, whiteSpace: 'nowrap' }}>
+      <span aria-hidden style={{ ...line, display: 'inline-flex', alignItems: 'center', height: 20 }}>
+        <SquareTerminal size={14} strokeWidth={2} />
+      </span>
+      <span style={line}>Last command</span>
       {l && (
-        // Long commands (queries) are cut short here; the tooltip and a selection copy show all of it.
-        <code title={l.command} style={{ flex: '0 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', padding: '2px 8px', borderRadius: 6, background: t.codeBg, color: t.text, fontFamily: t.mono, fontSize: 12, userSelect: 'text' }}>
-          {l.command}
-        </code>
+        <div style={{ flex: whole ? '1 1 auto' : '0 1 auto', minWidth: 0, display: 'flex', alignItems: 'flex-start', borderRadius: 6, background: t.codeBg }}>
+          {/* Cut short, the tooltip shows all of it and a click opens it up; open, it can be selected and copied in parts. */}
+          <code
+            ref={text}
+            title={whole ? undefined : l.command}
+            onClick={() => {
+              if (whole || !cut) return;
+              // A drag that selects part of the command shouldn't open it up.
+              if (window.getSelection()?.isCollapsed === false) return;
+              setWhole(true);
+            }}
+            style={{
+              flex: '1 1 auto',
+              minWidth: 0,
+              padding: '2px 0 2px 8px',
+              color: t.text,
+              fontFamily: t.mono,
+              fontSize: 12,
+              lineHeight: '16px',
+              userSelect: 'text',
+              WebkitUserSelect: 'text',
+              ...(whole
+                ? { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: 'min(40vh, 244px)', overflowY: 'auto' }
+                : { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', cursor: cut ? 'pointer' : undefined }),
+            }}
+          >
+            {l.command}
+          </code>
+          <span style={{ flex: '0 0 auto', display: 'flex', padding: '0 2px 0 4px' }}>
+            <button type="button" className="od-act" onClick={() => copy(l.command, 'the command')} aria-label="Copy the command" title="Copy the command" style={iconBtn}>
+              <Copy size={12} strokeWidth={2} aria-hidden />
+            </button>
+            {(whole || cut) && (
+              <button type="button" className="od-act" onClick={() => setWhole(!whole)} aria-expanded={whole} aria-label={toggle} title={toggle} style={iconBtn}>
+                {whole ? <ChevronDown size={14} strokeWidth={2} aria-hidden /> : <ChevronUp size={14} strokeWidth={2} aria-hidden />}
+              </button>
+            )}
+          </span>
+        </div>
       )}
-      <span style={{ flex: '0 0 auto' }}>{meta}</span>
+      <span style={line}>{meta}</span>
     </div>
   );
 }
@@ -59,7 +139,7 @@ export function BulkBar() {
       style={{
         position: 'absolute',
         left: '50%',
-        bottom: s.settings.showCommands ? 52 : 16,
+        bottom: s.settings.showCommands ? ABOVE_COMMAND_BAR : 16,
         transform: 'translateX(-50%)',
         maxWidth: 'calc(100% - 24px)',
         boxSizing: 'border-box',
@@ -113,7 +193,7 @@ export function Toast() {
       style={{
         position: 'absolute',
         left: '50%',
-        bottom: (hasSel ? 56 : 0) + (s.settings.showCommands ? 52 : 16),
+        bottom: `calc(${hasSel ? 56 : 0}px + ${s.settings.showCommands ? ABOVE_COMMAND_BAR : '16px'})`,
         transform: 'translateX(-50%)',
         width: 'max-content',
         maxWidth: 'min(560px, calc(100% - 32px))',
