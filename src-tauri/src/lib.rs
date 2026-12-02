@@ -13,6 +13,7 @@ mod orginfo;
 mod packages;
 mod pools;
 mod records;
+mod relaunch;
 mod settings;
 mod sf;
 mod snippets;
@@ -24,6 +25,10 @@ use settings::Settings;
 use tauri::Manager;
 
 pub fn run() {
+    // After an update, the old copy starts this executable to reopen the app once it quits.
+    #[cfg(target_os = "macos")]
+    relaunch::run_helper_if_asked();
+
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_process::init())
@@ -186,6 +191,7 @@ pub fn run() {
             deploy::deploy_history,
             deploy::retrieve_start,
             deploy::retrieve_cancel,
+            relaunch::app_relaunch,
             commands::settings_get,
             commands::settings_set,
         ])

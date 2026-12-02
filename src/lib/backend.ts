@@ -354,7 +354,6 @@ async function tauriBackend(): Promise<Backend> {
   const { getVersion } = await import('@tauri-apps/api/app');
   const { getCurrentWindow } = await import('@tauri-apps/api/window');
   const { openUrl } = await import('@tauri-apps/plugin-opener');
-  const { relaunch } = await import('@tauri-apps/plugin-process');
   const { check } = await import('@tauri-apps/plugin-updater');
 
   return {
@@ -387,7 +386,8 @@ async function tauriBackend(): Promise<Backend> {
         },
       };
     },
-    appRestart: () => relaunch(),
+    // Not plugin-process's relaunch: on macOS that leaves a second Dock icon (src-tauri/src/relaunch.rs).
+    appRestart: () => invoke('app_relaunch'),
     setWindowTheme: (theme) => getCurrentWindow().setTheme(theme),
     openUrl: (url) => openUrl(url),
 

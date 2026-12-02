@@ -87,6 +87,8 @@ Needs two published releases, N and N+1.
   until a newer version, and the About window's Check for updates still finds it.
 - [ ] Update downloads it, checks its signature, installs it and reopens as N+1,
       on each platform in step 1.
+- [ ] On macOS, with sfDesk kept in the Dock, it reopens in that same Dock icon,
+      with no second icon (needs N to include the restart fix from 0.2.1).
 - [ ] Settings and connections are unchanged after the update.
 - [ ] A release whose `latest.json` signature doesn't match is refused (for
       example, edit one signature in a test release's `latest.json`).
