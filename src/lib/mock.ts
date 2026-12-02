@@ -18,6 +18,7 @@ import { mockHealth } from './mock-health';
 import { mockCoverageShift, mockLicenses, mockLimits, mockOverview, mockPackages, mockWallet } from './mock-orginfo';
 import { mockPools, poolSeedOrgs } from './mock-pools';
 import { runLine } from './analyzer';
+import { shellArg } from './shell';
 import { mockBuildList, mockBuildReport, mockInstallReport, mockPackageList, mockPromote, mockStartBuild, mockStartInstall, mockVersions } from './mock-packages';
 import { MOCK_HOME, MOCK_PROJECT, mockProject, mockRules, mockRunResults, mockSource as mockAnalyzerSource } from './mock-analyzer';
 import { MOCK_CONTACTS, MOCK_PICKED, mockAbort, mockCheck, mockCloseFile, mockFinishExport, mockJob, mockOpenFile, mockResults, mockStartExport, mockStartImport } from './mock-dataio';
@@ -414,7 +415,7 @@ export function mockBackend(): Backend {
       needCli();
       const o = signedIn(target);
       const q = oneLine(query);
-      const cmd = `sf data query --query "${q.replace(/"/g, '\\"')}" --target-org ${target}${tooling ? ' --use-tooling-api' : ''}${allRows ? ' --all-rows' : ''} --json`;
+      const cmd = `sf data query --query ${shellArg(q)} --target-org ${target}${tooling ? ' --use-tooling-api' : ''}${allRows ? ' --all-rows' : ''} --json`;
       queryCancelled = false;
       const ms = 500 + Math.round(Math.random() * 700);
       await wait(ms);

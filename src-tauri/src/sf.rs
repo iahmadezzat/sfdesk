@@ -480,14 +480,41 @@ pub fn display_command(program: &str, args: &[String]) -> String {
             || a.chars()
                 .any(|c| c.is_whitespace() || "\"'()<>|&;*?$`!#{}[]".contains(c))
         {
-            s.push('"');
-            s.push_str(&a.replace('"', "\\\""));
-            s.push('"');
+            push_double_quoted(&mut s, a);
         } else {
             s.push_str(a);
         }
     }
     s
+}
+
+/// `a` in double quotes the way bash and zsh read it back: `"`, `$` and `` ` ``
+/// get a backslash, and so does a backslash that would otherwise escape one of
+/// them or the closing quote. Other backslashes, like the ones in a Windows
+/// path, stay as they are. The UI's `shellArg` (src/lib/shell.ts) matches this.
+fn push_double_quoted(s: &mut String, a: &str) {
+    let slashes = |s: &mut String, n: usize| s.push_str(&"\\".repeat(n));
+    s.push('"');
+    let mut run = 0;
+    for c in a.chars() {
+        match c {
+            '\\' => {
+                run += 1;
+                continue;
+            }
+            '"' | '$' | '`' => {
+                slashes(s, run * 2 + 1);
+                s.push(c);
+            }
+            _ => {
+                slashes(s, run);
+                s.push(c);
+            }
+        }
+        run = 0;
+    }
+    slashes(s, run * 2);
+    s.push('"');
 }
 
 // ---------------------------------------------------------------------------
@@ -1387,5 +1414,16 @@ mod tests {
             .map(|s| s.to_string())
             .collect();
         assert_eq!(display_command("sf", &args), "sf org open --path \"a b\"");
+    }
+
+    #[test]
+    fn displayed_commands_paste_back_the_same_text() {
+        let shown = |a: &str| display_command("sf", &[a.to_string()]);
+        assert_eq!(shown(r#"say "hi""#), r#"sf "say \"hi\"""#);
+        assert_eq!(shown("Name = '$(x)' `y`"), r#"sf "Name = '\$(x)' \`y\`""#);
+        assert_eq!(shown(r"Name = 'a\'b'"), r#"sf "Name = 'a\'b'""#);
+        assert_eq!(shown(r#"a \" b"#), r#"sf "a \\\" b""#);
+        assert_eq!(shown(r"C:\My Files\"), r#"sf "C:\My Files\\""#);
+        assert_eq!(shown(r"C:\Users\me"), r"sf C:\Users\me");
     }
 }

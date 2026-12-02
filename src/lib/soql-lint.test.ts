@@ -191,6 +191,10 @@ describe('SOQL checker', () => {
     q = 'SELECT Id FROM Account WHERE Name = "Acme"';
     expect(marks(q)).toEqual(['"Acme": Use single quotes for text in SOQL.']);
     expect(fixed(q, lint(q)[0])).toBe("SELECT Id FROM Account WHERE Name = 'Acme'");
+    q = `SELECT Id FROM Account WHERE Name = "O'Brien \\"Jr\\" it\\'s"`;
+    expect(fixed(q, lint(q)[0])).toBe(`SELECT Id FROM Account WHERE Name = 'O\\'Brien "Jr" it\\'s'`);
+    q = 'SELECT Id FROM Account WHERE Name LIKE "a\\_b\\\\"';
+    expect(fixed(q, lint(q)[0])).toBe("SELECT Id FROM Account WHERE Name LIKE 'a\\_b\\\\'");
     q = 'SELECT Id FROM Account WHERE CreatedDate = LAST_N_DAY:7';
     expect(marks(q)).toEqual(['LAST_N_DAY: Did you mean LAST_N_DAYS?']);
     expect(live('SELECT Id FROM Account WHERE CreatedDate = LAST_N_DAYS')).toEqual([]);

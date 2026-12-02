@@ -127,7 +127,8 @@ export function mockPools(host: Host): { calls: PoolCalls; limits(username: stri
     },
     async poolCreateOrg(id, alias, replacing): Promise<Ran> {
       const p = find(id);
-      if (!new RegExp(`^${p.prefix.replace(/[.]/g, '\\.')}-[1-9][0-9]{0,3}$`).test(alias)) host.fail(`Orgs in this pool are named ${p.prefix}-1, ${p.prefix}-2 and so on.`);
+      const num = alias.startsWith(`${p.prefix}-`) ? alias.slice(p.prefix.length + 1) : '';
+      if (!/^[1-9][0-9]{0,3}$/.test(num)) host.fail(`Orgs in this pool are named ${p.prefix}-1, ${p.prefix}-2 and so on.`);
       const extra = replacing && p.members.includes(replacing) ? 1 : 0;
       if (p.members.length >= p.size + extra) host.fail('This pool already has all its orgs.');
       const hub = host.find(p.hub);

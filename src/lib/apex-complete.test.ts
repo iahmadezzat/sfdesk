@@ -16,7 +16,7 @@ const opts = { objects: ['Account', 'Contact', 'User'], describe: lookup };
 /** Completes at the "|" in the text. */
 function at(textWithCaret: string, o = opts) {
   const caret = textWithCaret.indexOf('|');
-  return completeApex(textWithCaret.replace('|', ''), caret, o);
+  return completeApex(textWithCaret.slice(0, caret) + textWithCaret.slice(caret + 1), caret, o);
 }
 const labels = (t: string) => at(t)?.items.map((i) => i.label) ?? [];
 

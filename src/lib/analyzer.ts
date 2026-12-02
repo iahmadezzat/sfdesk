@@ -3,6 +3,7 @@
 // checks every value again before sf sees it.
 
 import type { ToneKey } from '../theme/tokens';
+import { shellArg } from './shell';
 
 export type EngineKey = 'pmd' | 'cpd' | 'eslint' | 'retire-js' | 'regex' | 'flow' | 'sfge' | 'apexguru' | 'uibundle';
 export type Severity = 1 | 2 | 3 | 4 | 5;
@@ -363,10 +364,6 @@ export function targetProblem(t: string): string | null {
   return null;
 }
 
-/** One argument the way the core shows it: quoted when a shell would split it or read it as syntax. */
-export function shellArg(a: string): string {
-  return !a || /[\s"'()<>|&;*?$`!#{}[\]]/.test(a) ? `"${a.replace(/"/g, '\\"')}"` : a;
-}
 
 /** What a run looks like typed in Terminal, as the core shows it once it ran. */
 export function runLine(input: { workspace: string; selectors: string[]; targets: string[]; targetOrg: string | null; includeFixes: boolean; includeSuggestions: boolean; noSuppressions: boolean; reports: ReportKind[]; config: unknown }): string {
