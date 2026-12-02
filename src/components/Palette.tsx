@@ -2,7 +2,7 @@
 // connection, an action or a saved query, then press Return. Everything it does
 // is something the app already does elsewhere, through the same store actions.
 
-import { ArrowLeftRight, Check, Download, ExternalLink, FlaskConical, Info, Monitor, Moon, Palette as PaletteIcon, PanelLeft, Play, Plus, Radio, RefreshCw, Rocket, Search, Settings as Gear, Settings2, SquareTerminal, Sun, Upload, type LucideIcon } from 'lucide-react';
+import { ArrowLeftRight, Check, Copy, Download, ExternalLink, FlaskConical, Info, Monitor, Moon, Palette as PaletteIcon, PanelLeft, Play, Plus, Radio, RefreshCw, Rocket, Search, Settings as Gear, Settings2, SquareTerminal, Sun, Upload, type LucideIcon } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { KINDS } from '../lib/orgs';
 import { commandsShortcut, groupEntries, highlightParts, pushRecent, rankEntries, type PaletteEntry } from '../lib/palette';
@@ -10,7 +10,7 @@ import { firstLine, SNIPPET_KINDS, type SnippetKind } from '../lib/snippets';
 import type { Settings } from '../lib/types';
 import { devHubs, useStore } from '../state/store';
 import { useUi } from '../theme/theme';
-import { useRemembered } from './Page';
+import { useCopy, useRemembered } from './Page';
 import { PAGES, pageShortcut, shownPages, sidebarShortcut } from './Sidebar';
 import { KindAvatar, srOnly } from './ui';
 
@@ -32,6 +32,8 @@ const pageIcon = (kind: SnippetKind) => PAGES.find((p) => p.view === SNIPPET_KIN
 export function CommandPalette({ onClose }: { onClose: () => void }) {
   const { s, act } = useStore();
   const { t, mac, selBg } = useUi();
+  const copy = useCopy();
+  const lastCommand = s.settings.showCommands ? s.last?.command : undefined;
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
   const [prefs, savePrefs] = useRemembered<{ recent: string[] }>('sfdesk.palette', (v) => {
@@ -140,6 +142,9 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
       meta: kbd(commandsShortcut(mac)),
       run: () => act.updateSettings({ showCommands: !cmds }),
     });
+    if (lastCommand) {
+      out.push({ id: 'action:copy-command', group: 'Actions', title: 'Copy the last command', subtitle: lastCommand, keywords: 'sf cli command terminal clipboard', icon: icon(Copy), run: () => copy(lastCommand, 'the command') });
+    }
     const collapsed = s.settings.sidebarCollapsed;
     out.push({ id: 'action:sidebar', group: 'Actions', title: collapsed ? 'Expand sidebar' : 'Collapse sidebar', keywords: 'show hide toggle sidebar rail', icon: icon(PanelLeft), meta: kbd(sidebarShortcut(mac)), run: () => act.updateSettings({ sidebarCollapsed: !collapsed }) });
     const themes: { key: Settings['theme']; label: string; Icon: LucideIcon }[] = [
@@ -172,7 +177,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
       });
     }
     return out;
-  }, [s.orgs, s.settings, s.snippets, mac, act]);
+  }, [s.orgs, s.settings, s.snippets, lastCommand, mac, act, copy]);
 
   const typed = query.trim();
   const groups = useMemo(() => {
