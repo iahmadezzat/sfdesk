@@ -328,18 +328,20 @@ pub async fn org_display(state: State<'_, AppState>, target: String) -> R<Ran> {
     .await
 }
 
-/// The `--path` for a page `org_open` opens: none for "home", Setup for "setup",
-/// Health Check for "health", Deployment Status for "deploys", and `/{id}` for
-/// "record", which needs a checked record id. Nothing else.
-pub fn open_path(page: &str, record: Option<&str>) -> R<Option<String>> {
+/// The `--path` for a page `org_open` opens: the Lightning home page for "home",
+/// Setup for "setup", Health Check for "health", Deployment Status for "deploys",
+/// and `/{id}` for "record", which needs a checked record id. Nothing else.
+/// "home" names its page because without `--path` Salesforce picks the landing
+/// page itself, and scratch orgs usually open in Setup.
+pub fn open_path(page: &str, record: Option<&str>) -> R<String> {
     match page {
-        "home" => Ok(None),
-        "setup" => Ok(Some("lightning/setup/SetupOneHome/home".into())),
-        "health" => Ok(Some("lightning/setup/HealthCheck/home".into())),
-        "deploys" => Ok(Some("lightning/setup/DeployStatus/home".into())),
+        "home" => Ok("lightning/page/home".into()),
+        "setup" => Ok("lightning/setup/SetupOneHome/home".into()),
+        "health" => Ok("lightning/setup/HealthCheck/home".into()),
+        "deploys" => Ok("lightning/setup/DeployStatus/home".into()),
         "record" => {
             let id = record.ok_or_else(|| SfError::Invalid("Pick a record to open.".into()))?;
-            Ok(Some(format!("/{}", crate::records::check_record_id(id)?)))
+            Ok(format!("/{}", crate::records::check_record_id(id)?))
         }
         _ => Err(SfError::Invalid("Unknown page.".into())),
     }
@@ -356,10 +358,8 @@ pub async fn org_open(
     record: Option<String>,
 ) -> R<Ran> {
     let t = sf::check_target(&target)?;
-    let mut a = args(&["org", "open", "--target-org", &t]);
-    if let Some(path) = open_path(&page, record.as_deref())? {
-        a.extend(["--path".to_string(), path]);
-    }
+    let path = open_path(&page, record.as_deref())?;
+    let mut a = args(&["org", "open", "--target-org", &t, "--path", &path]);
     if private {
         a.push("--private".into());
     }
@@ -1274,26 +1274,26 @@ mod tests {
 
     #[test]
     fn opens_only_known_pages() {
-        assert_eq!(open_path("home", None).unwrap(), None);
+        assert_eq!(open_path("home", None).unwrap(), "lightning/page/home");
         assert_eq!(
-            open_path("setup", Some("0015j00000ABCDeEAG"))
-                .unwrap()
-                .as_deref(),
-            Some("lightning/setup/SetupOneHome/home")
+            open_path("home", Some("0015j00000ABCDeEAG")).unwrap(),
+            "lightning/page/home"
         );
         assert_eq!(
-            open_path("health", None).unwrap().as_deref(),
-            Some("lightning/setup/HealthCheck/home")
+            open_path("setup", Some("0015j00000ABCDeEAG")).unwrap(),
+            "lightning/setup/SetupOneHome/home"
         );
         assert_eq!(
-            open_path("deploys", None).unwrap().as_deref(),
-            Some("lightning/setup/DeployStatus/home")
+            open_path("health", None).unwrap(),
+            "lightning/setup/HealthCheck/home"
         );
         assert_eq!(
-            open_path("record", Some("0015j00000ABCDeEAG"))
-                .unwrap()
-                .as_deref(),
-            Some("/0015j00000ABCDeEAG")
+            open_path("deploys", None).unwrap(),
+            "lightning/setup/DeployStatus/home"
+        );
+        assert_eq!(
+            open_path("record", Some("0015j00000ABCDeEAG")).unwrap(),
+            "/0015j00000ABCDeEAG"
         );
         assert!(open_path("record", None).is_err());
         assert!(open_path("record", Some("lightning/setup/Users/home")).is_err());

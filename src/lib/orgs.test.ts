@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canSignInAgain, connectionStatus, mergeKnownStatus, nameBreaks, nameList, normalizeOrgs, relTime, searchOrgs, slug, sortOrgs, DAY } from './orgs';
+import { canSignInAgain, connectionStatus, mergeKnownStatus, nameBreaks, nameList, normalizeOrgs, openCommand, relTime, searchOrgs, slug, sortOrgs, DAY } from './orgs';
 import type { Org } from './types';
 
 const NOW = new Date(2026, 10, 30, 12, 0, 0).getTime(); // Nov 30, 2026, local time
@@ -220,5 +220,17 @@ describe('searchOrgs', () => {
     expect(names('apexphi sandbox')).toEqual(['ApexphiTest']);
     expect(names('zzz')).toEqual([]);
     expect(searchOrgs(orgs, 'apt')[0].hits).toEqual([0, 1, 7]);
+  });
+});
+
+describe('openCommand', () => {
+  it('always names the page, so an org opens on its home page and not in Setup', () => {
+    expect(openCommand('dev')).toBe('sf org open --target-org dev --path lightning/page/home');
+    expect(openCommand('dev', 'home', true)).toBe('sf org open --target-org dev --path lightning/page/home --private');
+  });
+  it('opens the Setup pages it is asked for', () => {
+    expect(openCommand('dev', 'setup')).toBe('sf org open --target-org dev --path lightning/setup/SetupOneHome/home');
+    expect(openCommand('dev', 'health')).toBe('sf org open --target-org dev --path lightning/setup/HealthCheck/home');
+    expect(openCommand('dev', 'deploys')).toBe('sf org open --target-org dev --path lightning/setup/DeployStatus/home');
   });
 });

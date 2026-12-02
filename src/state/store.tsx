@@ -4,7 +4,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { getBackend, type Backend, type SaveKind } from '../lib/backend';
 import { linkOf, parseSandboxes, type SandboxLinks } from '../lib/families';
-import { mergeKnownStatus, nameList, normalizeOrgs, plural, slug, STATUS, statusFromDisplay, type FilterKey } from '../lib/orgs';
+import { mergeKnownStatus, nameList, normalizeOrgs, openCommand, plural, slug, STATUS, statusFromDisplay, type FilterKey, type OpenPage } from '../lib/orgs';
 import { shellArg } from '../lib/shell';
 import { oneLine, type Cell, type ObjectInfo } from '../lib/soql';
 import { exportable, importRows, MAX_FILE, passwordProblem, toTransfer, transferName, type Exported, type ImportRow } from '../lib/transfer';
@@ -232,10 +232,6 @@ export function validInstanceUrl(url: string): boolean {
   return /\.(salesforce\.com|force\.com|salesforce\.mil|cloudforce\.com|sfcrmproducts\.cn)$/i.test(m[1]);
 }
 
-/** Pages `sf org open` can go to besides the org's home page. */
-export type OpenPage = 'home' | 'setup' | 'health' | 'deploys';
-const OPEN_PATH: Record<Exclude<OpenPage, 'home'>, string> = { setup: 'lightning/setup/SetupOneHome/home', health: 'lightning/setup/HealthCheck/home', deploys: 'lightning/setup/DeployStatus/home' };
-
 /** The commands shown when "Show sf commands" is on. They match what the Rust core runs. */
 /** Salesforce's newest REST API version when this was written; sfDesk asks each org for its own. */
 const LATEST_API = '68.0';
@@ -244,8 +240,7 @@ const apiSeen = new Map<string, string>();
 const data = (target: string) => `services/data/v${apiSeen.get(target) ?? LATEST_API}`;
 
 export const cmd = {
-  open: (o: Org, page: OpenPage = 'home', priv = false) =>
-    `sf org open --target-org ${o.target}${page === 'home' ? '' : ` --path ${OPEN_PATH[page]}`}${priv ? ' --private' : ''}`,
+  open: (o: Org, page: OpenPage = 'home', priv = false) => openCommand(o.target, page, priv),
   login: (url: string, alias: string | null, setDefault = false) =>
     `sf org login web --instance-url ${url}${alias ? ` --alias ${alias}` : ''}${setDefault ? ' --set-default' : ''}`,
   logout: (o: Org) => `sf org logout --target-org ${o.target} --no-prompt`,

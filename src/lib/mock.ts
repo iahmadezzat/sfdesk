@@ -23,7 +23,7 @@ import { mockBuildList, mockBuildReport, mockInstallReport, mockPackageList, moc
 import { MOCK_HOME, MOCK_PROJECT, mockProject, mockRules, mockRunResults, mockSource as mockAnalyzerSource } from './mock-analyzer';
 import { MOCK_CONTACTS, MOCK_PICKED, mockAbort, mockCheck, mockCloseFile, mockFinishExport, mockJob, mockOpenFile, mockResults, mockStartExport, mockStartImport } from './mock-dataio';
 import { mockCancelDeploy, mockCancelSeeded, mockCompare, mockCompareClose, mockCompareFile, mockDeployStatus, mockHistory, mockInventory, mockManifestList, mockManifestRead, mockMembers, mockQuickDeploy, mockRetrieve, mockSourceRead, mockSourceSave, mockStartDeploy, mockTypes } from './mock-deploy';
-import { DAY, type RawOrg } from './orgs';
+import { DAY, openCommand, type RawOrg } from './orgs';
 import { oneLine, parseSelect } from './soql';
 import type { ImportItem } from './transfer';
 import { DEFAULT_SETTINGS, type CliInfo, type Ran, type SfError, type Settings } from './types';
@@ -309,12 +309,7 @@ export function mockBackend(): Backend {
     async orgOpen(target, page, privateWindow, recordId) {
       needCli();
       const o = find(target);
-      let cmd = `sf org open --target-org ${target}`;
-      if (page === 'setup') cmd += ' --path lightning/setup/SetupOneHome/home';
-      if (page === 'health') cmd += ' --path lightning/setup/HealthCheck/home';
-      if (page === 'deploys') cmd += ' --path lightning/setup/DeployStatus/home';
-      if (page === 'record') cmd += ` --path /${recordId ?? fail('Pick a record to open.')}`;
-      if (privateWindow) cmd += ' --private';
+      const cmd = page === 'record' ? `sf org open --target-org ${target} --path /${recordId ?? fail('Pick a record to open.')}${privateWindow ? ' --private' : ''}` : openCommand(target, page, privateWindow);
       touch(o);
       return ran(`${cmd} --json`, 1200, { orgId: o.orgId, username: o.username });
     },

@@ -1,9 +1,11 @@
 name: PR title
 
 # Pull requests are squash-merged, so the title becomes the commit message that
-# release notes and version numbers are built from.
+# release notes and version numbers are built from. It runs on pull_request, not
+# pull_request_target: it only reads the title, and GitHub blocks
+# pull_request_target in public repositories by default since 2026-12-02.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, edited, synchronize, reopened]
 
 permissions:
