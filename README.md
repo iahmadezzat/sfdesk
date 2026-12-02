@@ -21,7 +21,10 @@
 <p align="center">
   <img src="docs/screenshots/connections-macos.webp" width="900" alt="sfDesk on macOS: the Connections page lists production orgs, developer orgs and sandboxes with their status and when each was last used.">
 </p>
-<p align="center"><sub>Screenshots show made-up sample data, not a real org.</sub></p>
+
+https://github.com/user-attachments/assets/ce7468d3-2e1e-4372-8e1a-37ffcb58dee3
+
+<p align="center"><sub>The screenshots and the one-minute tour show made-up sample data, not a real org.</sub></p>
 
 ## Download
 
