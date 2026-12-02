@@ -1,10 +1,12 @@
 import { ChevronDown, ChevronUp, CloudUpload, Ellipsis, ExternalLink, FlaskConical, Plus, RefreshCw, Search, TriangleAlert, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { CATS, DEFAULT_SORT, FILTERS, FIRST_DIR, KINDS, matches, nameList, plural, relTime, sortOrgs, type Sort, type SortKey } from '../lib/orgs';
-import type { Org } from '../lib/types';
+import { groupFamilies, OTHERS_KEY } from '../lib/families';
+import type { GroupBy, Org } from '../lib/types';
 import { devHubs, liveStatus, useStore } from '../state/store';
 import { useUi } from '../theme/theme';
-import { Chip, IconButton, KindAvatar, PrimaryButton, SecondaryButton, Spinner, StatusPill, SwitchTrack, srOnly } from './ui';
+import { Chip, IconButton, KindAvatar, PrimaryButton, SecondaryButton, Spinner, StatusPill, srOnly } from './ui';
+import { Select } from './Panels';
 import { MenuButton, useHeaderPad } from './Page';
 import { useImportPicker } from './Transfer';
 import { PoolsButton } from './Pools';
@@ -110,7 +112,7 @@ export function Header() {
 
 export function Filters() {
   const { s, act } = useStore();
-  const { t, seg, switchStyle } = useUi();
+  const { t, seg } = useUi();
   const pools = usePools();
   const only = pools.only;
   // Tabs with nothing in them are hidden; if the open one empties (say after a clean up), go back to All.
@@ -120,7 +122,6 @@ export function Filters() {
     if (emptyOpen) act.set({ filter: 'all' });
   }, [emptyOpen, act]);
   if (!s.orgs.length) return null;
-  const group = s.settings.groupByType;
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px 14px', padding: '0 18px 12px' }}>
       <div role="group" aria-label="Show" style={{ display: 'flex', flexWrap: 'wrap', gap: 2, padding: t.segPad, borderRadius: t.segRadius, background: t.segTrack }}>
@@ -152,16 +153,17 @@ export function Filters() {
         })}
       </div>
       <span style={{ flex: 1 }} />
-      <button
-        type="button"
-        role="switch"
-        aria-checked={group}
-        onClick={() => act.updateSettings({ groupByType: !group })}
-        style={{ display: 'inline-flex', alignItems: 'center', gap: 10, padding: '4px 2px', border: 0, background: 'transparent', color: t.text, fontSize: 13 }}
-      >
-        <span>Group by type</span>
-        <SwitchTrack on={group} sw={switchStyle(group)} />
-      </button>
+      <Select<GroupBy>
+        plain
+        label="Group connections"
+        value={s.settings.groupBy}
+        onChange={(groupBy) => act.updateSettings({ groupBy })}
+        options={[
+          { value: 'type', label: 'Group by type' },
+          { value: 'org', label: 'Group by org' },
+          { value: 'none', label: 'No groups' },
+        ]}
+      />
     </div>
   );
 }
@@ -192,7 +194,8 @@ export function ExpiredBanner() {
   );
 }
 
-function Row({ o }: { o: Org }) {
+/** `child`: a sandbox or scratch org listed under its production org or Dev Hub. */
+function Row({ o, child }: { o: Org; child?: boolean }) {
   const { s, act } = useStore();
   const { t, selBg, inspBg, inspRing } = useUi();
   const { members } = usePools();
@@ -227,6 +230,7 @@ function Row({ o }: { o: Org }) {
         <input type="checkbox" checked={sel} onChange={() => act.toggleSelect(o.username)} aria-label={`Select ${o.name}`} style={{ width: 15, height: 15, margin: 0, accentColor: t.accent }} />
       </label>
       <button type="button" onClick={inspect} style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, padding: '6px 0', border: 0, background: 'transparent', color: t.text, textAlign: 'left' }}>
+        {child && <span aria-hidden style={{ flex: '0 0 auto', alignSelf: 'flex-start', width: 9, height: 15, margin: '2px -2px 0 7px', borderLeft: `1.5px solid ${t.dashed}`, borderBottom: `1.5px solid ${t.dashed}`, borderBottomLeftRadius: 5 }} />}
         <KindAvatar kind={o.kind} />
         <span style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
           <span style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
@@ -331,6 +335,11 @@ export function OrgTable() {
   const [sort, onSort] = useSort();
   const visible = sortOrgs(useVisibleOrgs(), sort);
   const allSelected = visible.length > 0 && visible.every((o) => s.selected[o.username]);
+  // Grouping by org can ask production orgs for their sandboxes, once a session.
+  const byOrg = s.settings.groupBy === 'org';
+  useEffect(() => {
+    if (byOrg && s.loaded) act.findSandboxParents();
+  }, [byOrg, s.loaded, s.orgs, act]);
 
   if (!s.loaded) {
     return <div style={{ padding: '56px 16px', textAlign: 'center', fontSize: 13.5, color: t.text2 }}>Loading your connections from the Salesforce CLI…</div>;
@@ -364,11 +373,16 @@ export function OrgTable() {
     );
   }
 
-  const groups = s.settings.groupByType
-    ? CATS.map((c) => ({ key: c.key, title: c.title, rows: visible.filter((o) => o.kind === c.key), header: true })).filter((g) => g.rows.length)
-    : visible.length
-      ? [{ key: 'all', title: 'All connections', rows: visible, header: false }]
-      : [];
+  const by = s.settings.groupBy;
+  const families = by === 'org' ? groupFamilies(s.orgs, visible, s.settings.orgFamilies, s.sandboxLinks) : [];
+  const groups: { key: string; title: string; rows: Org[]; header: boolean; head?: string; note?: string | null }[] =
+    by === 'type'
+      ? CATS.map((c) => ({ key: c.key, title: c.title, rows: visible.filter((o) => o.kind === c.key), header: true })).filter((g) => g.rows.length)
+      : by === 'org'
+        ? families.map((f) => ({ key: f.key, title: f.title, rows: f.rows, header: families.length > 1 || f.key !== OTHERS_KEY, head: f.head?.username, note: f.note }))
+        : visible.length
+          ? [{ key: 'all', title: 'All connections', rows: visible, header: false }]
+          : [];
 
   return (
     <div style={{ minWidth: 740 }}>
@@ -394,10 +408,11 @@ export function OrgTable() {
             <h2 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8, padding: '16px 10px 6px', fontSize: 12.5, fontWeight: 600, color: t.text2 }}>
               {g.title}
               <span style={{ fontSize: 11.5, fontWeight: 600, padding: '1px 7px', borderRadius: 999, background: t.codeBg }}>{g.rows.length}</span>
+              {g.note && <span style={{ fontSize: 12, fontWeight: 400 }}>{g.note}</span>}
             </h2>
           )}
           {g.rows.map((o) => (
-            <Row key={o.username} o={o} />
+            <Row key={o.username} o={o} child={by === 'org' && g.key !== OTHERS_KEY && o.username !== g.head} />
           ))}
         </section>
       ))}

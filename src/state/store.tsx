@@ -3,6 +3,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { getBackend, type Backend, type SaveKind } from '../lib/backend';
+import { linkOf, parseSandboxes, type SandboxLinks } from '../lib/families';
 import { mergeKnownStatus, nameList, normalizeOrgs, plural, slug, STATUS, statusFromDisplay, type FilterKey } from '../lib/orgs';
 import { oneLine, type Cell, type ObjectInfo } from '../lib/soql';
 import { exportable, importRows, MAX_FILE, passwordProblem, toTransfer, transferName, type Exported, type ImportRow } from '../lib/transfer';
@@ -147,6 +148,8 @@ export interface State {
   request: PageRequest | null;
   /** A query another page (the schema browser) handed to the Query page, to fill in without running. */
   queryRequest: { text: string; tooling: boolean } | null;
+  /** Sandboxes' production orgs as those orgs list them (SandboxProcess), found this session. */
+  sandboxLinks: SandboxLinks;
 }
 
 const initial: State = {
@@ -190,6 +193,7 @@ const initial: State = {
   toast: null,
   last: null,
   view: savedView(),
+  sandboxLinks: {},
   buttons: DEFAULT_BUTTONS,
   snippets: [],
   request: null,
@@ -335,6 +339,13 @@ export interface Actions {
   createScratch(): void;
   saveAlias(): void;
   setCategory(o: Org, kind: 'prod' | 'dev'): void;
+  /** Puts a connection in a family: under `parent` (a username), on its own (null), or back to automatic (undefined). */
+  setFamily(o: Org, parent: string | null | undefined): void;
+  /**
+   * When grouping by org: asks connected production orgs which sandboxes they have,
+   * for sandboxes the My Domain and username didn't place. Each org once a session.
+   */
+  findSandboxParents(): void;
   /** Links a project folder to a connection, or unlinks it with null. */
   setProjectFolder(o: Org, path: string | null): void;
   toggleDefault(o: Org): void;
@@ -455,6 +466,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const listSeq = useRef(0);
   const requestN = useRef(0);
+  /** Production orgs already asked for their sandboxes this session. */
+  const askedSandboxes = useRef(new Set<string>());
 
   const set = useCallback((patch: Partial<State> | ((s: State) => Partial<State>)) => {
     setS((prev) => ({ ...prev, ...(typeof patch === 'function' ? patch(prev) : patch) }));
@@ -612,6 +625,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       toast,
 
       async refresh() {
+        askedSandboxes.current.clear();
         await loadOrgs(true);
       },
 
@@ -873,6 +887,41 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         patchSettings({ categories });
         set((p) => ({ orgs: p.orgs.map((x) => (x.username === o.username ? { ...x, kind } : x)) }));
         toast(`${o.name} moved to ${kind === 'dev' ? 'Developer orgs' : 'Production'}`);
+      },
+
+      setFamily(o, parent) {
+        const orgFamilies = { ...ref.current.settings.orgFamilies };
+        if (parent === undefined) delete orgFamilies[o.username];
+        else orgFamilies[o.username] = parent ?? '';
+        patchSettings({ orgFamilies });
+        const head = parent ? find(parent) : null;
+        toast(parent === undefined ? `${o.name} is grouped automatically again` : head ? `${o.name} now groups with ${head.name}` : `${o.name} is now on its own`);
+      },
+
+      async findSandboxParents() {
+        const st = ref.current;
+        if (st.settings.groupBy !== 'org') return;
+        const placed = (o: Org) => {
+          const l = linkOf(o, st.orgs, st.settings.orgFamilies, st.sandboxLinks);
+          return l.via === 'manual' || (!!l.parent && !/^(domain|hub):/.test(l.parent));
+        };
+        if (!st.orgs.some((o) => o.kind === 'sandbox' && o.orgId && !placed(o))) return;
+        // Developer Edition orgs have no sandboxes, unless the person filed a production org there.
+        const asked = askedSandboxes.current;
+        const prods = st.orgs.filter((o) => (o.kind === 'prod' || o.detectedKind === 'prod') && !asked.has(o.username) && !['expired', 'relogin', 'down', 'signing'].includes(o.status));
+        await Promise.all(
+          prods.map(async (p) => {
+            asked.add(p.username);
+            try {
+              const r = await b().orgSandboxes(p.target);
+              record(r);
+              const ids = parseSandboxes(r.result);
+              if (ids.length) set((prev) => ({ sandboxLinks: { ...prev.sandboxLinks, ...Object.fromEntries(ids.map((id) => [id, p.username])) } }));
+            } catch {
+              // Quiet: the user may not be allowed to see sandboxes, or the org isn't reachable now.
+            }
+          }),
+        );
       },
 
       async toggleDefault(o) {

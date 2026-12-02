@@ -67,6 +67,7 @@ Shortcuts are shown for macOS. On Windows, use Ctrl for ⌘, Alt for ⌥ and Ent
 ### Connections
 
 - **Every org in one list**, grouped into Production, Developer orgs, Sandboxes and Scratch orgs. Each shows whether it's connected, needs sign-in, expires soon, expired, can't be reached or hasn't been used in a while.
+- **Group by org** to see each production org with its sandboxes and the scratch orgs it made as a Dev Hub. sfDesk matches them by My Domain, by username and by the production org's own list of sandboxes, and you can move a connection to another family in its details.
 - **Add a connection** with the **+** button. You sign in on Salesforce's own page in your browser, so your password never touches sfDesk.
 - **Open an org**, its Setup or a private window with one click. Rename, sign out of several orgs at once, and clear out expired scratch orgs.
 - **Choose the active connection** for sfDesk's pages from the top of the sidebar: type a few letters to find it and press ↵. It's separate from the sf CLI's default org, which you can also set with a switch.
@@ -297,6 +298,7 @@ To work on the interface without building the app, run `npm run dev` and open ht
 | `?firstrun=1` | Start as if the Salesforce CLI isn't installed |
 | `?empty=1` | Start with no connections |
 | `?cmds=1` | Start with *Show sf commands* on |
+| `?group=org` | Start with Connections grouped by org (`type`, `org` or `none`) |
 
 Checks:
 

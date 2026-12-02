@@ -103,6 +103,9 @@ Needs two published releases, N and N+1.
       production org, a sandbox, a Developer Edition org and a scratch org.
 - [ ] Export and import connections, with and without sign-ins, between two
       computers.
+- [ ] Group by org: a production org lists its sandboxes and the scratch orgs
+      its Dev Hub made; a sandbox signed in as another user still joins its
+      production org; moving a connection in its details sticks after a restart.
 - [ ] Query, GraphQL and Apex on each kind of org. A production org asks before
       Apex runs even when its category in sfDesk is changed to Developer.
 - [ ] Record panel: open a record from Query and from GraphQL results, follow a

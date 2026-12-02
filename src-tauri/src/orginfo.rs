@@ -206,6 +206,43 @@ pub fn newest_release(result: &Value) -> Value {
 }
 
 // ---------------------------------------------------------------------------
+// Sandboxes
+// ---------------------------------------------------------------------------
+
+/// A production org's sandboxes, newest copy first. sf asks the same table when it
+/// works out which production org a sandbox came from.
+const SANDBOXES: &str = "SELECT SandboxName, SandboxOrganization, Status FROM SandboxProcess \
+                         ORDER BY CreatedDate DESC LIMIT 2000";
+
+/// The org IDs of a production org's sandboxes, so Connections can group them with
+/// it. Only reads. Orgs without sandboxes, or users who may not see them, fail.
+#[tauri::command]
+pub async fn org_sandboxes(state: State<'_, AppState>, target: String) -> R<sf::Ran> {
+    let t = sf::check_target(&target)?;
+    let s = get_sf(&state).await?;
+    let started = Instant::now();
+    let rows = query(&s, &t, SANDBOXES, true, QUICK).await?;
+    Ok(ran(
+        shown_query(&t, SANDBOXES, true),
+        started,
+        json!({ "records": sandbox_rows(&rows) }),
+    ))
+}
+
+/// `[{SandboxName, SandboxOrganization, Status}]` with nothing else from the records.
+fn sandbox_rows(rows: &[Value]) -> Vec<Value> {
+    rows.iter()
+        .map(|r| {
+            json!({
+                "SandboxName": text(r, "SandboxName"),
+                "SandboxOrganization": text(r, "SandboxOrganization"),
+                "Status": text(r, "Status"),
+            })
+        })
+        .collect()
+}
+
+// ---------------------------------------------------------------------------
 // Limits
 // ---------------------------------------------------------------------------
 
@@ -589,6 +626,19 @@ mod tests {
             ]
         );
         assert_eq!(out[0]["users"], 120);
+    }
+
+    #[test]
+    fn keeps_only_sandbox_fields() {
+        let rows = vec![json!({
+            "attributes": {"type": "SandboxProcess"},
+            "SandboxName": "uat", "SandboxOrganization": "00D7a00000UatXY", "Status": "Completed", "Extra": 1
+        })];
+        let out = sandbox_rows(&rows);
+        assert_eq!(
+            out[0],
+            json!({"SandboxName": "uat", "SandboxOrganization": "00D7a00000UatXY", "Status": "Completed"})
+        );
     }
 
     #[test]
