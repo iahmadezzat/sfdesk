@@ -42,9 +42,15 @@ https://github.com/user-attachments/assets/ce7468d3-2e1e-4372-8e1a-37ffcb58dee3
 Not sure which Mac you have? Apple menu → About This Mac: "Apple M…" means Apple silicon.
 <!-- download:end -->
 
+On a Mac you can also install it with [Homebrew](https://brew.sh):
+
+```sh
+brew install --cask iahmadezzat/tap/sfdesk
+```
+
 The Mac app is signed and notarized, so it opens without a warning. The Windows installers aren't code-signed yet, so the first time Windows may show a SmartScreen notice: choose **More info**, then **Run anyway**.
 
-The app updates itself: it checks once a day, or whenever you press **Check for updates** in the About window (ⓘ in the sidebar) or ⌘K.
+The app updates itself: it checks once a day, or whenever you press **Check for updates** in the About window (ⓘ in the sidebar) or ⌘K. That includes copies installed with Homebrew, so `brew upgrade` leaves sfDesk alone.
 
 ## What it does
 
@@ -337,6 +343,7 @@ cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings &
 | `src-tauri/src/guard.rs` | Checks with the org itself whether it is production before Apex runs |
 | `src-tauri/src/install.rs` | First-run download and signature check of the CLI installer |
 | `src-tauri/src/net.rs` | The few web requests sfDesk makes itself: the CLI's latest version and its installer |
+| `scripts/` | Release helpers: the updater's `latest.json`, the Homebrew cask and this README's automatic sections |
 | `docs/` | The release test plan and the screenshots in this README |
 | `.github/workflows/` | Checks, releases and this README's automatic sections |
 
@@ -348,6 +355,7 @@ Releases are automatic:
 2. A release pull request keeps itself up to date with the next version number and the changelog.
 3. Merging it tags the version and builds signed installers for macOS and Windows into a draft release.
 4. Only when every installer built and the update file covers every platform is the release published, and the Download and What's new sections above refreshed. A failed build leaves a draft nobody sees, so the app keeps offering the last good version.
+5. The Homebrew cask in [iahmadezzat/homebrew-tap](https://github.com/iahmadezzat/homebrew-tap) is rewritten for the new version, with the checksums of both Mac disk images.
 
 Before a release that changes installing, updating or signing, work through [docs/release-testing.md](docs/release-testing.md) on real computers.
 
@@ -364,6 +372,7 @@ Add these in **Settings → Secrets and variables → Actions**:
 | `APPLE_CERTIFICATE_PASSWORD` | The .p12 export password |
 | `APPLE_SIGNING_IDENTITY` | For example `Developer ID Application: Your Name (TEAMID)` |
 | `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID` | For notarization. `APPLE_PASSWORD` is an app-specific password from appleid.apple.com. |
+| `HOMEBREW_TAP_DEPLOY_KEY` | The private half of a deploy key that can write to the `homebrew-tap` repository and nothing else, so releases can update the cask. Make one with `ssh-keygen -t ed25519 -N "" -C "sfdesk releases" -f sfdesk-tap`, add `sfdesk-tap.pub` under the tap's **Settings → Deploy keys** with **Allow write access**, paste `sfdesk-tap` into this secret, then delete both files. |
 
 Windows installers are not code-signed yet, so Windows shows a SmartScreen notice the first time. Adding a code-signing certificate later needs only new secrets and a line in the release workflow.
 

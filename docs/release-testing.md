@@ -54,6 +54,10 @@ machine, for the first-run steps.
       and in the taskbar and Start menu (Windows). A `tauri dev` run shows a blank
       icon in Stage Manager; that's expected, it has no app bundle.
 - [ ] Uninstall works and leaves the Salesforce CLI and its sign-ins alone.
+- [ ] The release's **Update the Homebrew cask** job passed, and the tap's own
+      check installed the new version on Apple silicon and Intel. On a Mac,
+      `brew install --cask iahmadezzat/tap/sfdesk` installs it and
+      `brew uninstall --cask sfdesk` removes it.
 
 ### 2. First run without the Salesforce CLI
 
