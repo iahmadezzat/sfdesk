@@ -15,6 +15,8 @@ describe('homebrew-cask', () => {
     expect(cask).toContain('arch arm: "aarch64", intel: "x64"');
     // The app updates itself, so brew upgrade leaves it alone.
     expect(cask).toContain('auto_updates true');
+    // Homebrew reads a bare macOS name as the oldest version the app runs on.
+    expect(cask).toContain('depends_on macos: :monterey');
     expect(cask.endsWith('end\n')).toBe(true);
   });
 
