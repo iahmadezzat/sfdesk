@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.5](https://github.com/iahmadezzat/sfdesk/compare/v0.2.4...v0.2.5) (2026-12-03)
+
+
+### Features
+
+* list waiting deployments after the running one, with progress rings ([#23](https://github.com/iahmadezzat/sfdesk/issues/23)) ([89fa7aa](https://github.com/iahmadezzat/sfdesk/commit/89fa7aa4f1375291c94974102040ee99a250b15c))
+
 ## [0.2.4](https://github.com/iahmadezzat/sfdesk/compare/v0.2.3...v0.2.4) (2026-12-02)
 
 
