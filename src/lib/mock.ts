@@ -125,6 +125,7 @@ export function mockBackend(): Backend {
   const ignoredFiles = new Set<string>();
   let analyzerInstalled = false;
   let buildChecks = 0;
+  let reportChecks = 0;
   let compareStop = false;
   let retrieveStop = false;
   /** Waits like sf would, and stops with "Cancelled." when `stopped` says so. */
@@ -876,6 +877,8 @@ export function mockBackend(): Backend {
     },
     async packageBuildReport(hub, id) {
       await wait(250);
+      // ?builds=flaky: the first try of each pair fails too.
+      if (params().get('builds') === 'flaky' && ++reportChecks % 2 === 1) fail('Socket closed before the connection was established');
       return { command: `sf package version create report --package-create-request-id ${id} --target-dev-hub ${hub} --json`, ms: 250, result: mockBuildReport(id) };
     },
     async packageBuild(input) {

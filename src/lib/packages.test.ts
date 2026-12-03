@@ -61,6 +61,7 @@ describe('versions', () => {
     expect(noCoverageReason(version({ coverage: null, coveragePassed: null }), true).why).toMatch(/org-dependent/);
     expect(noCoverageReason(version({ coverage: null, coveragePassed: null })).why).toMatch(/without code coverage/);
     expect(noCoverageReason(version({ coverage: null, coveragePassed: true })).text).toBe('–');
+    expect(noCoverageReason(version({ released: true, coverage: null, coveragePassed: null })).why).not.toMatch(/To release/);
   });
 
   it('reads sf times: versions in UTC, builds in local time', () => {
@@ -152,6 +153,17 @@ describe('packages, builds and installs', () => {
     expect(later.validating.map((b) => b.id)).toEqual(['08cA']);
     expect(later.ended.map((b) => b.id)).toEqual(['08cB']);
     expect(later.next[0].versionId).toBe('04tX');
+    // A failure from the list has no errors yet: the report has to be read.
+    expect(later.ended[0]).toMatchObject({ errorsPending: true, afterValidation: false });
+    // Once validation ends, the build says it was validated afterwards, so it isn't
+    // told as "built" twice or "didn't build" when validation fails.
+    const passed = mergeBuilds(later.next, [normalizeBuild({ id: '08cA', status: 'Success', versionId: '04tX', version: '2.5.0.1' })], 'hub');
+    expect(passed.ended[0]).toMatchObject({ id: '08cA', afterValidation: true, errorsPending: false });
+    const failedLater = mergeBuilds(later.next, [normalizeBuild({ id: '08cA', status: 'Error', versionId: '04tX' })], 'hub');
+    expect(failedLater.ended[0]).toMatchObject({ afterValidation: true, errorsPending: true });
+    // First seen while validating.
+    const seen = mergeBuilds([], [normalizeBuild({ id: '08cE', status: 'PerformingValidations', versionId: '04tY' })], 'hub');
+    expect(seen.next[0].afterValidation).toBe(true);
   });
 
   it('words build steps for people', () => {

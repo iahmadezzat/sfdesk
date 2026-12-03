@@ -166,18 +166,22 @@ export function PackagesView({ visible }: { visible: boolean }) {
     [hub?.username],
   );
 
+  // Quiet reads (after a build ends) leave the spinner, the errors and the last-command
+  // bar alone, and keep what's shown when they fail.
   const loadVersions = useCallback(
-    async (id: string) => {
+    async (id: string, quiet = false) => {
       if (!hub) return;
-      setLoadingVersions(id);
-      setVersionsError(null);
+      if (!quiet) {
+        setLoadingVersions(id);
+        setVersionsError(null);
+      }
       try {
-        const r = await act.tool(hub, `sf package version list --target-dev-hub ${hub.target} --packages ${id} --verbose --json`, (b, target) => b.packageVersions(target, id));
+        const r = await act.tool(hub, `sf package version list --target-dev-hub ${hub.target} --packages ${id} --verbose --json`, (b, target) => b.packageVersions(target, id), quiet);
         setVersions((p) => ({ ...p, [id]: normalizeVersions(r.result) }));
       } catch (e) {
-        setVersionsError(e);
+        if (!quiet) setVersionsError(e);
       } finally {
-        setLoadingVersions((p) => (p === id ? null : p));
+        if (!quiet) setLoadingVersions((p) => (p === id ? null : p));
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -197,6 +201,8 @@ export function PackagesView({ visible }: { visible: boolean }) {
   orgsRef.current = s.orgs;
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
+  const pickedRef = useRef(picked);
+  pickedRef.current = picked;
   const looked = useRef<Record<string, number>>({});
   const reading = useRef(new Set<string>());
   const retry = useRef<Record<string, { misses: number; at: number }>>({});
@@ -233,30 +239,61 @@ export function PackagesView({ visible }: { visible: boolean }) {
         const { [who]: _, ...rest } = p;
         return rest;
       });
-      const { ended, validating } = mergeBuilds(buildsRef.current, list, who);
+      const { next, ended, validating } = mergeBuilds(buildsRef.current, list, who);
       setBuilds((p) => mergeBuilds(p, list, who).next);
-      const nameOf = (b: Followed) => b.packageName || packagesRef.current?.list.find((x) => x.id === b.packageId)?.name || 'The package';
+      buildsRef.current = next;
+      const nameOf = (b: Followed) => `${b.packageName || packagesRef.current?.list.find((x) => x.id === b.packageId)?.name || 'The package'}${b.version ? ` ${b.version}` : ''}`;
+      // The open package reads its versions again; another one's are read when it's opened.
       const refresh = (b: Followed) => {
-        if (b.packageId && hubRef.current === who) loadVersionsRef.current(b.packageId);
+        const id = b.packageId;
+        if (!id || hubRef.current !== who) return;
+        if (pickedRef.current === id) loadVersionsRef.current(id, true);
+        else
+          setVersions((p) => {
+            if (!(id in p)) return p;
+            const { [id]: _, ...rest } = p;
+            return rest;
+          });
       };
       for (const b of validating) {
-        act.toast(`${nameOf(b)} ${b.version ?? ''} is built. Salesforce is still validating it; you can install it for testing now.`.replace(/\s+is built/, ' is built'));
+        act.toast(`${nameOf(b)} is built. Salesforce is still validating it; you can install it for testing now.`);
         refresh(b);
       }
       for (const b of ended) {
-        if (b.status === 'Success') act.toast(`${nameOf(b)} ${b.version ?? ''} is built`.replace(/\s+is built/, ' is built'));
-        else {
-          act.toast(`${nameOf(b)} didn’t build. The errors are on its page in Packages.`, 'error');
-          // Only the report has a failed build's errors.
-          act
-            .tool(org, `sf package version create report --package-create-request-id ${b.id} --target-dev-hub ${org.target} --json`, (be, target) => be.packageBuildReport(target, b.id), true)
-            .then((r) => {
-              const errors = normalizeBuild(r.result).errors;
-              if (errors.length) setBuilds((p) => p.map((x) => (x.id === b.id ? { ...x, errors } : x)));
-            })
-            .catch(() => {});
-        }
+        if (b.status === 'Success') act.toast(b.afterValidation ? `${nameOf(b)} passed validation, so it can be released.` : `${nameOf(b)} is built`);
+        else act.toast(`${nameOf(b)} ${b.afterValidation ? 'failed validation' : 'didn’t build'}. The errors are on its page in Packages.`, 'error');
         refresh(b);
+      }
+      const now = Date.now();
+      for (const b of next) if (b.errorsPending && b.hub === who && (!b.errorsMissed || now >= (b.errorsNextAt ?? 0))) readErrors(org, b);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+
+  /**
+   * A failed build's errors: only its report has them. A read that fails is tried
+   * again later (see the loop below) until it works or the card is dismissed.
+   */
+  const fetchingErrors = useRef(new Set<string>());
+  const readErrors = useCallback(
+    async (org: Org, b: Followed) => {
+      if (fetchingErrors.current.has(b.id)) return;
+      fetchingErrors.current.add(b.id);
+      try {
+        const r = await act.tool(org, `sf package version create report --package-create-request-id ${b.id} --target-dev-hub ${org.target} --json`, (be, target) => be.packageBuildReport(target, b.id), true);
+        const errors = normalizeBuild(r.result).errors;
+        setBuilds((p) => p.map((x) => (x.id === b.id ? { ...x, errors: errors.length ? errors : x.errors, errorsPending: false, errorsMissed: 0 } : x)));
+      } catch {
+        setBuilds((p) =>
+          p.map((x) => {
+            if (x.id !== b.id) return x;
+            const missed = (x.errorsMissed ?? 0) + 1;
+            return { ...x, errorsMissed: missed, errorsNextAt: Date.now() + Math.min(POLL_MS * 2 ** missed, RETRY_MAX_MS) };
+          }),
+        );
+      } finally {
+        fetchingErrors.current.delete(b.id);
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -291,9 +328,14 @@ export function PackagesView({ visible }: { visible: boolean }) {
         const org = orgsRef.current.find((o) => o.username === who);
         if (org) readBuilds(org);
       }
+      for (const b of buildsRef.current) {
+        if (!b.errorsPending || !b.errorsMissed || now < (b.errorsNextAt ?? 0)) continue;
+        const org = orgsRef.current.find((o) => o.username === b.hub);
+        if (org) readErrors(org, b);
+      }
     }, POLL_MS);
     return () => window.clearInterval(id);
-  }, [readBuilds]);
+  }, [readBuilds, readErrors]);
 
   useEffect(() => {
     if (visible && picked && !versions[picked] && loadingVersions !== picked) loadVersions(picked);
@@ -633,6 +675,30 @@ function PackageDetail({
   const live = show === 'released' ? [] : running;
   const validating = new Set(builds.filter((b) => buildValidating(b) && b.versionId).map((b) => b.versionId as string));
   const failed = builds.filter((b) => b.status === 'Error');
+  // Builds show while versions are still being read, or couldn't be.
+  const table = (withVersions: boolean) =>
+    !withVersions && !live.length ? null : (
+      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5 }}>
+        <thead>
+          <tr style={{ position: 'sticky', top: 0, zIndex: 1, background: t.dlgFootSticky }}>
+            {['Version', 'Status', 'Coverage', 'Built', ...(showId ? ['Version ID'] : []), ''].map((h, i) => (
+              <th key={i} scope="col" style={{ padding: '7px 10px', borderBottom: `1px solid ${t.divider}`, textAlign: 'left', fontSize: 11.5, fontWeight: 600, color: t.text2, whiteSpace: 'nowrap', textTransform: 'uppercase', letterSpacing: '0.04em', paddingLeft: i === 0 ? 16 : 10 }}>
+                {h}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {live.map((b) => (
+            <BuildRow key={b.id} b={b} hub={hub} typical={typicalBuildSeconds(all, b.skipped)} showId={showId} behind={behind} />
+          ))}
+          {withVersions &&
+            shown.map((v) => (
+              <VersionRow key={v.versionId} v={v} active={active} showId={showId} orgDependent={pkg.orgDependent} validating={validating.has(v.versionId)} onPromote={() => onPromote(v)} onInstall={() => onInstall(v)} />
+            ))}
+        </tbody>
+      </table>
+    );
   return (
     <div ref={boxRef} style={{ flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column', borderRadius: t.cardRadius, border: `1px solid ${t.divider}`, overflow: 'hidden' }}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: '14px 16px', borderBottom: `1px solid ${t.divider}` }}>
@@ -706,36 +772,24 @@ function PackageDetail({
 
       <div style={{ flex: '1 1 auto', minHeight: 0, overflow: 'auto', borderTop: `1px solid ${t.divider}` }}>
         {error !== null && !versions ? (
-          <div style={{ padding: 12 }}>
-            <RunError error={error} org={hub} />
-          </div>
+          <>
+            {table(false)}
+            <div style={{ padding: 12 }}>
+              <RunError error={error} org={hub} />
+            </div>
+          </>
         ) : !versions ? (
-          <span role="status" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: 14, fontSize: 12.5, color: t.text2 }}>
-            <Spinner size={12} />
-            Reading versions and their code coverage…
-          </span>
+          <>
+            {table(false)}
+            <span role="status" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: 14, fontSize: 12.5, color: t.text2 }}>
+              <Spinner size={12} />
+              Reading versions and their code coverage…
+            </span>
+          </>
         ) : !shown.length && !live.length ? (
           <div style={{ padding: '28px 16px', textAlign: 'center', fontSize: 13, color: t.text2 }}>{all.length ? 'No versions here.' : 'No versions yet. Build the first one from your project.'}</div>
         ) : (
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5 }}>
-            <thead>
-              <tr style={{ position: 'sticky', top: 0, zIndex: 1, background: t.dlgFootSticky }}>
-                {['Version', 'Status', 'Coverage', 'Built', ...(showId ? ['Version ID'] : []), ''].map((h, i) => (
-                  <th key={i} scope="col" style={{ padding: '7px 10px', borderBottom: `1px solid ${t.divider}`, textAlign: 'left', fontSize: 11.5, fontWeight: 600, color: t.text2, whiteSpace: 'nowrap', textTransform: 'uppercase', letterSpacing: '0.04em', paddingLeft: i === 0 ? 16 : 10 }}>
-                    {h}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {live.map((b) => (
-                <BuildRow key={b.id} b={b} hub={hub} typical={typicalBuildSeconds(all, b.skipped)} showId={showId} behind={behind} />
-              ))}
-              {shown.map((v) => (
-                <VersionRow key={v.versionId} v={v} active={active} showId={showId} orgDependent={pkg.orgDependent} validating={validating.has(v.versionId)} onPromote={() => onPromote(v)} onInstall={() => onInstall(v)} />
-              ))}
-            </tbody>
-          </table>
+          table(true)
         )}
       </div>
     </div>
@@ -752,7 +806,7 @@ function BuildCard({ b, onDismiss }: { b: Followed; onDismiss: () => void }) {
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         <TriangleAlert size={15} strokeWidth={2} aria-hidden />
         <span style={{ flex: 1, minWidth: 0 }}>
-          <strong style={{ fontWeight: 600 }}>{b.requested ? `${b.requested} didn’t build` : 'A new version didn’t build'}</strong>
+          <strong style={{ fontWeight: 600 }}>{b.afterValidation ? `${b.version ?? 'The new version'} failed validation` : b.requested ? `${b.requested} didn’t build` : 'A new version didn’t build'}</strong>
           <span style={{ opacity: 0.85 }}>
             {b.tag ? ` · tag ${b.tag}` : ''}
             {started !== null ? ` · started ${ago(new Date(started).toISOString())}` : ''}
@@ -760,6 +814,12 @@ function BuildCard({ b, onDismiss }: { b: Followed; onDismiss: () => void }) {
         </span>
         <CloseButton onClick={onDismiss} label="Dismiss" />
       </div>
+      {b.errorsPending && !b.errors.length && (
+        <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: t.text }}>
+          <Spinner size={10} />
+          {b.errorsMissed ? 'Couldn’t reach Salesforce for its errors just now. Trying again…' : 'Reading Salesforce’s errors…'}
+        </span>
+      )}
       {b.errors.length > 0 && (
         <ul style={{ margin: 0, paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 2, fontSize: 12, lineHeight: 1.45, color: t.text, userSelect: 'text', WebkitUserSelect: 'text' }}>
           {b.errors.slice(0, 12).map((e, i) => (

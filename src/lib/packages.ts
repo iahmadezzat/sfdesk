@@ -230,6 +230,13 @@ export interface Followed extends BuildInfo {
   requested: string | null;
   versionName: string | null;
   skipped: boolean | null;
+  /** It was built with async validation: the version existed while Salesforce validated it. */
+  afterValidation?: boolean;
+  /** It failed, and its errors (only its report has them) aren't read yet. */
+  errorsPending?: boolean;
+  /** Failed reads of those errors, and when to try again. */
+  errorsMissed?: number;
+  errorsNextAt?: number;
 }
 
 /**
@@ -248,14 +255,24 @@ export function mergeBuilds(prev: Followed[], list: BuildInfo[], hub: string): {
     const i = next.findIndex((x) => x.id === b.id);
     if (i < 0) {
       if (!buildDone(b)) {
-        next.push({ ...b, hub, requested: null, versionName: null, skipped: null });
+        next.push({ ...b, hub, requested: null, versionName: null, skipped: null, afterValidation: buildValidating(b) });
         changed = true;
       }
       continue;
     }
     const was = next[i];
     if (was.status === b.status && was.versionId === b.versionId) continue;
-    const now: Followed = { ...was, ...b, hub: was.hub, packageId: was.packageId ?? b.packageId, packageName: was.packageName ?? b.packageName, errors: b.errors.length ? b.errors : was.errors };
+    const errors = b.errors.length ? b.errors : was.errors;
+    const now: Followed = {
+      ...was,
+      ...b,
+      hub: was.hub,
+      packageId: was.packageId ?? b.packageId,
+      packageName: was.packageName ?? b.packageName,
+      errors,
+      afterValidation: was.afterValidation || buildValidating(was) || buildValidating(b),
+      errorsPending: b.status === 'Error' && !errors.length,
+    };
     next[i] = now;
     changed = true;
     if (buildDone(now) && !buildDone(was)) ended.push(now);
@@ -312,6 +329,7 @@ export function noCoverageReason(v: VersionInfo, orgDependent = false): { text: 
   if (v.validationSkipped) return { text: 'Not validated', why: 'Built with validation skipped, so Salesforce didn’t check dependencies or metadata, or work out code coverage. It can be tested, but never released.' };
   if (orgDependent) return { text: '–', why: 'Salesforce doesn’t work out code coverage for org-dependent packages. They can be released without it.' };
   if (v.coveragePassed === true) return { text: '–', why: 'Passed the code coverage check.' };
+  if (v.released) return { text: '–', why: 'No code coverage recorded for this version.' };
   return { text: '–', why: 'Built without code coverage. To release a version, build it with code coverage on.' };
 }
 
