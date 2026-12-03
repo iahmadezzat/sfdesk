@@ -7,10 +7,10 @@ import { blockComments, deleteLines, duplicate, indentLines, moveLines, narrow, 
  */
 function parse(marked: string): { text: string; start: number; end: number } {
   const caret = marked.indexOf('|');
-  if (caret >= 0) return { text: marked.replace('|', ''), start: caret, end: caret };
+  if (caret >= 0) return { text: marked.slice(0, caret) + marked.slice(caret + 1), start: caret, end: caret };
   const start = marked.indexOf('[');
-  const end = marked.indexOf(']') - 1;
-  return { text: marked.replace('[', '').replace(']', ''), start, end };
+  const close = marked.indexOf(']');
+  return { text: marked.slice(0, start) + marked.slice(start + 1, close) + marked.slice(close + 1), start, end: close - 1 };
 }
 
 /** The text after an edit, with its selection marked the same way. */
