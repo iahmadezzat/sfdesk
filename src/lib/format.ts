@@ -2,7 +2,10 @@
 // changes spacing, line breaks and the case of SOQL keywords: quoted values,
 // comments and names are kept exactly as written.
 
-import { oneLine, splitTopLevel } from './soql';
+import { oneLine, soqlComments, splitTopLevel } from './soql';
+
+/** Format leaves this text as it is, for the reason in the message (shown to the person). */
+export class CantFormat extends Error {}
 
 // ---------------------------------------------------------------------------
 // SOQL
@@ -59,6 +62,8 @@ const keywordCase = (p: Piece) => (p.word && !p.afterDot && SOQL_KEYWORDS.has(p.
  * lines. Subqueries in the field list are laid out the same way, indented.
  */
 export function formatSoql(q: string, indent = ''): string {
+  // Laid out on new lines, a // comment would lose its place or hide the text after it.
+  if (soqlComments(q).length) throw new CantFormat('Format leaves a query with // comments as it is, so no comment gets lost.');
   const line = oneLine(q);
   if (!line) return q;
   const ps = pieces(line);

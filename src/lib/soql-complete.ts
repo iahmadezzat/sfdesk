@@ -2,7 +2,7 @@
 // (an object, a field of the FROM object or of a related one, a child
 // relationship, a keyword, a picklist value) from the text around it.
 
-import { sortFields, type FieldInfo, type ObjectInfo } from './soql';
+import { soqlComments, sortFields, type FieldInfo, type ObjectInfo } from './soql';
 import { DATE_LITERALS, DATE_N } from './soql-lint';
 
 export type SuggestKind = 'field' | 'relationship' | 'object' | 'child' | 'keyword' | 'function' | 'value' | 'variable' | 'class' | 'method';
@@ -68,6 +68,10 @@ function tokenize(text: string): Tok[] {
     const c = text[i];
     if (/\s/.test(c)) {
       i++;
+    } else if (c === '/' && text[i + 1] === '/') {
+      // A comment, taken out before the query runs.
+      const eol = text.indexOf('\n', i);
+      i = eol < 0 ? text.length : eol;
     } else if (/[A-Za-z_]/.test(c)) {
       let j = i + 1;
       while (j < text.length && /[A-Za-z0-9_]/.test(text[j])) j++;
@@ -153,6 +157,8 @@ interface Scope {
 }
 
 export function completeSoql(text: string, caret: number, opts: CompleteOptions): Completion | null {
+  // Nothing to suggest inside a comment.
+  if (soqlComments(text).some((c) => c.from < caret && caret <= c.to)) return null;
   const toks = tokenize(text);
   const need = new Set<string>();
   let loading: string | null = null;

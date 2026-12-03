@@ -1,9 +1,12 @@
 // A plain-text code editor (a textarea) with optional line numbers, Tab and
-// Enter indentation, ⌘↵ to run, and an autocomplete list at the caret.
+// Enter indentation, ⌘↵ to run, an autocomplete list at the caret, and line
+// editing as in IntelliJ: ⌘/ comments lines, ⌘D duplicates, ⌥⇧↑/↓ moves lines.
 
 import { Box, Calendar, CircleX, Code, Copy, Fingerprint, Hash, Key, Layers, Link2, List, Package, Quote, Sigma, SquareFunction, ToggleLeft, TriangleAlert, Type, Braces, Variable, WandSparkles, type LucideIcon } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { codePalette, codeVars } from '../lib/code-themes';
+import { deleteLines, duplicate, indentLines, lineStart, moveLines, narrow, outdentLines, toggleBlockComment, toggleLineComment, type LineEdit } from '../lib/editing';
+import { CantFormat } from '../lib/format';
 import { highlightHtml, MAX_HIGHLIGHT, type Lang } from '../lib/highlight';
 import type { Completion, Suggestion } from '../lib/soql-complete';
 import { useStore } from '../state/store';
@@ -121,8 +124,8 @@ function caretPoint(ta: HTMLTextAreaElement, pos: number): { top: number; left: 
   return point;
 }
 
-/** Inserts text the way typing does, so Undo works. */
-function insertText(ta: HTMLTextAreaElement, from: number, to: number, text: string, fallback: (v: string) => void) {
+/** Inserts text the way typing does, so Undo works. `select` is the selection after it (else the caret goes after the text). */
+function insertText(ta: HTMLTextAreaElement, from: number, to: number, text: string, fallback: (v: string) => void, select?: [number, number]) {
   ta.focus();
   ta.setSelectionRange(from, to);
   let ok = false;
@@ -132,11 +135,21 @@ function insertText(ta: HTMLTextAreaElement, from: number, to: number, text: str
   } catch {
     ok = false;
   }
-  if (!ok) {
+  const [s, e] = select ?? [from + text.length, from + text.length];
+  if (ok) {
+    if (select) ta.setSelectionRange(s, e);
+  } else {
     fallback(ta.value.slice(0, from) + text + ta.value.slice(to));
-    requestAnimationFrame(() => ta.setSelectionRange(from + text.length, from + text.length));
+    requestAnimationFrame(() => ta.setSelectionRange(s, e));
   }
 }
+
+/** The comment marks each language has: SOQL has none in Salesforce, so sfDesk takes // lines out before a query runs. */
+const COMMENTS: Record<Lang, { line: string; block: boolean }> = {
+  apex: { line: '//', block: true },
+  soql: { line: '//', block: false },
+  graphql: { line: '#', block: false },
+};
 
 export function CodeEditor({ id, label, value, onChange, onRun, placeholder, height, indent, lineNumbers, markLine, noWrap, complete, onNeed, opensOn, editorRef, toolbar, format, copyWhat, problems, problemsNote, onSave, lang, style }: Props) {
   const { t, a, dark, selBg, mac, tone } = useUi();
@@ -227,8 +240,9 @@ export function CodeEditor({ id, label, value, onChange, onRun, placeholder, hei
     let next: string;
     try {
       next = format(value);
-    } catch {
-      act.toast("Couldn't format this", 'error');
+    } catch (e) {
+      if (e instanceof CantFormat) act.toast(e.message);
+      else act.toast("Couldn't format this", 'error');
       return;
     }
     if (next === value) return;
@@ -237,6 +251,17 @@ export function CodeEditor({ id, label, value, onChange, onRun, placeholder, hei
     el.setSelectionRange(0, 0);
     el.scrollTop = 0;
   };
+  /** Makes a line edit (comment, duplicate, move…) as one step that Undo takes back. */
+  const applyEdit = (el: HTMLTextAreaElement, ed: LineEdit | null) => {
+    if (!ed) return;
+    setOpen(false);
+    autoTail.current = null;
+    const { from, to, text } = narrow(el.value, ed);
+    insertText(el, from, to, text, onChange, [ed.start, ed.end]);
+    setCaret(ed.start);
+  };
+  const comments = lang ? COMMENTS[lang] : null;
+
   const copyAll = () => {
     if (!copyWhat) return;
     navigator.clipboard
@@ -410,6 +435,37 @@ export function CodeEditor({ id, label, value, onChange, onRun, placeholder, hei
               runFormat();
               return;
             }
+            // Line editing, as in IntelliJ. ⌘ is Ctrl on Windows.
+            const cmd = mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+            const { selectionStart: from, selectionEnd: to } = el;
+            // ⌘/ comments lines (Ctrl+/; the / key, or one that types /, like Shift+7 on a German keyboard).
+            if (comments && cmd && !e.altKey && (e.code === 'Slash' ? !e.shiftKey : e.key === '/')) {
+              e.preventDefault();
+              applyEdit(el, toggleLineComment(el.value, from, to, comments.line));
+              return;
+            }
+            // ⌥⌘/ (Ctrl+Shift+/) adds or takes away a block comment, in Apex only.
+            if (comments?.block && e.code === 'Slash' && (mac ? e.metaKey && e.altKey && !e.ctrlKey && !e.shiftKey : e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey)) {
+              e.preventDefault();
+              applyEdit(el, toggleBlockComment(el.value, from, to));
+              return;
+            }
+            if (cmd && !e.altKey && !e.shiftKey && e.code === 'KeyD') {
+              e.preventDefault();
+              applyEdit(el, duplicate(el.value, from, to));
+              return;
+            }
+            // ⌘⌫ deletes the line on a Mac. Windows keeps Ctrl+Y for Redo, as in other text boxes.
+            if (mac && e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && e.key === 'Backspace') {
+              e.preventDefault();
+              applyEdit(el, deleteLines(el.value, from, to));
+              return;
+            }
+            if (e.altKey && e.shiftKey && !e.metaKey && !e.ctrlKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+              e.preventDefault();
+              applyEdit(el, moveLines(el.value, from, to, e.key === 'ArrowUp' ? -1 : 1));
+              return;
+            }
             if (complete && e.key === ' ' && e.ctrlKey) {
               e.preventDefault();
               setCaret(el.selectionStart);
@@ -462,29 +518,18 @@ export function CodeEditor({ id, label, value, onChange, onRun, placeholder, hei
             if (!indent) return;
             if (e.key === 'Tab' && !e.metaKey && !e.ctrlKey && !e.altKey) {
               const { selectionStart: s0, selectionEnd: s1 } = el;
-              const lineStart = el.value.lastIndexOf('\n', s0 - 1) + 1;
-              if (e.shiftKey) {
-                // Shift+Tab takes one level of indent off the line.
-                const lead = /^ */.exec(el.value.slice(lineStart))?.[0].length ?? 0;
-                const n = Math.min(indent, lead);
-                e.preventDefault();
-                if (n) {
-                  insertText(el, lineStart, lineStart + n, '', onChange);
-                  el.setSelectionRange(Math.max(lineStart, s0 - n), Math.max(lineStart, s1 - n));
-                }
-                return;
-              }
-              if (s0 === s1) {
-                e.preventDefault();
-                insertText(el, s0, s1, ' '.repeat(indent - ((s0 - lineStart) % indent)), onChange);
-              }
+              e.preventDefault();
+              // Shift+Tab takes one level of indent off the line, or off every selected line.
+              if (e.shiftKey) applyEdit(el, outdentLines(el.value, s0, s1, indent));
+              // Tab with a selection indents every line it touches.
+              else if (s0 !== s1) applyEdit(el, indentLines(el.value, s0, s1, indent));
+              else insertText(el, s0, s1, ' '.repeat(indent - ((s0 - lineStart(el.value, s0)) % indent)), onChange);
               return;
             }
             if (e.key === '}' && !e.metaKey && !e.ctrlKey && !e.altKey) {
               // A closing brace on an empty line moves back one level.
               const s0 = el.selectionStart;
-              const lineStart = el.value.lastIndexOf('\n', s0 - 1) + 1;
-              const before = el.value.slice(lineStart, s0);
+              const before = el.value.slice(lineStart(el.value, s0), s0);
               if (s0 === el.selectionEnd && before.length >= indent && /^ +$/.test(before)) {
                 e.preventDefault();
                 insertText(el, s0 - indent, s0, '}', onChange);
@@ -494,9 +539,9 @@ export function CodeEditor({ id, label, value, onChange, onRun, placeholder, hei
             if (e.key === 'Enter' && !e.shiftKey && !e.altKey && !showList) {
               // Keep the line's indent, and add a level after an opening brace.
               const s0 = el.selectionStart;
-              const lineStart = el.value.lastIndexOf('\n', s0 - 1) + 1;
-              const lead = /^[ \t]*/.exec(el.value.slice(lineStart, s0))?.[0] ?? '';
-              const opens = /[{([]\s*$/.test(el.value.slice(lineStart, s0));
+              const line = el.value.slice(lineStart(el.value, s0), s0);
+              const lead = /^[ \t]*/.exec(line)?.[0] ?? '';
+              const opens = /[{([]\s*$/.test(line);
               e.preventDefault();
               insertText(el, s0, el.selectionEnd, `\n${lead}${opens ? ' '.repeat(indent) : ''}`, onChange);
             }

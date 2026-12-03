@@ -80,6 +80,12 @@ describe('SOQL checker', () => {
     for (const q of good) expect([q, marks(q)]).toEqual([q, []]);
   });
 
+  it('skips // comments, which sfDesk takes out before a run', () => {
+    expect(marks("// Recent ones\nSELECT Id,\n  // Nmae,, FORM\n  Name // the name\nFROM Account WHERE Name = 'https://acme.com'")).toEqual([]);
+    // A comment doesn't hide a mistake on the next line.
+    expect(marks('SELECT Id // ok\nFORM Account')[0]).toMatch(/^FORM: /);
+  });
+
   it('is quiet before the describes load, and asks for them', () => {
     const r = lintSoql('SELECT Id, Nmae, Owner.Name FROM Account', { objects: opts.objects, describe: () => undefined });
     expect(r.problems).toEqual([]);
