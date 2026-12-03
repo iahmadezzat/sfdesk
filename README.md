@@ -30,15 +30,15 @@ https://github.com/user-attachments/assets/ce7468d3-2e1e-4372-8e1a-37ffcb58dee3
 ## Download
 
 <!-- download:start -->
-**[sfDesk v0.2.4](https://github.com/iahmadezzat/sfdesk/releases/tag/v0.2.4)**, released 2026-12-02
+**[sfDesk v0.2.5](https://github.com/iahmadezzat/sfdesk/releases/tag/v0.2.5)**, released 2026-12-03
 
 | Your computer | Download |
 | --- | --- |
-| macOS, Apple silicon | [sfDesk_0.2.4_aarch64.dmg](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.4/sfDesk_0.2.4_aarch64.dmg) |
-| macOS, Intel | [sfDesk_0.2.4_x64.dmg](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.4/sfDesk_0.2.4_x64.dmg) |
-| Windows, x64 | [sfDesk_0.2.4_x64-setup.exe](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.4/sfDesk_0.2.4_x64-setup.exe) |
-| Windows, x64 (MSI) | [sfDesk_0.2.4_x64_en-US.msi](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.4/sfDesk_0.2.4_x64_en-US.msi) |
-| Windows, ARM | [sfDesk_0.2.4_arm64-setup.exe](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.4/sfDesk_0.2.4_arm64-setup.exe) |
+| macOS, Apple silicon | [sfDesk_0.2.5_aarch64.dmg](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.5/sfDesk_0.2.5_aarch64.dmg) |
+| macOS, Intel | [sfDesk_0.2.5_x64.dmg](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.5/sfDesk_0.2.5_x64.dmg) |
+| Windows, x64 | [sfDesk_0.2.5_x64-setup.exe](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.5/sfDesk_0.2.5_x64-setup.exe) |
+| Windows, x64 (MSI) | [sfDesk_0.2.5_x64_en-US.msi](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.5/sfDesk_0.2.5_x64_en-US.msi) |
+| Windows, ARM | [sfDesk_0.2.5_arm64-setup.exe](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.5/sfDesk_0.2.5_arm64-setup.exe) |
 
 Not sure which Mac you have? Apple menu → About This Mac: "Apple M…" means Apple silicon.
 <!-- download:end -->
@@ -272,16 +272,11 @@ See [SECURITY.md](SECURITY.md) for details and how to report a problem.
 ## What's new
 
 <!-- whats-new:start -->
-**v0.2.4**
+**v0.2.5**
 
 #### Features
 
-* copy the last command, or show all of it ([#21](https://github.com/iahmadezzat/sfdesk/issues/21)) ([c30acf7](https://github.com/iahmadezzat/sfdesk/commit/c30acf7c351d011cf45e6cfa0c22f33c52d76de1))
-
-
-#### Bug Fixes
-
-* open orgs on their home page, not Setup ([#20](https://github.com/iahmadezzat/sfdesk/issues/20)) ([712ff85](https://github.com/iahmadezzat/sfdesk/commit/712ff853737d9cd63d173d46cd53bae7fda46667))
+* list waiting deployments after the running one, with progress rings ([#23](https://github.com/iahmadezzat/sfdesk/issues/23)) ([89fa7aa](https://github.com/iahmadezzat/sfdesk/commit/89fa7aa4f1375291c94974102040ee99a250b15c))
 <!-- whats-new:end -->
 
 The full history is in [CHANGELOG.md](CHANGELOG.md) and on the [releases page](https://github.com/iahmadezzat/sfdesk/releases).
