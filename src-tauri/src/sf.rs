@@ -620,15 +620,18 @@ const MAX_SOQL: usize = 100_000;
 
 /// A query from the Query page, as one line. It must be a single SOQL SELECT
 /// statement: sf sends it to Salesforce's query API, which only reads data.
-/// Line breaks and runs of spaces outside quoted values become one space, so the
-/// query can be shown as the command a person would type.
+/// `//` comments outside quoted values go (to the end of their line), as
+/// Salesforce has none in SOQL. Line breaks and runs of spaces outside quoted
+/// values become one space, so the query can be shown as the command a person
+/// would type.
 pub fn check_soql(q: &str) -> Result<String, SfError> {
     let bad = |m: &str| Err(SfError::Invalid(m.to_owned()));
     let mut out = String::with_capacity(q.len());
     let mut quoted = false;
     let mut escaped = false;
     let mut space = false;
-    for c in q.trim().chars() {
+    let mut chars = q.trim().chars().peekable();
+    while let Some(c) = chars.next() {
         if quoted {
             out.push(if c.is_control() { ' ' } else { c });
             if escaped {
@@ -638,6 +641,9 @@ pub fn check_soql(q: &str) -> Result<String, SfError> {
             } else if c == '\'' {
                 quoted = false;
             }
+        } else if c == '/' && chars.peek() == Some(&'/') {
+            while chars.next_if(|&n| n != '\n').is_some() {}
+            space = true;
         } else if c.is_whitespace() || c.is_control() {
             space = true;
         } else {
@@ -1239,6 +1245,13 @@ mod tests {
             check_soql("SELECT Id FROM Account WHERE Name LIKE 'A%' AND Amount__c > 5").unwrap(),
             "SELECT Id FROM Account WHERE Name LIKE 'A%' AND Amount__c > 5"
         );
+        // Comments go; // inside a quoted value stays.
+        assert_eq!(
+            check_soql("// Recent ones\nSELECT Id,\n  // Name,\n  Phone // the main one\nFROM Account WHERE Website = 'https://acme.com' // and more\r\nLIMIT 5").unwrap(),
+            "SELECT Id, Phone FROM Account WHERE Website = 'https://acme.com' LIMIT 5"
+        );
+        assert!(check_soql("// SELECT Id FROM Account").is_err());
+        assert!(check_soql("// note\ndelete from Account").is_err());
         assert!(check_soql("").is_err());
         assert!(check_soql("   \n ").is_err());
         assert!(check_soql("SELECTId FROM Account").is_err());

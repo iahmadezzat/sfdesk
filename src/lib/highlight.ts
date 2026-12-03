@@ -86,6 +86,14 @@ function soql(text: string, i: number, out: Token[], stop: boolean): number {
       i = end;
       continue;
     }
+    // Apex takes /* */ comments inside its brackets too.
+    if (stop && ch === '/' && text[i + 1] === '*') {
+      const j = text.indexOf('*/', i + 2);
+      const end = j < 0 ? text.length : j + 2;
+      push(out, 'c', text.slice(i, end));
+      i = end;
+      continue;
+    }
     if (ch === ':' && /[A-Za-z_]/.test(text[i + 1] ?? '')) {
       const w = at(WORD, text, i + 1) ?? '';
       push(out, 'v', ':' + w);

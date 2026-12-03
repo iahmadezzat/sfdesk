@@ -125,6 +125,12 @@ describe('SOQL autocomplete', () => {
     expect(labels('SELECT FIELDS(|) FROM Account')).toEqual(['ALL', 'STANDARD', 'CUSTOM']);
   });
 
+  it('offers nothing inside a comment, and reads past comments elsewhere', () => {
+    expect(at('SELECT Id // Na|\nFROM Account')).toBeNull();
+    expect(at('SELECT Id, // FROM Contact\nNa| FROM Account')?.items[0]?.label).toBe('Name');
+    expect(at('// note\nSELECT Id FROM Account WHERE Rat|')?.items[0]?.label).toBe('Rating');
+  });
+
   it('says FROM is needed before fields can be offered', () => {
     expect(at('SELECT Na|')?.hint).toBe('Add FROM and an object to see its fields.');
     expect(labels('SELECT Own| FROM Account').slice(0, 2)).toEqual(['Owner', 'OwnerId']);

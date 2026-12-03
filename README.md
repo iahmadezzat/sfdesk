@@ -165,6 +165,7 @@ Packages are mostly for ISVs and teams that ship packages, so you can hide the p
 - **⌘K** switches connection, opens an org, goes to a page, runs an action or loads something you saved.
 - **Code colors.** Every editor colors SOQL, Apex and GraphQL. Pick the colors in Settings → Appearance: sfDesk, Visual Studio Code, GitHub, One Light and One Dark, Xcode and Solarized follow light and dark mode; Dracula, Monokai, Nord and Tokyo Night stay dark.
 - **Saved queries and scripts.** Every editor has a **Saved** menu (⌘S saves), plus **Format** (⇧⌥F) and **Copy**. Saved items work on any org and stay on your computer.
+- **Editor shortcuts, as in IntelliJ.** ⌘/ comments the line or the selected lines in and out: `//` in Apex and SOQL, `#` in GraphQL. In Apex, ⌥⌘/ (Ctrl+Shift+/ on Windows) adds a `/* */` block comment. ⌘D duplicates the line, ⌥⇧↑ and ⌥⇧↓ move lines, Tab and ⇧Tab indent every selected line, and ⌘⌫ deletes the line on macOS. Salesforce doesn't allow comments in SOQL, so sfDesk takes them out before a query runs.
 - **Updates** for sfDesk and the Salesforce CLI show as a card in the sidebar, only when there is one.
 - **First run:** if the Salesforce CLI isn't installed, sfDesk downloads Salesforce's official installer, checks its signature and runs it.
 - **See the commands if you want.** Turn on *Show sf commands* in Settings → Advanced (⇧⌘.) to see the `sf` command behind every button. The last one that ran stays at the bottom of the window, with a button to copy it and one to show all of it.

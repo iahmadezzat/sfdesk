@@ -96,6 +96,12 @@ function tokenize(text: string): Tok[] {
       i++;
       continue;
     }
+    if (c === '/' && text[i + 1] === '/') {
+      // A comment: sfDesk takes it out before the query runs.
+      const eol = text.indexOf('\n', i);
+      i = eol < 0 ? text.length : eol;
+      continue;
+    }
     if (/[A-Za-z_]/.test(c)) {
       let j = i + 1;
       while (j < text.length && /\w/.test(text[j])) j++;

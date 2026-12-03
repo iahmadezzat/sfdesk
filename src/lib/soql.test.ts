@@ -1,10 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { addRecent, resultName, flattenRecords, oneLine, parseSelect, selectedFields, soqlProblem, sortFields, sortRows, splitTopLevel, starterFields, toCsv, toTsv, toggleField, withFields, type RecentQuery } from './soql';
+import { addRecent, blankComments, resultName, flattenRecords, oneLine, parseSelect, selectedFields, soqlComments, soqlProblem, sortFields, sortRows, splitTopLevel, starterFields, toCsv, toTsv, toggleField, withFields, type RecentQuery } from './soql';
 
 describe('soql', () => {
   it('puts a query on one line like the Rust core', () => {
     expect(oneLine('  select Id,\n\tName\r\nFROM   Account  ')).toBe('select Id, Name FROM Account');
     expect(oneLine("SELECT Id FROM Account WHERE Name = 'Acme  Inc\\'s\nx'")).toBe("SELECT Id FROM Account WHERE Name = 'Acme  Inc\\'s x'");
+  });
+
+  it('takes // comments out, like the Rust core, but not // in a quoted value', () => {
+    const q = "// Recent ones\nSELECT Id,\n  // Name,\n  Phone // the main one\nFROM Account WHERE Website = 'https://acme.com' // and more\r\nLIMIT 5";
+    expect(oneLine(q)).toBe("SELECT Id, Phone FROM Account WHERE Website = 'https://acme.com' LIMIT 5");
+    expect(soqlComments(q).map((c) => q.slice(c.from, c.to))).toEqual(['// Recent ones', '// Name,', '// the main one', '// and more\r']);
+    expect(soqlComments("SELECT Id FROM Account WHERE Name = 'it\\'s // not' // but this is")).toHaveLength(1);
+    expect(blankComments('a // b\nc')).toBe('a     \nc');
+    expect(soqlProblem('// SELECT Id FROM Account')).toMatch(/Type a query/);
+    expect(soqlProblem('// Accounts\nSELECT Id FROM Account')).toBeNull();
   });
 
   it('accepts only SELECT statements', () => {
@@ -20,11 +30,22 @@ describe('soql', () => {
   });
 
   it('reads the SELECT list and object', () => {
-    expect(parseSelect('SELECT Id, Name FROM Account WHERE Name LIKE \'From %\' LIMIT 5')).toEqual({ fields: ['Id', 'Name'], object: 'Account', rest: " WHERE Name LIKE 'From %' LIMIT 5", gap: ' ' });
+    expect(parseSelect('SELECT Id, Name FROM Account WHERE Name LIKE \'From %\' LIMIT 5')).toEqual({ fields: ['Id', 'Name'], object: 'Account', rest: " WHERE Name LIKE 'From %' LIMIT 5", gap: ' ', comments: [], before: '' });
     expect(parseSelect('select Id, (select Id from Contacts) from Account')?.object).toBe('Account');
     expect(parseSelect('SELECT FromDate__c FROM Event__c')?.fields).toEqual(['FromDate__c']);
     expect(parseSelect('SELECT Id')).toBeNull();
     expect(parseSelect('UPDATE Account')).toBeNull();
+  });
+
+  it('reads past comments, and keeps them when the field list is rewritten', () => {
+    const q = '// Big ones\nSELECT Id,\n    // Name,\n    Phone\nFROM Account // not Contact\nWHERE AnnualRevenue > 5';
+    expect(parseSelect(q)).toMatchObject({ fields: ['Id', 'Phone'], object: 'Account', comments: ['// Name,'], before: '// Big ones\n' });
+    expect(selectedFields(q, 'Account')).toEqual(new Set(['id', 'phone']));
+    expect(toggleField(q, 'Account', 'Industry')).toBe('// Big ones\nSELECT Id, Phone, Industry\n// Name,\nFROM Account // not Contact\nWHERE AnnualRevenue > 5');
+    // FROM goes on a new line after a comment, or the comment would hide it.
+    expect(toggleField('SELECT Id, // Name,\nPhone FROM Account', 'Account', 'Phone')).toBe('SELECT Id\n// Name,\nFROM Account');
+    expect(parseSelect('// SELECT Id FROM Contact\nSELECT Id FROM Account')?.object).toBe('Account');
+    expect(parseSelect('SELECT Id // FROM Contact\nFROM Account')?.object).toBe('Account');
   });
 
   it('rewrites the field list and keeps the rest', () => {

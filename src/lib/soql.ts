@@ -157,15 +157,52 @@ export function isApiName(n: string): boolean {
 }
 
 /**
- * The query on one line, as the Rust core sends it: line breaks and runs of
- * spaces outside quoted values become one space.
+ * Where the // comments are, outside quoted values: from the two slashes to the
+ * end of the line. Salesforce has no comments in SOQL, so sfDesk takes them out
+ * before a query runs (here and in the Rust core's check_soql).
+ */
+export function soqlComments(q: string): { from: number; to: number }[] {
+  const out: { from: number; to: number }[] = [];
+  let quoted = false;
+  let escaped = false;
+  for (let i = 0; i < q.length; i++) {
+    const c = q[i];
+    if (quoted) {
+      if (escaped) escaped = false;
+      else if (c === '\\') escaped = true;
+      else if (c === "'") quoted = false;
+    } else if (c === "'") quoted = true;
+    else if (c === '/' && q[i + 1] === '/') {
+      const eol = q.indexOf('\n', i);
+      const to = eol < 0 ? q.length : eol;
+      out.push({ from: i, to });
+      i = to;
+    }
+  }
+  return out;
+}
+
+/** The query with its // comments turned into spaces, so every other character keeps its place. */
+export function blankComments(q: string, comments = soqlComments(q)): string {
+  let out = '';
+  let pos = 0;
+  for (const c of comments) {
+    out += q.slice(pos, c.from) + ' '.repeat(c.to - c.from);
+    pos = c.to;
+  }
+  return out + q.slice(pos);
+}
+
+/**
+ * The query on one line, as the Rust core sends it: // comments go, and line
+ * breaks and runs of spaces outside quoted values become one space.
  */
 export function oneLine(q: string): string {
   let out = '';
   let quoted = false;
   let escaped = false;
   let space = false;
-  for (const c of q.trim()) {
+  for (const c of blankComments(q.trim())) {
     const control = /[\u0000-\u001f\u007f-\u009f]/.test(c);
     if (quoted) {
       out += control ? ' ' : c;
@@ -231,10 +268,17 @@ export interface ParsedSelect {
   rest: string;
   /** The space or line break before FROM, kept when the field list is rewritten. */
   gap: string;
+  /** // comments in the SELECT list, like a field commented out. They stay when the list is rewritten. */
+  comments: string[];
+  /** Comment lines before SELECT, with a line break after them, or ''. */
+  before: string;
 }
 
 /** Reads the SELECT list and FROM object of a query, or null if it doesn't look like one. */
-export function parseSelect(q: string): ParsedSelect | null {
+export function parseSelect(query: string): ParsedSelect | null {
+  // Comments are read as spaces, so a field or FROM in one doesn't count.
+  const marks = soqlComments(query);
+  const q = blankComments(query, marks);
   const m = /^\s*select\s/i.exec(q);
   if (!m) return null;
   let depth = 0;
@@ -255,7 +299,18 @@ export function parseSelect(q: string): ParsedSelect | null {
       const list = q.slice(m[0].length, i);
       const after = /^from\s+([A-Za-z][A-Za-z0-9_]*)/i.exec(q.slice(i));
       if (!after) return null;
-      return { fields: splitTopLevel(list), object: after[1], rest: q.slice(i + after[0].length), gap: /\s*$/.exec(list)?.[0] || ' ' };
+      const head = m[0].length - 'select '.length;
+      const comments = marks.filter((c) => c.from > head && c.from < i).map((c) => query.slice(c.from, c.to));
+      const gap = /\s*$/.exec(query.slice(m[0].length, i))?.[0] || ' ';
+      return {
+        fields: splitTopLevel(list),
+        object: after[1],
+        rest: query.slice(i + after[0].length),
+        // After a comment, FROM must start a new line or the comment would hide it.
+        gap: comments.length && !gap.includes('\n') ? '\n' : gap,
+        comments,
+        before: marks.some((c) => c.from < head) ? `${query.slice(0, head).trim()}\n` : '',
+      };
     }
   }
   return null;
@@ -265,7 +320,7 @@ export function parseSelect(q: string): ParsedSelect | null {
 export function withFields(q: string, fields: string[]): string {
   const p = parseSelect(q);
   if (!p || !fields.length) return q;
-  return `SELECT ${fields.join(', ')}${p.gap}FROM ${p.object}${p.rest}`;
+  return `${p.before}SELECT ${fields.join(', ')}${p.comments.map((c) => `\n${c}`).join('')}${p.gap}FROM ${p.object}${p.rest}`;
 }
 
 /** The plain field names in a query's SELECT list for this object, lower-cased. */

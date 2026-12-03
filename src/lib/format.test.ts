@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatApex, formatGraphql, formatSoql } from './format';
+import { CantFormat, formatApex, formatGraphql, formatSoql } from './format';
 
 describe('formatSoql', () => {
   it('puts clauses on their own lines and upper-cases keywords', () => {
@@ -18,6 +18,11 @@ describe('formatSoql', () => {
     expect(formatSoql('SELECT Owner.Order FROM Account')).toBe('SELECT Owner.Order\nFROM Account');
     expect(formatSoql('  not a query  ')).toBe('  not a query  ');
     expect(formatSoql(formatSoql('select id from account where a = 1 and b = 2'))).toBe(formatSoql('select id from account where a = 1 and b = 2'));
+  });
+
+  it('leaves a query with // comments alone, so none is lost', () => {
+    expect(() => formatSoql('select id,\n// name,\nphone from account')).toThrow(CantFormat);
+    expect(formatSoql("select id from account where website = 'https://a.com'")).toBe("SELECT id\nFROM account\nWHERE website = 'https://a.com'");
   });
 });
 

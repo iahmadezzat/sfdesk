@@ -30,6 +30,14 @@ describe('highlight', () => {
     expect(of(text, 'apex', 't')).toContain('Integer');
   });
 
+  it('colors comments inside the SOQL brackets of Apex', () => {
+    const text = 'List<Account> a = [SELECT Id FROM Account /* ORDER BY Name ] */ // LIMIT 5\n LIMIT 1];\nInteger b = 1;';
+    expect(of(text, 'apex', 'c')).toEqual(['/* ORDER BY Name ] */', '// LIMIT 5']);
+    expect(of(text, 'apex', 't')).toContain('Integer');
+    // On the Query page, /* */ isn't a comment: Salesforce would refuse it.
+    expect(of('SELECT Id /* x */ FROM Account', 'soql', 'c')).toEqual([]);
+  });
+
   it('keeps brackets that index a list out of SOQL', () => {
     expect(of('Integer x = list[0]; String[] names = new String[]{};', 'apex', 'k')).toEqual(['new']);
     expect(of('set; Set<Id> ids; private Integer MAX_ROWS = 5;', 'apex', 'k')).toEqual(['set', 'private']);
