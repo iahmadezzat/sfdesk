@@ -1,22 +1,29 @@
 // The Packages page: a Dev Hub's unlocked and managed packages, their versions
-// with code coverage, building a new version from a project folder (followed
-// until it's built), releasing a version, creating a package, and installing a
-// version in the active connection.
+// with code coverage, building a new version from a project folder, versions
+// being built (from sfDesk, the command line or CI) with the step each is at,
+// releasing a version, creating a package, and installing a version in the
+// active connection.
 
 import { ArrowLeft, ChevronsUpDown, Copy, Download, Ellipsis, ExternalLink, FolderOpen, Hammer, Package, Plus, RefreshCw, Rocket, ShieldCheck, TriangleAlert } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { cleanFolder, folderName, rememberProject, type PackageDir, type Project } from '../lib/analyzer';
 import { getBackend, type BuildInput, type CreateInput, type InstallInput } from '../lib/backend';
 import {
+  BUILD_STEPS,
+  aboutMinutes,
   argProblem,
   buildDone,
   buildStatusText,
+  buildStep,
   buildTone,
+  buildValidating,
   coverageTone,
   freeFolders,
   installDone,
   installLink,
+  mergeBuilds,
   nextVersionNumber,
+  noCoverageReason,
   normalizeBuild,
   normalizeInstall,
   normalizePackages,
@@ -24,8 +31,11 @@ import {
   packagingOff,
   projectPackage,
   promoteBlocker,
+  sfTime,
+  typicalBuildSeconds,
   validVersionNumber,
   type BuildInfo,
+  type Followed,
   type InstallInfo,
   type PackageInfo,
   type VersionInfo,
@@ -36,11 +46,16 @@ import { useUi } from '../theme/theme';
 import { useWidth } from './AnalyzerResults';
 import { tilde } from './Analyzer';
 import { Footer, Modal, Note } from './Dialogs';
+import { useTick } from './Overlays';
 import { ErrorAlert, MenuButton, RunError, useCopy, useHeaderPad, useRemembered } from './Page';
 import { Badge, SearchField, Tabs, ago } from './Panels';
 import { CloseButton, CmdLine, IconButton, KindAvatar, PrimaryButton, SecondaryButton, Spinner, Switch, fieldStyle } from './ui';
 
+/** How often running builds are checked, and how long a failed check waits at most. */
 const POLL_MS = 10_000;
+const RETRY_MAX_MS = 60_000;
+/** How often the page looks for builds started elsewhere while it shows. */
+const LOOK_MS = 60_000;
 
 interface Prefs {
   hub: string | null;
@@ -73,16 +88,10 @@ export function savedProject(key: string): string | null {
 /** The Code Analyzer page's project, offered when Packages has none yet. */
 const analyzerProject = () => savedProject('sfdesk.analyzer');
 
-/** A build sfDesk follows, with what it needs to show it. */
-interface Followed extends BuildInfo {
-  hub: string;
-  packageName: string;
-}
-
-const day = (iso: string | null) => {
-  if (!iso) return '';
-  const d = new Date(iso.includes('T') ? iso : iso.replace(' ', 'T'));
-  return Number.isFinite(d.getTime()) ? d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : iso;
+/** A version's day. sf lists versions with UTC times. */
+const day = (text: string | null) => {
+  const at = sfTime(text, 'utc');
+  return at === null ? (text ?? '') : new Date(at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 };
 
 export function PackagesView({ visible }: { visible: boolean }) {
@@ -175,7 +184,86 @@ export function PackagesView({ visible }: { visible: boolean }) {
     [hub?.username],
   );
 
-  // A different Dev Hub starts fresh, and picks up builds still running there.
+  // Builds: the ones sfDesk follows and the ones it finds running in a Dev Hub.
+  // `behind` holds the last failed read of a Dev Hub's builds, until one works.
+  const [behind, setBehind] = useState<Record<string, unknown>>({});
+  const buildsRef = useRef(builds);
+  buildsRef.current = builds;
+  const packagesRef = useRef(packages);
+  packagesRef.current = packages;
+  const loadVersionsRef = useRef(loadVersions);
+  loadVersionsRef.current = loadVersions;
+  const orgsRef = useRef(s.orgs);
+  orgsRef.current = s.orgs;
+  const visibleRef = useRef(visible);
+  visibleRef.current = visible;
+  const looked = useRef<Record<string, number>>({});
+  const reading = useRef(new Set<string>());
+  const retry = useRef<Record<string, { misses: number; at: number }>>({});
+
+  /**
+   * Reads a Dev Hub's builds of the last week: picks up running ones started
+   * anywhere, and moves the ones the page shows along. A build that ends gets a
+   * toast, its errors (only its report has them) and fresh versions.
+   */
+  const readBuilds = useCallback(
+    async (org: Org) => {
+      const who = org.username;
+      if (reading.current.has(who)) return;
+      reading.current.add(who);
+      looked.current[who] = Date.now();
+      let list: BuildInfo[];
+      try {
+        const r = await act.tool(org, `sf package version create list --target-dev-hub ${org.target} --created-last-days 7 --json`, (b, target) => b.packageBuilds(target), true);
+        list = (Array.isArray(r.result) ? r.result : []).map(normalizeBuild);
+      } catch (e) {
+        // Often the connection dropping for a moment: keep what's shown, and try
+        // again a little later each time.
+        // A Dev Hub without packaging has no builds to find; look again much later.
+        const misses = (retry.current[who]?.misses ?? 0) + 1;
+        retry.current[who] = { misses, at: Date.now() + (packagingOff(errorText(e)) ? 10 * LOOK_MS : Math.min(POLL_MS * 2 ** misses, RETRY_MAX_MS)) };
+        setBehind((p) => ({ ...p, [who]: e }));
+        return;
+      } finally {
+        reading.current.delete(who);
+      }
+      delete retry.current[who];
+      setBehind((p) => {
+        if (!(who in p)) return p;
+        const { [who]: _, ...rest } = p;
+        return rest;
+      });
+      const { ended, validating } = mergeBuilds(buildsRef.current, list, who);
+      setBuilds((p) => mergeBuilds(p, list, who).next);
+      const nameOf = (b: Followed) => b.packageName || packagesRef.current?.list.find((x) => x.id === b.packageId)?.name || 'The package';
+      const refresh = (b: Followed) => {
+        if (b.packageId && hubRef.current === who) loadVersionsRef.current(b.packageId);
+      };
+      for (const b of validating) {
+        act.toast(`${nameOf(b)} ${b.version ?? ''} is built. Salesforce is still validating it; you can install it for testing now.`.replace(/\s+is built/, ' is built'));
+        refresh(b);
+      }
+      for (const b of ended) {
+        if (b.status === 'Success') act.toast(`${nameOf(b)} ${b.version ?? ''} is built`.replace(/\s+is built/, ' is built'));
+        else {
+          act.toast(`${nameOf(b)} didn’t build. The errors are on its page in Packages.`, 'error');
+          // Only the report has a failed build's errors.
+          act
+            .tool(org, `sf package version create report --package-create-request-id ${b.id} --target-dev-hub ${org.target} --json`, (be, target) => be.packageBuildReport(target, b.id), true)
+            .then((r) => {
+              const errors = normalizeBuild(r.result).errors;
+              if (errors.length) setBuilds((p) => p.map((x) => (x.id === b.id ? { ...x, errors } : x)));
+            })
+            .catch(() => {});
+        }
+        refresh(b);
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+
+  // A different Dev Hub starts fresh, and picks up builds running there.
   useEffect(() => {
     setPackages(null);
     setVersions({});
@@ -185,55 +273,32 @@ export function PackagesView({ visible }: { visible: boolean }) {
   useEffect(() => {
     if (!visible || !hub || packages?.hub === hub.username) return;
     load();
-    const who = hub;
-    act
-      .tool(who, `sf package version create list --target-dev-hub ${who.target} --created-last-days 7 --json`, (b, target) => b.packageBuilds(target), true)
-      .then((r) => {
-        const running = (Array.isArray(r.result) ? r.result : []).map(normalizeBuild).filter((b) => b.id && !buildDone(b));
-        if (running.length) setBuilds((p) => [...p.filter((x) => !running.some((y) => y.id === x.id)), ...running.map((b) => ({ ...b, hub: who.username, packageName: '' }))]);
-      })
-      .catch(() => {});
+    readBuilds(hub);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible, hub?.username]);
+
+  // Every 10 seconds while a build runs, on any page, so the "built" toast comes
+  // when it's done. While the page shows, it also looks once a minute for builds
+  // started elsewhere.
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      const now = Date.now();
+      const want = new Set(buildsRef.current.filter((b) => !buildDone(b)).map((b) => b.hub));
+      const current = hubRef.current;
+      if (visibleRef.current && current && now - (looked.current[current] ?? 0) >= LOOK_MS) want.add(current);
+      for (const who of want) {
+        if (now < (retry.current[who]?.at ?? 0)) continue;
+        const org = orgsRef.current.find((o) => o.username === who);
+        if (org) readBuilds(org);
+      }
+    }, POLL_MS);
+    return () => window.clearInterval(id);
+  }, [readBuilds]);
 
   useEffect(() => {
     if (visible && picked && !versions[picked] && loadingVersions !== picked) loadVersions(picked);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible, picked]);
-
-  // Follow builds until they finish.
-  const pending = builds.filter((b) => !buildDone(b)).map((b) => `${b.hub}|${b.id}`).join(',');
-  useEffect(() => {
-    if (!pending) return;
-    const id = window.setInterval(() => {
-      const st = buildsRef.current.filter((b) => !buildDone(b));
-      for (const b of st) {
-        const org = s.orgs.find((o) => o.username === b.hub);
-        if (!org) continue;
-        act
-          .tool(org, `sf package version create report --package-create-request-id ${b.id} --target-dev-hub ${org.target} --json`, (be, target) => be.packageBuildReport(target, b.id), true)
-          .then((r) => {
-            const next = normalizeBuild(r.result);
-            setBuilds((p) => p.map((x) => (x.id === b.id ? { ...x, ...next, packageName: x.packageName } : x)));
-            if (buildDone(next)) {
-              const name = b.packageName || packagesRef.current?.list.find((x) => x.id === next.packageId)?.name || 'The package';
-              if (next.status === 'Success') act.toast(`${name} ${next.version ?? ''} is built`.replace(/\s+is/, ' is'));
-              else act.toast(`${name} didn’t build. The errors are on its page in Packages.`, 'error');
-              if (next.packageId) loadVersionsRef.current(next.packageId);
-            }
-          })
-          .catch(() => {});
-      }
-    }, POLL_MS);
-    return () => window.clearInterval(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pending]);
-  const buildsRef = useRef(builds);
-  buildsRef.current = builds;
-  const packagesRef = useRef(packages);
-  packagesRef.current = packages;
-  const loadVersionsRef = useRef(loadVersions);
-  loadVersionsRef.current = loadVersions;
 
   const list = useMemo(() => {
     const all = packages && packages.hub === hubName ? packages.list : [];
@@ -282,7 +347,13 @@ export function PackagesView({ visible }: { visible: boolean }) {
       </div>
       {hub && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <IconButton label="Refresh" onClick={() => load()} disabled={loading} style={{ width: 32, height: 32, border: t.btnBorder, background: t.btnBg }}>
+          <IconButton
+            label="Refresh"
+            onClick={() => {
+              load();
+              readBuilds(hub);
+            }}
+            disabled={loading} style={{ width: 32, height: 32, border: t.btnBorder, background: t.btnBg }}>
             {loading ? <Spinner size={14} /> : <RefreshCw size={15} strokeWidth={2} />}
           </IconButton>
           <SecondaryButton onClick={() => setDialog({ kind: 'install', pkg: null, v: null })} title="Install any package version by its ID (04t…)" style={{ height: 32 }}>
@@ -361,7 +432,7 @@ export function PackagesView({ visible }: { visible: boolean }) {
                 key={p.id}
                 p={p}
                 current={p.id === picked}
-                building={builds.some((b) => b.packageId === p.id && !buildDone(b))}
+                building={builds.some((b) => b.packageId === p.id && b.hub === hubName && !buildDone(b))}
                 onClick={() => {
                   setPicked(p.id);
                   if (!wide) setDetailOnly(true);
@@ -381,11 +452,15 @@ export function PackagesView({ visible }: { visible: boolean }) {
         versions={versions[pkg.id] ?? null}
         loading={loadingVersions === pkg.id}
         error={versionsError}
-        builds={builds.filter((b) => b.packageId === pkg.id)}
+        builds={builds.filter((b) => b.packageId === pkg.id && b.hub === hub.username)}
+        behind={behind[hub.username] ?? null}
         show={prefs.show}
         onShow={(show) => savePrefs({ show })}
         onBack={wide ? null : () => setDetailOnly(false)}
-        onRefresh={() => loadVersions(pkg.id)}
+        onRefresh={() => {
+          loadVersions(pkg.id);
+          readBuilds(hub);
+        }}
         onBuild={() => setDialog({ kind: 'build', pkg })}
         onPromote={(v) => setDialog({ kind: 'promote', pkg, v })}
         onInstall={(v) => setDialog({ kind: 'install', pkg, v })}
@@ -414,7 +489,7 @@ export function PackagesView({ visible }: { visible: boolean }) {
           savePrefs={savePrefs}
           onClose={() => setDialog(null)}
           onStarted={(b) => {
-            setBuilds((p) => [{ ...b, hub: hub.username, packageName: dialog.pkg.name, packageId: b.packageId ?? dialog.pkg.id }, ...p]);
+            setBuilds((p) => [{ ...b.build, hub: hub.username, packageName: dialog.pkg.name, packageId: b.build.packageId ?? dialog.pkg.id, requested: b.requested, versionName: b.name, skipped: b.skipped }, ...p.filter((x) => x.id !== b.build.id)]);
             setDialog(null);
           }}
         />
@@ -514,6 +589,7 @@ function PackageDetail({
   loading,
   error,
   builds,
+  behind,
   show,
   onShow,
   onBack,
@@ -530,6 +606,7 @@ function PackageDetail({
   loading: boolean;
   error: unknown;
   builds: Followed[];
+  behind: unknown;
   show: Prefs['show'];
   onShow: (s: Prefs['show']) => void;
   onBack: (() => void) | null;
@@ -547,6 +624,15 @@ function PackageDetail({
   // The version ID gets its own column when there's room; it's always in each row's menu.
   const [boxRef, boxWidth] = useWidth(800);
   const showId = boxWidth >= 720;
+  // Running builds lead the list until their version is in it. A version that's
+  // built but still validating shows on its own row.
+  const listed = new Set(all.map((v) => v.versionId));
+  const running = builds
+    .filter((b) => !buildDone(b) && !(b.versionId && listed.has(b.versionId)))
+    .sort((a, b) => (sfTime(b.created, 'local') ?? 0) - (sfTime(a.created, 'local') ?? 0));
+  const live = show === 'released' ? [] : running;
+  const validating = new Set(builds.filter((b) => buildValidating(b) && b.versionId).map((b) => b.versionId as string));
+  const failed = builds.filter((b) => b.status === 'Error');
   return (
     <div ref={boxRef} style={{ flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column', borderRadius: t.cardRadius, border: `1px solid ${t.divider}`, overflow: 'hidden' }}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: '14px 16px', borderBottom: `1px solid ${t.divider}` }}>
@@ -586,9 +672,9 @@ function PackageDetail({
         </div>
       </div>
 
-      {builds.length > 0 && (
+      {failed.length > 0 && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '12px 16px', borderBottom: `1px solid ${t.divider}` }}>
-          {builds.map((b) => (
+          {failed.map((b) => (
             <BuildCard key={b.id} b={b} onDismiss={() => onDismissBuild(b.id)} />
           ))}
         </div>
@@ -606,6 +692,12 @@ function PackageDetail({
             { key: 'beta', label: 'Beta', count: all.filter((v) => !v.released).length },
           ]}
         />
+        {running.length > 0 && show === 'released' && (
+          <button type="button" onClick={() => onShow('beta')} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: 0, border: 0, background: 'transparent', color: t.accentText, fontSize: 12.5 }}>
+            <Spinner size={11} />
+            {running.length === 1 ? 'A version is building' : `${running.length} versions are building`}
+          </button>
+        )}
         <span style={{ flex: 1 }} />
         <IconButton label="Refresh versions" onClick={onRefresh} disabled={loading} style={{ width: 28, height: 28 }}>
           {loading ? <Spinner size={13} /> : <RefreshCw size={14} strokeWidth={2} />}
@@ -622,7 +714,7 @@ function PackageDetail({
             <Spinner size={12} />
             Reading versions and their code coverage…
           </span>
-        ) : !shown.length ? (
+        ) : !shown.length && !live.length ? (
           <div style={{ padding: '28px 16px', textAlign: 'center', fontSize: 13, color: t.text2 }}>{all.length ? 'No versions here.' : 'No versions yet. Build the first one from your project.'}</div>
         ) : (
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5 }}>
@@ -636,8 +728,11 @@ function PackageDetail({
               </tr>
             </thead>
             <tbody>
+              {live.map((b) => (
+                <BuildRow key={b.id} b={b} hub={hub} typical={typicalBuildSeconds(all, b.skipped)} showId={showId} behind={behind} />
+              ))}
               {shown.map((v) => (
-                <VersionRow key={v.versionId} v={v} active={active} showId={showId} onPromote={() => onPromote(v)} onInstall={() => onInstall(v)} />
+                <VersionRow key={v.versionId} v={v} active={active} showId={showId} orgDependent={pkg.orgDependent} validating={validating.has(v.versionId)} onPromote={() => onPromote(v)} onInstall={() => onInstall(v)} />
               ))}
             </tbody>
           </table>
@@ -647,26 +742,24 @@ function PackageDetail({
   );
 }
 
+/** A build that failed, with Salesforce's errors, until it's dismissed. */
 function BuildCard({ b, onDismiss }: { b: Followed; onDismiss: () => void }) {
   const { t, tone } = useUi();
   const [bg, fg] = tone(buildTone(b.status));
-  const done = buildDone(b);
+  const started = sfTime(b.created, 'local');
   return (
     <div role="status" style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '9px 12px', borderRadius: t.bannerRadius, background: bg, color: fg, fontSize: 13 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        {done ? b.status === 'Success' ? <ShieldCheck size={15} strokeWidth={2} aria-hidden /> : <TriangleAlert size={15} strokeWidth={2} aria-hidden /> : <Spinner size={13} />}
+        <TriangleAlert size={15} strokeWidth={2} aria-hidden />
         <span style={{ flex: 1, minWidth: 0 }}>
-          <strong style={{ fontWeight: 600 }}>{b.status === 'Success' ? `Built ${b.version ?? 'the new version'}` : b.status === 'Error' ? 'The build failed' : `Building a new version: ${buildStatusText(b.status).toLowerCase()}…`}</strong>
+          <strong style={{ fontWeight: 600 }}>{b.requested ? `${b.requested} didn’t build` : 'A new version didn’t build'}</strong>
           <span style={{ opacity: 0.85 }}>
             {b.tag ? ` · tag ${b.tag}` : ''}
-            {b.created ? ` · started ${ago(b.created.includes('T') ? b.created : b.created.replace(' ', 'T'))}` : ''}
+            {started !== null ? ` · started ${ago(new Date(started).toISOString())}` : ''}
           </span>
         </span>
-        {done && (
-          <CloseButton onClick={onDismiss} label="Dismiss" />
-        )}
+        <CloseButton onClick={onDismiss} label="Dismiss" />
       </div>
-      {!done && <span style={{ fontSize: 12, opacity: 0.85 }}>Salesforce builds it in the Dev Hub, usually in 5 to 30 minutes. sfDesk checks every 10 seconds; you can keep working.</span>}
       {b.errors.length > 0 && (
         <ul style={{ margin: 0, paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 2, fontSize: 12, lineHeight: 1.45, color: t.text, userSelect: 'text', WebkitUserSelect: 'text' }}>
           {b.errors.slice(0, 12).map((e, i) => (
@@ -680,11 +773,109 @@ function BuildCard({ b, onDismiss }: { b: Followed; onDismiss: () => void }) {
   );
 }
 
-function VersionRow({ v, active, showId, onPromote, onInstall }: { v: VersionInfo; active: Org | null; showId: boolean; onPromote: () => void; onInstall: () => void }) {
+/** "4 min", "1 h 5 min": how long something has run. */
+function runFor(ms: number): string {
+  const m = Math.floor(ms / 60_000);
+  if (m < 60) return `${m} min`;
+  return `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`;
+}
+
+/**
+ * A version being built, at the top of the versions list: where Salesforce is
+ * with it, as steps on a bar (it reports steps, not a percentage), how long it
+ * has taken so far, and how long recent builds of the package took.
+ */
+function BuildRow({ b, hub, typical, showId, behind }: { b: Followed; hub: Org; typical: number | null; showId: boolean; behind: unknown }) {
+  const { t } = useUi();
+  const copy = useCopy();
+  useTick(15_000);
+  const cell = { padding: '9px 10px', borderBottom: `1px solid ${t.divider}`, verticalAlign: 'top' as const };
+  const queued = b.status === 'Queued';
+  const checking = buildValidating(b);
+  const step = buildStep(b.status);
+  const started = sfTime(b.created, 'local');
+  const so = started === null ? null : Math.max(0, Date.now() - started);
+  const what = queued ? 'Waiting for the Dev Hub to start it' : checking ? 'Built. Salesforce is still validating it' : buildStatusText(b.status);
+  const timing = [
+    so === null ? null : so < 60_000 ? (queued ? 'Queued just now' : 'Started just now') : `${runFor(so)} ${queued ? 'in the queue' : 'so far'}`,
+    typical !== null && !checking ? `recent builds took ${aboutMinutes(typical)}` : null,
+    checking ? 'you can install it for testing now' : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  const report = `sf package version create report --package-create-request-id ${b.id} --target-dev-hub ${hub.target}`;
+  return (
+    <tr>
+      <td style={{ ...cell, paddingLeft: 16 }}>
+        <div style={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{b.version ?? b.requested ?? 'New version'}</div>
+        <div style={{ fontSize: 12, color: t.text2 }}>{[b.versionName, b.tag && `tag ${b.tag}`, b.branch && `branch ${b.branch}`].filter(Boolean).join(' · ')}</div>
+      </td>
+      <td colSpan={showId ? 4 : 3} style={cell}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxWidth: 560 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+            <Badge tone="slate" style={queued ? undefined : { background: t.chipBg, color: t.accentText }}>
+              {!queued && <Spinner size={9} width={1.6} />}
+              {queued ? 'Queued' : checking ? 'Validating' : 'Building'}
+            </Badge>
+            <span role="status" style={{ flex: 1, minWidth: 0, fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              {what}
+            </span>
+            {!queued && !checking && b.status !== 'InProgress' && (
+              <span style={{ flex: '0 0 auto', fontSize: 12, color: t.text2, fontVariantNumeric: 'tabular-nums' }}>
+                Step {step} of {BUILD_STEPS.length}
+              </span>
+            )}
+          </div>
+          <StepBar step={step} label={what} />
+          {timing && <span style={{ fontSize: 12, color: t.text2 }}>{timing.charAt(0).toUpperCase() + timing.slice(1)}</span>}
+          {behind !== null && (
+            <span title={errorText(behind)} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: t.text2 }}>
+              <Spinner size={10} />
+              Couldn’t reach Salesforce just now. Trying again…
+            </span>
+          )}
+        </div>
+      </td>
+      <td style={{ ...cell, textAlign: 'right', paddingRight: 12 }}>
+        <MenuButton
+          iconOnly
+          Icon={Ellipsis}
+          label={`Actions for ${b.requested ?? 'the new version'}`}
+          items={[
+            { label: 'Copy build request ID', onPick: () => copy(b.id, 'the build request ID') },
+            { label: 'Copy the command that shows its status', onPick: () => copy(report, 'the command') },
+          ]}
+        />
+      </td>
+    </tr>
+  );
+}
+
+/** The build's steps as a bar: done ones filled, the one under way moving. */
+function StepBar({ step, label }: { step: number; label: string }) {
+  const { t } = useUi();
+  const n = BUILD_STEPS.length;
+  return (
+    <span role="progressbar" aria-label="Build progress" aria-valuemin={0} aria-valuemax={n} aria-valuenow={Math.max(0, Math.min(n, step - 1))} aria-valuetext={label} style={{ display: 'flex', gap: 3 }}>
+      {BUILD_STEPS.map((name, i) => {
+        const done = i < step - 1;
+        const now = i === step - 1;
+        return (
+          <span key={name} title={buildStatusText(name)} className={now ? 'od-step-now' : undefined} style={{ position: 'relative', flex: 1, height: 6, borderRadius: 3, overflow: 'hidden', background: done ? t.accent : t.codeBg, ['--od-sweep' as string]: t.accent }}>
+            {now && <span aria-hidden style={{ position: 'absolute', inset: 0, background: t.accent, opacity: 0.4 }} />}
+          </span>
+        );
+      })}
+    </span>
+  );
+}
+
+function VersionRow({ v, active, showId, orgDependent, validating, onPromote, onInstall }: { v: VersionInfo; active: Org | null; showId: boolean; orgDependent: boolean; validating: boolean; onPromote: () => void; onInstall: () => void }) {
   const { t } = useUi();
   const copy = useCopy();
   const cell = { padding: '8px 10px', borderBottom: `1px solid ${t.divider}`, verticalAlign: 'top' as const };
-  const problem = promoteBlocker(v);
+  const problem = validating ? 'still validating' : promoteBlocker(v, orgDependent);
+  const none = v.coverage === null ? noCoverageReason(v, orgDependent) : null;
   return (
     <tr>
       <td style={{ ...cell, paddingLeft: 16 }}>
@@ -706,14 +897,25 @@ function VersionRow({ v, active, showId, onPromote, onInstall }: { v: VersionInf
               Key
             </Badge>
           )}
-          {v.validationSkipped && (
-            <Badge tone="gray" title="Built without validation. It can't be released.">
-              Not validated
+          {validating && (
+            <Badge tone="slate" title="Built with async validation, and Salesforce is still validating it. You can install it for testing now, and release it once validation passes." style={{ background: t.chipBg, color: t.accentText }}>
+              <Spinner size={9} width={1.6} />
+              Validating
             </Badge>
           )}
         </span>
       </td>
-      <td style={cell}>{v.coverage !== null ? <Badge tone={coverageTone(v.coverage)}>{Math.round(v.coverage)}%</Badge> : <span style={{ color: t.text2 }}>–</span>}</td>
+      <td style={cell}>
+        {v.coverage !== null ? (
+          <Badge tone={coverageTone(v.coverage)} title={v.coverage < 75 ? 'Apex code coverage. Releasing needs at least 75%.' : 'Apex code coverage'}>
+            {Math.round(v.coverage)}%
+          </Badge>
+        ) : (
+          <span title={none?.why} style={{ color: t.text2, whiteSpace: 'nowrap', cursor: 'help' }}>
+            {none?.text}
+          </span>
+        )}
+      </td>
       <td style={{ ...cell, whiteSpace: 'nowrap' }}>
         <div>{day(v.created)}</div>
         {v.createdBy && <div style={{ fontSize: 12, color: t.text2 }}>{v.createdBy}</div>}
@@ -873,7 +1075,7 @@ function DialogTitle({ id, title, sub, onClose }: { id: string; title: string; s
 // Building a version
 // ---------------------------------------------------------------------------
 
-function BuildDialog({ hub, pkg, prefs, savePrefs, onClose, onStarted }: { hub: Org; pkg: PackageInfo; prefs: Prefs; savePrefs: (p: Partial<Prefs> | ((prev: Prefs) => Partial<Prefs>)) => void; onClose: () => void; onStarted: (b: BuildInfo) => void }) {
+function BuildDialog({ hub, pkg, prefs, savePrefs, onClose, onStarted }: { hub: Org; pkg: PackageInfo; prefs: Prefs; savePrefs: (p: Partial<Prefs> | ((prev: Prefs) => Partial<Prefs>)) => void; onClose: () => void; onStarted: (b: { build: BuildInfo; requested: string | null; name: string | null; skipped: boolean }) => void }) {
   const { s, act } = useStore();
   const { t } = useUi();
   const { project, opening, error: projectError, open } = useProject(prefs, savePrefs);
@@ -935,7 +1137,7 @@ function BuildDialog({ hub, pkg, prefs, savePrefs, onClose, onStarted }: { hub: 
       const r = await act.tool(hub, line, (b) => b.packageBuild(input));
       const b = normalizeBuild(r.result);
       act.toast(`Building ${pkg.name}. sfDesk lets you know when it’s done.`);
-      onStarted(b);
+      onStarted({ build: b, requested: input.versionNumber, name: input.versionName, skipped: input.skipValidation });
     } catch (e) {
       setError(e);
     } finally {

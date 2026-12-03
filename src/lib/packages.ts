@@ -53,6 +53,7 @@ export interface BuildInfo {
   id: string;
   status: BuildStatus;
   packageId: string | null;
+  packageName: string | null;
   versionId: string | null;
   version: string | null;
   tag: string | null;
@@ -138,6 +139,7 @@ export function normalizeBuild(raw: unknown): BuildInfo {
     id: str(r.id) ?? '',
     status: str(r.status) ?? 'Queued',
     packageId: str(r.packageId),
+    packageName: str(r.packageName),
     versionId: str(r.versionId),
     version: str(r.version),
     tag: str(r.tag),
@@ -158,7 +160,109 @@ export function normalizeInstall(raw: unknown): InstallInfo {
 }
 
 export const buildDone = (b: BuildInfo) => b.status === 'Success' || b.status === 'Error';
+
+/**
+ * Built, but validation still runs (built with async validation). The version
+ * exists and can be installed for testing; it can be released once this ends.
+ */
+export const buildValidating = (b: BuildInfo) => b.status === 'PerformingValidations';
+
+/**
+ * The steps Salesforce reports while it builds a version, in the order they
+ * come. Queued is before the first; InProgress is what older API versions say
+ * for all of them.
+ */
+export const BUILD_STEPS = ['Initializing', 'VerifyingFeaturesAndSettings', 'VerifyingDependencies', 'VerifyingMetadata', 'FinalizingPackageVersion'] as const;
+
+/** Which build step is under way: 0 while queued, 1 to 5 while building, 6 once built. */
+export function buildStep(status: BuildStatus): number {
+  if (status === 'Queued') return 0;
+  if (status === 'Success' || status === 'Error' || status === 'PerformingValidations') return BUILD_STEPS.length + 1;
+  const i = (BUILD_STEPS as readonly string[]).indexOf(status);
+  return i < 0 ? 1 : i + 1;
+}
+
+/**
+ * How long recent builds of a package took, in seconds: the middle of the last
+ * few, counting only ones built the same way (skipping validation is much
+ * faster) when that's known. Null with fewer than three to go on.
+ */
+export function typicalBuildSeconds(versions: VersionInfo[], skipped: boolean | null): number | null {
+  const times = [...versions]
+    .filter((v) => v.buildSeconds !== null && v.buildSeconds > 0 && (skipped === null || v.validationSkipped === skipped))
+    .sort((a, b) => (b.created ?? '').localeCompare(a.created ?? ''))
+    .slice(0, 9)
+    .map((v) => v.buildSeconds as number)
+    .sort((a, b) => a - b);
+  if (times.length < 3) return null;
+  const mid = times.length >> 1;
+  return times.length % 2 ? times[mid] : (times[mid - 1] + times[mid]) / 2;
+}
+
+/** "about 12 min", "about 1 h 20 min", "under a minute". */
+export function aboutMinutes(seconds: number): string {
+  const m = Math.round(seconds / 60);
+  if (m < 1) return 'under a minute';
+  if (m < 60) return `about ${m} min`;
+  const h = Math.floor(m / 60);
+  const r = m % 60;
+  return `about ${h} h${r ? ` ${r} min` : ''}`;
+}
+
+/**
+ * sf's times have no time zone. Version lists give UTC ("2026-11-26 09:14");
+ * build requests give this computer's own time. Either may also come as ISO.
+ */
+export function sfTime(text: string | null, zone: 'utc' | 'local'): number | null {
+  if (!text) return null;
+  const iso = text.trim().replace(' ', 'T');
+  const zoned = /(Z|[+-]\d\d:?\d\d)$/.test(iso);
+  const at = Date.parse(zoned || zone === 'local' ? iso : `${iso}Z`);
+  return Number.isFinite(at) ? at : null;
+}
 export const installDone = (i: InstallInfo) => i.status === 'SUCCESS' || i.status === 'ERROR';
+
+/** A build the Packages page shows, with what sfDesk knows about it. */
+export interface Followed extends BuildInfo {
+  /** The Dev Hub it's in. */
+  hub: string;
+  /** What the build dialog asked for, when sfDesk started it. */
+  requested: string | null;
+  versionName: string | null;
+  skipped: boolean | null;
+}
+
+/**
+ * Folds a Dev Hub's list of builds into the ones the page has: running builds it
+ * didn't know about (started on the command line, in CI, or before sfDesk
+ * opened) join, and known ones move on. Also returns the builds that just ended,
+ * and the ones that just became installable while validation still runs.
+ */
+export function mergeBuilds(prev: Followed[], list: BuildInfo[], hub: string): { next: Followed[]; ended: Followed[]; validating: Followed[] } {
+  const next = [...prev];
+  const ended: Followed[] = [];
+  const validating: Followed[] = [];
+  let changed = false;
+  for (const b of list) {
+    if (!b.id) continue;
+    const i = next.findIndex((x) => x.id === b.id);
+    if (i < 0) {
+      if (!buildDone(b)) {
+        next.push({ ...b, hub, requested: null, versionName: null, skipped: null });
+        changed = true;
+      }
+      continue;
+    }
+    const was = next[i];
+    if (was.status === b.status && was.versionId === b.versionId) continue;
+    const now: Followed = { ...was, ...b, hub: was.hub, packageId: was.packageId ?? b.packageId, packageName: was.packageName ?? b.packageName, errors: b.errors.length ? b.errors : was.errors };
+    next[i] = now;
+    changed = true;
+    if (buildDone(now) && !buildDone(was)) ended.push(now);
+    else if (buildValidating(now) && !buildValidating(was)) validating.push(now);
+  }
+  return { next: changed ? next : prev, ended, validating };
+}
 
 /** Statuses as people read them: Salesforce's own words for a build's steps. */
 export function buildStatusText(status: BuildStatus): string {
@@ -181,6 +285,8 @@ export function buildStatusText(status: BuildStatus): string {
       return 'Checking metadata';
     case 'FinalizingPackageVersion':
       return 'Finishing';
+    case 'PerformingValidations':
+      return 'Validating';
     default:
       return status.replace(/([a-z])([A-Z])/g, '$1 $2');
   }
@@ -197,10 +303,27 @@ export function installLink(versionId: string, sandbox = false): string {
 
 export const coverageTone = (pct: number | null): ToneKey => (pct === null ? 'gray' : pct >= 75 ? 'green' : pct >= 60 ? 'amber' : 'red');
 
-/** Why a beta version can't be released yet, in a few words for a menu, or null. */
-export function promoteBlocker(v: VersionInfo): string | null {
+/**
+ * Why a version shows no coverage number. Coverage is worked out only when a
+ * version is validated and built with code coverage on, and never for
+ * org-dependent packages.
+ */
+export function noCoverageReason(v: VersionInfo, orgDependent = false): { text: string; why: string } {
+  if (v.validationSkipped) return { text: 'Not validated', why: 'Built with validation skipped, so Salesforce didn’t check dependencies or metadata, or work out code coverage. It can be tested, but never released.' };
+  if (orgDependent) return { text: '–', why: 'Salesforce doesn’t work out code coverage for org-dependent packages. They can be released without it.' };
+  if (v.coveragePassed === true) return { text: '–', why: 'Passed the code coverage check.' };
+  return { text: '–', why: 'Built without code coverage. To release a version, build it with code coverage on.' };
+}
+
+/**
+ * Why a beta version can't be released yet, in a few words for a menu, or null.
+ * Salesforce doesn't compute coverage for org-dependent packages, so they're
+ * released without it.
+ */
+export function promoteBlocker(v: VersionInfo, orgDependent = false): string | null {
   if (v.released) return 'already released';
   if (v.validationSkipped) return 'not validated';
+  if (orgDependent) return null;
   if (v.coverage === null && v.coveragePassed === null) return 'no code coverage';
   if (v.coveragePassed === false || (v.coverage !== null && v.coverage < 75)) return 'coverage under 75%';
   return null;

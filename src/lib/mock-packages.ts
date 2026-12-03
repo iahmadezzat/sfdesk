@@ -84,34 +84,70 @@ export function mockPromote(versionId: string): boolean {
   return true;
 }
 
-// Builds move one step each time they're asked about.
+// Builds move one step every STEP_MS, however often they're asked about, as
+// they do in a Dev Hub. One build, started "elsewhere" a few minutes ago, is
+// already checking metadata when the preview opens.
 const STEPS = ['Queued', 'Initializing', 'VerifyingFeaturesAndSettings', 'VerifyingDependencies', 'VerifyingMetadata', 'FinalizingPackageVersion', 'Success'];
-const builds = new Map<string, { step: number; packageId: string; version: string; tag: string | null; branch: string | null; created: string; fail: boolean; coverage: boolean; skip: boolean; name: string | null; description: string | null }>();
+const STEP_MS = 20_000;
+interface MockBuild {
+  /** The step it was at `t0`, and when that was. */
+  base: number;
+  t0: number;
+  packageId: string;
+  packageName: string;
+  version: string;
+  tag: string | null;
+  branch: string | null;
+  created: string;
+  fail: boolean;
+  coverage: boolean;
+  skip: boolean;
+  name: string | null;
+  description: string | null;
+  /** Extra steps' time spent on the first step: the seeded build checks metadata for a while. */
+  slow?: number;
+  n: number;
+}
+const builds = new Map<string, MockBuild>();
 let buildN = 0;
 
+/** sf gives a build's CreatedDate in this computer's time, with no zone. */
+const localStamp = (at: number) => {
+  const d = new Date(at);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+};
+
+builds.set('08c5j00000000S1AAA', { base: 4, t0: Date.now(), slow: 30, packageId: PACKAGES[0].id, packageName: PACKAGES[0].name, version: '2.5.0.1', tag: null, branch: 'release/2.5', created: localStamp(Date.now() - 5 * 60_000), fail: false, coverage: true, skip: false, name: 'Summer', description: null, n: 0 });
+
 export function mockStartBuild(packageId: string, version: string | null, o: { tag: string | null; branch: string | null; coverage: boolean; skip: boolean; name: string | null; description: string | null }) {
-  const id = `08c5j00000${String(++buildN).padStart(5, '0')}AAA`;
-  const number = (version ?? '2.4.0.NEXT').replace('NEXT', String(3 + buildN));
-  builds.set(id, { step: 0, packageId, version: number, tag: o.tag, branch: o.branch, created: new Date().toISOString(), fail: /fail/i.test(o.tag ?? ''), coverage: o.coverage, skip: o.skip, name: o.name, description: o.description });
-  return mockBuildReport(id, false);
+  const n = ++buildN;
+  const id = `08c5j00000${String(n).padStart(5, '0')}AAA`;
+  const number = (version ?? '2.4.0.NEXT').replace('NEXT', String(3 + n));
+  const pkg = PACKAGES.find((p) => p.id === packageId);
+  builds.set(id, { base: 0, t0: Date.now(), packageId, packageName: pkg?.name ?? '', version: number, tag: o.tag, branch: o.branch, created: localStamp(Date.now()), fail: /fail/i.test(o.tag ?? ''), coverage: o.coverage, skip: o.skip, name: o.name, description: o.description, n });
+  return mockBuildReport(id);
 }
 
-export function mockBuildReport(id: string, advance = true) {
+export function mockBuildReport(id: string) {
   const b = builds.get(id);
   if (!b) return null;
-  if (advance && b.step < STEPS.length - 1) b.step += b.fail && b.step === 3 ? STEPS.length : 1;
-  const failed = b.fail && b.step >= 4;
-  const status = failed ? 'Error' : STEPS[Math.min(b.step, STEPS.length - 1)];
+  const elapsed = Date.now() - b.t0;
+  // The seeded build stays on its first step `slow` steps longer, like a long metadata check.
+  const step = Math.min(STEPS.length - 1, b.base + Math.floor(Math.max(0, elapsed - (b.slow ?? 0) * STEP_MS) / STEP_MS));
+  const failed = b.fail && step >= 4;
+  const status = failed ? 'Error' : STEPS[step];
   const done = status === 'Success';
-  const versionId = done ? `04t5j000000Nb${String(buildN).padStart(3, '0')}QAA`.slice(0, 18) : null;
+  const versionId = done ? `04t5j000000Nb${String(b.n).padStart(3, '0')}QAA`.slice(0, 18) : null;
   if (done && !VERSIONS.some((x) => x.versionId === versionId)) {
-    VERSIONS.push(v(b.packageId, 40 + buildN, b.version, { versionId: versionId!, name: b.name ?? 'Spring', description: b.description, created: date(0), tag: b.tag, branch: b.branch, coverage: b.coverage ? 85 : null, coveragePassed: b.coverage ? true : null, validationSkipped: b.skip, buildSeconds: 380 }));
+    VERSIONS.push(v(b.packageId, 40 + b.n, b.version, { versionId: versionId!, name: b.name ?? 'Spring', description: b.description, created: date(0), tag: b.tag, branch: b.branch, coverage: b.coverage ? 85 : null, coveragePassed: b.coverage ? true : null, validationSkipped: b.skip, buildSeconds: 380 }));
   }
-  return { id, status, packageId: b.packageId, versionId, version: done ? b.version : null, tag: b.tag, branch: b.branch, created: b.created, createdBy: 'Alex Rivera', errors: failed ? ['force-app/main/default/classes/MortgageService.cls: Variable does not exist: rate (line 41)', 'Dependent class is invalid and needs recompilation: PropertyController'] : [] };
+  return { id, status, packageId: b.packageId, packageName: b.packageName, versionId, version: done ? b.version : null, tag: b.tag, branch: b.branch, created: b.created, createdBy: '0055j000000AbCdAAK', errors: failed ? ['force-app/main/default/classes/MortgageService.cls: Variable does not exist: rate (line 41)', 'Dependent class is invalid and needs recompilation: PropertyController'] : [] };
 }
 
+/** Like sf's list: no errors in it, those come from the report. */
 export function mockBuildList() {
-  return [...builds.keys()].map((id) => mockBuildReport(id, false));
+  return [...builds.keys()].map((id) => ({ ...mockBuildReport(id)!, errors: [] })).reverse();
 }
 
 const installs = new Map<string, { n: number; versionId: string }>();

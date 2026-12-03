@@ -173,6 +173,7 @@ pub fn build(r: &Value) -> Value {
         "id": s(r, "Id"),
         "status": s(r, "Status"),
         "packageId": s(r, "Package2Id"),
+        "packageName": s(r, "Package2Name"),
         "versionId": s(r, "SubscriberPackageVersionId"),
         "version": s(r, "VersionNumber"),
         "tag": s(r, "Tag"),
@@ -264,7 +265,8 @@ pub async fn package_versions(state: State<'_, AppState>, hub: String, package: 
     })
 }
 
-/// Version builds of the last week, for builds still running when sfDesk opens.
+/// Version builds of the last week: builds started anywhere (sfDesk, the
+/// command line, CI) that are still running, and where each one is.
 #[tauri::command]
 pub async fn package_builds(state: State<'_, AppState>, hub: String) -> R<Ran> {
     let h = sf::check_target(&hub)?;
@@ -817,6 +819,12 @@ mod tests {
             &json!({ "Id": "08c000000000001AAA", "Status": "Error", "Error": ["Missing field X", "Y"] }),
         );
         assert_eq!(b["errors"], json!(["Missing field X", "Y"]));
+        let running = build(
+            &json!({ "Id": "08c000000000002AAA", "Status": "VerifyingMetadata", "Package2Name": "Core", "VersionNumber": null, "Error": [] }),
+        );
+        assert_eq!(running["packageName"], json!("Core"));
+        assert_eq!(running["version"], Value::Null);
+        assert_eq!(running["errors"], json!([]));
         let i = install(
             &json!({ "Id": "0Hf000000000001AAA", "Status": "ERROR", "Errors": { "errors": [{ "message": "Needs feature Z" }] } }),
         );
