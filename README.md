@@ -143,8 +143,9 @@ sfDesk installs the Code Analyzer plugin on first use, and tells you when an eng
 
 ### Packages
 
-- **See your Dev Hub's packages**, unlocked and managed, with every version's status and code coverage.
-- **New version** builds one from your project and follows the build. **Release** promotes a beta that's ready, or says why it isn't.
+- **See your Dev Hub's packages**, unlocked and managed, with every version's status and code coverage. Where there's no coverage number, hover to see why.
+- **New version** builds one from your project. **Versions being built**, from sfDesk, the command line or CI, lead the list with the step Salesforce is on and how long recent builds took. sfDesk tells you when they're done.
+- **Release** promotes a beta that's ready, or says why it isn't.
 - **Install** any version, or any package by its 04t ID, in the active connection. Copy install links for production and sandboxes.
 - **New package** creates one for a folder of your project and adds it to `sfdx-project.json`.
 
@@ -227,10 +228,10 @@ Open **Code Analyzer**, choose your project folder and the engines to run, and p
 
 ### Build and ship packages
 
-Open **Packages** to see your Dev Hub's packages and each version's status and coverage. **New version** builds one from your project, **Release** promotes it, and the **⋯** menu on a version installs it or copies its install link.
+Open **Packages** to see your Dev Hub's packages and each version's status and coverage. **New version** builds one from your project, and versions being built show at the top of the list with their progress. **Release** promotes a version, and the **⋯** menu on a version installs it or copies its install link.
 
 <p align="center">
-  <img src="docs/screenshots/packages-macos.webp" width="900" alt="The Packages page in dark mode on macOS: three packages from a Dev Hub, and the versions of one of them with beta or released status, code coverage and build date.">
+  <img src="docs/screenshots/packages-macos.webp" width="900" alt="The Packages page in dark mode on macOS: three packages from a Dev Hub, and the versions of one of them. A new version is building at the top, on step 4 of 5, checking metadata; below it are versions with beta or released status, code coverage and build date.">
 </p>
 
 ### Check an org's health

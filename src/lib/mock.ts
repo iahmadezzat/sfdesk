@@ -124,6 +124,8 @@ export function mockBackend(): Backend {
   /** Project files added to .forceignore this session. */
   const ignoredFiles = new Set<string>();
   let analyzerInstalled = false;
+  let buildChecks = 0;
+  let reportChecks = 0;
   let compareStop = false;
   let retrieveStop = false;
   /** Waits like sf would, and stops with "Cancelled." when `stopped` says so. */
@@ -869,10 +871,14 @@ export function mockBackend(): Backend {
     },
     async packageBuilds(hub) {
       await wait(300);
-      return { command: `sf package version create list --target-dev-hub ${hub} --created-last-days 7 --json`, ms: 300, result: mockBuildList() };
+      // ?builds=flaky: every other check fails, like a connection dropping for a moment.
+      if (params().get('builds') === 'flaky' && ++buildChecks % 2 === 0) fail('Socket closed before the connection was established');
+      return { command: `sf package version create list --target-dev-hub ${hub} --created-last-days 7 --json`, ms: 300, result: find(hub).username === 'devhub@acme.example' ? mockBuildList() : [] };
     },
     async packageBuildReport(hub, id) {
       await wait(250);
+      // ?builds=flaky: the first try of each pair fails too.
+      if (params().get('builds') === 'flaky' && ++reportChecks % 2 === 1) fail('Socket closed before the connection was established');
       return { command: `sf package version create report --package-create-request-id ${id} --target-dev-hub ${hub} --json`, ms: 250, result: mockBuildReport(id) };
     },
     async packageBuild(input) {
