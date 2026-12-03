@@ -10,15 +10,20 @@ import {
   deployFinished,
   deployKind,
   deployRunning,
+  deployStage,
   deployStatusText,
+  deploysAhead,
   deployTone,
   durationText,
   filterHistory,
   normalizeDeploy,
   normalizeHistory,
+  orderHistory,
   quickDeployable,
+  testsRun,
   type DeployInfo,
   type DeployRow,
+  type DeployStage,
   type HistoryFilter,
 } from '../lib/deploy';
 import { errorText, isSfError, type Org, type ProductionOrg } from '../lib/types';
@@ -33,6 +38,7 @@ import { CloseButton, IconButton, PrimaryButton, SecondaryButton, Spinner } from
 
 const LIST_POLL_MS = 5000;
 const DETAIL_POLL_MS = 3000;
+const RETRY_MAX_MS = 30_000;
 
 /** A history row as a deploy's info, until its full details are read. */
 export function rowInfo(r: DeployRow): DeployInfo {
@@ -146,7 +152,8 @@ export function DeployStatusView({ org, visible, refreshKey, focus, onRunning }:
   const [filter, setFilter] = useState<HistoryFilter>('all');
   const [search, setSearch] = useState('');
   const [picked, setPicked] = useState<string | null>(null);
-  const [detail, setDetail] = useState<{ id: string; info: DeployInfo | null; details: boolean; loading: boolean; error: unknown } | null>(null);
+  // `retrying` holds the last error while a running deploy is followed again after a failed read.
+  const [detail, setDetail] = useState<{ id: string; info: DeployInfo | null; details: boolean; loading: boolean; error: unknown; retrying?: unknown } | null>(null);
   const [detailOnly, setDetailOnly] = useState(false);
   const [askCancel, setAskCancel] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now());
@@ -221,7 +228,10 @@ export function DeployStatusView({ org, visible, refreshKey, focus, onRunning }:
         setRows((p) => (p && p.org === at ? { ...p, list: p.list.map((x) => (x.id === id ? { ...x, status: info.status, components: info.components, tests: info.tests, completed: info.completed, stateDetail: info.stateDetail } : x)) } : p));
         return info;
       } catch (e) {
-        if (whoRef.current === at) setDetail((d) => (d && d.id !== id ? d : { id, info: d?.info ?? null, details: false, loading: false, error: e }));
+        if (whoRef.current !== at) return null;
+        // A check while following a deploy that failed (often the connection
+        // dropping for a moment) keeps what's shown; the next check tries again.
+        setDetail((d) => (d && d.id !== id ? d : quiet && d?.info ? { ...d, loading: false, retrying: e } : { id, info: d?.info ?? null, details: false, loading: false, error: e }));
         return null;
       }
     },
@@ -236,10 +246,19 @@ export function DeployStatusView({ org, visible, refreshKey, focus, onRunning }:
     if (!visible || !picked) return;
     let stop = false;
     let timer = 0;
+    let misses = 0;
     // When a running one finishes, `pickedDone` changes and this reads its details.
     const step = async (first: boolean) => {
       const info = await readDetail(picked, pickedDone, !first);
-      if (!stop && info && !deployFinished(info.status)) timer = window.setTimeout(() => step(false), DETAIL_POLL_MS);
+      if (stop) return;
+      if (info) {
+        misses = 0;
+        if (!deployFinished(info.status)) timer = window.setTimeout(() => step(false), DETAIL_POLL_MS);
+      } else if (!pickedDone) {
+        // It's still running: keep following it, waiting a little longer after each failed check.
+        misses += 1;
+        timer = window.setTimeout(() => step(false), Math.min(DETAIL_POLL_MS * 2 ** misses, RETRY_MAX_MS));
+      }
     };
     step(true);
     return () => {
@@ -255,10 +274,16 @@ export function DeployStatusView({ org, visible, refreshKey, focus, onRunning }:
   });
 
   const shown = useMemo(() => {
-    const base = list ? filterHistory(list, filter) : [];
+    const base = list ? filterHistory(orderHistory(list), filter) : [];
     const q = search.trim().toLowerCase();
     return q ? base.filter((r) => `${deployKind(r)} ${r.createdBy ?? ''} ${r.id} ${deployStatusText(r.status, r.checkOnly)}`.toLowerCase().includes(q)) : base;
   }, [list, filter, search]);
+
+  // While something runs or waits, the list is in groups: running, waiting, finished.
+  const groups = useMemo(() => {
+    if (shown.every((r) => deployFinished(r.status))) return null;
+    return STAGES.map((stage) => ({ stage, rows: shown.filter((r) => deployStage(r.status) === stage) })).filter((g) => g.rows.length);
+  }, [shown]);
 
   const counts = useMemo(
     () => ({
@@ -277,7 +302,7 @@ export function DeployStatusView({ org, visible, refreshKey, focus, onRunning }:
         onChange={setFilter}
         items={[
           { key: 'all', label: 'All', count: list?.length },
-          { key: 'running', label: 'Running', count: counts.running },
+          { key: 'running', label: 'In progress', count: counts.running },
           { key: 'failed', label: 'Failed', count: counts.failed, tone: 'red' },
           { key: 'succeeded', label: 'Succeeded' },
           { key: 'validations', label: 'Validations' },
@@ -302,6 +327,7 @@ export function DeployStatusView({ org, visible, refreshKey, focus, onRunning }:
     </div>
   );
 
+  const row = (r: DeployRow) => <HistoryRow key={r.id} r={r} on={r.id === picked} now={now} onClick={() => { setPicked(r.id); if (!wide) setDetailOnly(true); }} />;
   const listPane = (
     <div style={{ flex: wide ? '0 1 440px' : '1 1 auto', minWidth: wide ? 340 : 0, minHeight: 0, display: 'flex', flexDirection: 'column', borderRadius: t.cardRadius, border: `1px solid ${t.divider}`, overflow: 'hidden' }}>
       <div role="listbox" aria-label="Deployments" style={{ flex: '1 1 auto', minHeight: 0, overflow: 'auto' }}>
@@ -318,8 +344,18 @@ export function DeployStatusView({ org, visible, refreshKey, focus, onRunning }:
           <Placeholder>No deployments in {org.name} in the last 30 days. Deploys from sfDesk, sf, change sets and other tools all show here.</Placeholder>
         ) : !shown.length ? (
           <Placeholder>No deployments match.</Placeholder>
+        ) : groups ? (
+          groups.map((g) => (
+            <div key={g.stage} role="group" aria-label={STAGE_LABEL[g.stage]}>
+              <div style={{ position: 'sticky', top: 0, zIndex: 1, display: 'flex', alignItems: 'center', gap: 6, padding: '6px 12px', background: t.dlgFootSticky, borderBottom: `1px solid ${t.divider}`, fontSize: 11.5, fontWeight: 700, color: t.text2, textTransform: 'uppercase', letterSpacing: '0.04em' }} title={STAGE_HINT[g.stage]}>
+                {STAGE_LABEL[g.stage]}
+                <span style={{ fontWeight: 400 }}>{g.rows.length}</span>
+              </div>
+              {g.rows.map(row)}
+            </div>
+          ))
         ) : (
-          shown.map((r) => <HistoryRow key={r.id} r={r} on={r.id === picked} now={now} onClick={() => { setPicked(r.id); if (!wide) setDetailOnly(true); }} />)
+          shown.map(row)
         )}
       </div>
     </div>
@@ -343,6 +379,7 @@ export function DeployStatusView({ org, visible, refreshKey, focus, onRunning }:
           <DeployHeadline
             info={info}
             now={now}
+            ahead={list ? deploysAhead(list, info.id) : undefined}
             actions={
               <span style={{ display: 'inline-flex', gap: 8, flexWrap: 'wrap' }}>
                 {deployRunning(info.status) && info.status !== 'Canceling' && (
@@ -355,6 +392,12 @@ export function DeployStatusView({ org, visible, refreshKey, focus, onRunning }:
               </span>
             }
           />
+          {detail?.id === picked && detail.retrying !== undefined && detail.retrying !== null && !deployFinished(info.status) && (
+            <span role="status" title={errorText(detail.retrying)} style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: -6, fontSize: 12.5, color: t.text2 }}>
+              <Spinner size={11} />
+              Couldn’t reach Salesforce just now, so this may be behind. Trying again…
+            </span>
+          )}
           <Facts
             items={[
               ['What', pickedRow ? deployKind(pickedRow) : info.checkOnly ? 'Validation' : 'Deploy'],
@@ -423,6 +466,14 @@ export function DeployStatusView({ org, visible, refreshKey, focus, onRunning }:
   );
 }
 
+const STAGES: DeployStage[] = ['running', 'waiting', 'finished'];
+const STAGE_LABEL: Record<DeployStage, string> = { running: 'Running', waiting: 'Waiting to start', finished: 'Finished' };
+const STAGE_HINT: Record<DeployStage, string> = {
+  running: 'Running now',
+  waiting: 'Salesforce runs one deployment at a time in an org. These wait their turn, oldest first.',
+  finished: 'Newest first',
+};
+
 const testLevelText = (l: string) => ({ NoTestRun: 'No tests', RunSpecifiedTests: 'Named tests', RunLocalTests: 'Local tests', RunAllTestsInOrg: 'All tests', RunRelevantTests: 'Relevant tests' })[l] ?? l;
 
 function Facts({ items }: { items: [string, ReactNode][] }) {
@@ -464,7 +515,7 @@ function HistoryRow({ r, on, now, onClick }: { r: DeployRow; on: boolean; now: n
           <span style={{ fontSize: 12, color: t.text2, fontVariantNumeric: 'tabular-nums' }}>
             {c.total > 0 && `${(c.deployed + c.errors).toLocaleString()}/${c.total.toLocaleString()} components`}
             {c.errors > 0 && <span style={{ color: t.danger }}>{` · ${c.errors} ${c.errors === 1 ? 'error' : 'errors'}`}</span>}
-            {tt.total > 0 && ` · ${tt.completed.toLocaleString()}/${tt.total.toLocaleString()} tests`}
+            {tt.total > 0 && ` · ${testsRun(tt).toLocaleString()}/${tt.total.toLocaleString()} tests`}
             {tt.errors > 0 && <span style={{ color: t.danger }}>{` · ${tt.errors} failed`}</span>}
           </span>
         )}

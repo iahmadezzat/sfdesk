@@ -407,6 +407,8 @@ export function normalizeDeploy(result: unknown): DeployInfo {
 const FINISHED = new Set(['Succeeded', 'SucceededPartial', 'Failed', 'Canceled', 'FinalizingFailed']);
 export const deployFinished = (status: string) => FINISHED.has(status);
 export const deployRunning = (status: string) => !deployFinished(status);
+/** Waiting in the org's queue: Salesforce runs one deployment at a time in an org. */
+export const deployWaiting = (status: string) => status === 'Pending' || status === 'Queued';
 
 export function deployStatusText(status: string, checkOnly: boolean): string {
   switch (status) {
@@ -441,18 +443,18 @@ export function deployTone(status: string): ToneKey {
   return 'slate';
 }
 
-/** How far a deploy is, 0 to 1: components first, then tests. */
-export function deployProgress(c: DeployCounts, t: { total: number; completed: number }): number {
-  const parts = c.total + t.total;
-  if (!parts) return 0;
-  return Math.min(1, (c.deployed + c.errors + t.completed) / parts);
-}
+/**
+ * The tests a deploy has run so far. Salesforce counts the ones that passed
+ * (NumberTestsCompleted) apart from the ones that failed (NumberTestErrors),
+ * as it does for components, and sf shows them the same way.
+ */
+export const testsRun = (t: { completed: number; errors: number }) => t.completed + t.errors;
 
 /** "12 of 40 components · 3 of 120 tests". */
 export function progressText(c: DeployCounts, t: { total: number; completed: number; errors: number }): string {
   const bits: string[] = [];
   if (c.total) bits.push(`${(c.deployed + c.errors).toLocaleString()} of ${c.total.toLocaleString()} components${c.errors ? `, ${c.errors.toLocaleString()} with errors` : ''}`);
-  if (t.total) bits.push(`${t.completed.toLocaleString()} of ${t.total.toLocaleString()} tests${t.errors ? `, ${t.errors.toLocaleString()} failed` : ''}`);
+  if (t.total) bits.push(`${testsRun(t).toLocaleString()} of ${t.total.toLocaleString()} tests${t.errors ? `, ${t.errors.toLocaleString()} failed` : ''}`);
   return bits.join(' · ');
 }
 
@@ -540,6 +542,46 @@ export function durationText(ms: number | null): string {
   const m = Math.floor(s / 60);
   if (m < 60) return `${m} min ${String(s % 60).padStart(2, '0')} s`;
   return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min`;
+}
+
+/** Where a deployment is in the org's queue. */
+export type DeployStage = 'running' | 'waiting' | 'finished';
+
+export const deployStage = (status: string): DeployStage => (deployFinished(status) ? 'finished' : deployWaiting(status) ? 'waiting' : 'running');
+
+const STAGE_ORDER: Record<DeployStage, number> = { running: 0, waiting: 1, finished: 2 };
+
+/**
+ * The list with the one running now first, then the ones waiting in the queue,
+ * oldest first, then the finished ones, newest first. The query reads them
+ * newest first, so the waiting ones would otherwise sit above the one they wait
+ * for.
+ */
+export function orderHistory(rows: DeployRow[]): DeployRow[] {
+  const at = (r: DeployRow) => {
+    const ms = Date.parse(r.created ?? r.started ?? '');
+    return Number.isFinite(ms) ? ms : null;
+  };
+  return rows
+    .map((r, i) => ({ r, i, stage: deployStage(r.status), at: at(r) }))
+    .sort((a, b) => {
+      if (a.stage !== b.stage) return STAGE_ORDER[a.stage] - STAGE_ORDER[b.stage];
+      if (a.at !== null && b.at !== null && a.at !== b.at) return a.stage === 'waiting' ? a.at - b.at : b.at - a.at;
+      // Same time, or no time: keep the query's order (reversed for the queue).
+      return a.stage === 'waiting' ? b.i - a.i : a.i - b.i;
+    })
+    .map((x) => x.r);
+}
+
+/**
+ * How many deployments sent to the org before this one are still running or
+ * waiting. Salesforce runs one at a time, so these come first.
+ */
+export function deploysAhead(rows: DeployRow[], id: string): number {
+  const me = rows.find((r) => r.id === id);
+  const mine = Date.parse(me?.created ?? '');
+  if (!me || !Number.isFinite(mine)) return 0;
+  return rows.filter((r) => r.id !== id && deployRunning(r.status) && Date.parse(r.created ?? '') < mine).length;
 }
 
 export type HistoryFilter = 'all' | 'running' | 'failed' | 'succeeded' | 'validations';

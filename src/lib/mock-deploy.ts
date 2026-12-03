@@ -537,6 +537,8 @@ interface MockDeploy {
   canceled: number | null;
   /** Makes a pretend deploy take this many times longer. */
   slow?: number;
+  /** The deploy it waits for: Salesforce runs one at a time in an org. */
+  behind?: MockDeploy;
   /** Seeded rows are fixed in time. */
   fixed?: { status: string; started: number; completed: number | null; deployed: number; errors: number; testsDone: number; testErrors: number; error?: string };
 }
@@ -585,6 +587,27 @@ export function mockCancelDeploy(id: string) {
   if (d && !d.canceled) d.canceled = Date.now();
 }
 
+/** How long a pretend deploy's components and tests take. */
+function timing(d: MockDeploy) {
+  const compMs = Math.min(8000, Math.max(2500, d.components.length * 150)) * (d.slow ?? 1);
+  const testMs = d.tests ? Math.min(9000, Math.max(3000, d.tests * 60)) * (d.slow ?? 1) : 0;
+  return { compMs, testMs };
+}
+
+/** When a pretend deploy starts: a moment after it's sent, or when the one it waits for ends. */
+function startOf(d: MockDeploy): number {
+  const own = d.at + 1200;
+  return d.behind ? Math.max(own, endOf(d.behind)) : own;
+}
+
+function endOf(d: MockDeploy): number {
+  const start = startOf(d);
+  if (d.canceled !== null && d.canceled < start) return d.canceled;
+  const { compMs, testMs } = timing(d);
+  const full = start + compMs + (d.fail ? 0 : testMs);
+  return d.canceled !== null ? Math.min(full, d.canceled + 1500) : full;
+}
+
 /** Where a pretend deploy is now: queued, then components, then tests. */
 function stateOf(d: MockDeploy, now = Date.now()) {
   if (d.fixed) {
@@ -592,26 +615,25 @@ function stateOf(d: MockDeploy, now = Date.now()) {
     return { status: f.status, started: f.started, completed: f.completed, deployed: f.deployed, errors: f.errors, testsDone: f.testsDone, testErrors: f.testErrors, detail: null as string | null, error: f.error ?? null };
   }
   const total = d.components.length;
-  const compMs = Math.min(8000, Math.max(2500, total * 150)) * (d.slow ?? 1);
-  const testMs = d.tests ? Math.min(9000, Math.max(3000, d.tests * 60)) * (d.slow ?? 1) : 0;
+  const { compMs, testMs } = timing(d);
   const end = d.canceled ?? now;
-  const t = end - d.at - 1200;
-  const started = d.at + 1200;
+  const started = startOf(d);
+  const t = end - started;
   if (t < 0) return { status: d.canceled ? 'Canceled' : 'Pending', started: null as number | null, completed: d.canceled, deployed: 0, errors: 0, testsDone: 0, testErrors: 0, detail: null, error: null };
   const compShare = Math.min(1, t / compMs);
   const failNow = d.fail && compShare >= 1;
   const deployed = Math.floor(compShare * total) - (failNow ? 1 : 0);
   const testShare = failNow || !d.tests ? 0 : Math.min(1, Math.max(0, (t - compMs) / testMs));
   const testsDone = Math.floor(testShare * d.tests);
-  const testErrors = d.testFail && testShare >= 1 ? 1 : 0;
+  const testErrors = d.testFail && testShare >= 0.3 ? 1 : 0;
   const finished = failNow || (compShare >= 1 && (!d.tests || testShare >= 1));
   if (d.canceled) {
     const settled = now - d.canceled > 1500;
     return { status: finished ? statusDone(d) : settled ? 'Canceled' : 'Canceling', started, completed: settled || finished ? d.canceled : null, deployed: Math.max(0, deployed), errors: 0, testsDone, testErrors: 0, detail: null, error: null };
   }
-  if (finished) return { status: statusDone(d), started, completed: started + compMs + testMs, deployed: Math.max(0, deployed), errors: failNow ? 1 : 0, testsDone, testErrors, detail: null, error: null };
+  if (finished) return { status: statusDone(d), started, completed: started + compMs + (failNow ? 0 : testMs), deployed: Math.max(0, deployed), errors: failNow ? 1 : 0, testsDone, testErrors, detail: null, error: null };
   const doing = compShare < 1 ? d.components[Math.min(total - 1, Math.floor(compShare * total))] : null;
-  return { status: 'InProgress', started, completed: null, deployed: Math.max(0, deployed), errors: 0, testsDone, testErrors: 0, detail: doing ? `Processing Type: ${doing.type}` : `Running Test: ${testsDone < d.tests ? ['PropertyControllerTest', 'SampleDataControllerTest', 'FileUtilitiesTest', 'GeocodingServiceTest'][testsDone % 4] : ''}`, error: null };
+  return { status: 'InProgress', started, completed: null, deployed: Math.max(0, deployed), errors: 0, testsDone, testErrors, detail: doing ? `Processing Type: ${doing.type}` : `Running Test: ${testsDone < d.tests ? ['PropertyControllerTest', 'SampleDataControllerTest', 'FileUtilitiesTest', 'GeocodingServiceTest'][testsDone % 4] : ''}`, error: null };
 }
 
 const statusDone = (d: MockDeploy) => (d.fail || d.testFail ? 'Failed' : 'Succeeded');
@@ -636,7 +658,8 @@ function info(d: MockDeploy, details: boolean) {
     createdBy: d.createdBy,
     runTests,
     components: { total: d.components.length, deployed: s.deployed, errors: s.errors },
-    tests: { total: d.tests, completed: s.testsDone, errors: s.testErrors },
+    // Salesforce counts passed tests apart from failed ones.
+    tests: { total: d.tests, completed: Math.max(0, s.testsDone - s.testErrors), errors: s.testErrors },
     failures:
       details && d.fail && s.errors
         ? [{ type: d.fail.type, name: d.fail.name, file: `classes/${d.fail.name}.cls`, problem: d.fail.problem, problemType: 'Error', line: d.fail.line, column: 17 }]
@@ -699,11 +722,12 @@ function seeded(org: string): MockDeploy[] {
     row('0Af5j00000Hst08CAA', 15 * 24 * 60, 2, { status: 'Succeeded', kind: 'Changeset', changeSet: 'Sample data importer', createdBy: 'Sam Okafor', components: c(['sampleDataImporter'], 'LightningComponentBundle') }),
     row('0Af5j00000Hst09CAA', 21 * 24 * 60, 18, { status: 'Succeeded', testLevel: 'RunLocalTests', tests: 41, components: [...app, ...c(['Property__c', 'Broker__c'], 'CustomObject')], createdBy: 'Dana Whitfield' }),
   ];
-  // Someone else's change set, still deploying when the page opens.
+  // Someone else's change set, running its tests when the page opens (one of
+  // them fails), and two more deployments waiting their turn behind it.
   const running: MockDeploy = {
     id: '0Af5j00000Hst00CAA',
     org,
-    at: now - 70_000,
+    at: now - 210_000,
     checkOnly: false,
     testLevel: 'RunLocalTests',
     kind: 'Changeset',
@@ -712,11 +736,14 @@ function seeded(org: string): MockDeploy[] {
     components: [...app, ...c(['Property_Explorer', 'Property_Record_Page'], 'FlexiPage'), ...c(['Property__c-Property Layout'], 'Layout')],
     tests: 46,
     fail: null,
-    testFail: null,
+    testFail: { name: 'PropertyControllerTest', method: 'getPagedPropertyList', message: 'System.QueryException: List has no rows for assignment to SObject' },
     canceled: null,
-    slow: 40,
+    slow: 60,
   };
-  const all = [running, ...list];
+  const queued = (id: string, secondsAgo: number, behind: MockDeploy, o: Pick<MockDeploy, 'checkOnly' | 'testLevel' | 'createdBy' | 'components' | 'tests'>): MockDeploy => ({ id, org, at: now - secondsAgo * 1000, kind: 'Api', changeSet: null, fail: null, testFail: null, canceled: null, behind, ...o });
+  const next = queued('0Af5j00000Hst10CAA', 95, running, { checkOnly: true, testLevel: 'RunLocalTests', createdBy: 'Priya Raman', components: app, tests: 46 });
+  const last = queued('0Af5j00000Hst11CAA', 25, next, { checkOnly: false, testLevel: null, createdBy: 'Sam Okafor', components: c(['Property__c.Days_On_Market__c'], 'CustomField'), tests: 0 });
+  const all = [last, next, running, ...list];
   seededCache.set(org, all);
   return all;
 }
