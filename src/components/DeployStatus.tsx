@@ -38,6 +38,7 @@ import { CloseButton, IconButton, PrimaryButton, SecondaryButton, Spinner } from
 
 const LIST_POLL_MS = 5000;
 const DETAIL_POLL_MS = 3000;
+const RETRY_MAX_MS = 30_000;
 
 /** A history row as a deploy's info, until its full details are read. */
 export function rowInfo(r: DeployRow): DeployInfo {
@@ -151,7 +152,8 @@ export function DeployStatusView({ org, visible, refreshKey, focus, onRunning }:
   const [filter, setFilter] = useState<HistoryFilter>('all');
   const [search, setSearch] = useState('');
   const [picked, setPicked] = useState<string | null>(null);
-  const [detail, setDetail] = useState<{ id: string; info: DeployInfo | null; details: boolean; loading: boolean; error: unknown } | null>(null);
+  // `retrying` holds the last error while a running deploy is followed again after a failed read.
+  const [detail, setDetail] = useState<{ id: string; info: DeployInfo | null; details: boolean; loading: boolean; error: unknown; retrying?: unknown } | null>(null);
   const [detailOnly, setDetailOnly] = useState(false);
   const [askCancel, setAskCancel] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now());
@@ -226,7 +228,10 @@ export function DeployStatusView({ org, visible, refreshKey, focus, onRunning }:
         setRows((p) => (p && p.org === at ? { ...p, list: p.list.map((x) => (x.id === id ? { ...x, status: info.status, components: info.components, tests: info.tests, completed: info.completed, stateDetail: info.stateDetail } : x)) } : p));
         return info;
       } catch (e) {
-        if (whoRef.current === at) setDetail((d) => (d && d.id !== id ? d : { id, info: d?.info ?? null, details: false, loading: false, error: e }));
+        if (whoRef.current !== at) return null;
+        // A check while following a deploy that failed (often the connection
+        // dropping for a moment) keeps what's shown; the next check tries again.
+        setDetail((d) => (d && d.id !== id ? d : quiet && d?.info ? { ...d, loading: false, retrying: e } : { id, info: d?.info ?? null, details: false, loading: false, error: e }));
         return null;
       }
     },
@@ -241,10 +246,19 @@ export function DeployStatusView({ org, visible, refreshKey, focus, onRunning }:
     if (!visible || !picked) return;
     let stop = false;
     let timer = 0;
+    let misses = 0;
     // When a running one finishes, `pickedDone` changes and this reads its details.
     const step = async (first: boolean) => {
       const info = await readDetail(picked, pickedDone, !first);
-      if (!stop && info && !deployFinished(info.status)) timer = window.setTimeout(() => step(false), DETAIL_POLL_MS);
+      if (stop) return;
+      if (info) {
+        misses = 0;
+        if (!deployFinished(info.status)) timer = window.setTimeout(() => step(false), DETAIL_POLL_MS);
+      } else if (!pickedDone) {
+        // It's still running: keep following it, waiting a little longer after each failed check.
+        misses += 1;
+        timer = window.setTimeout(() => step(false), Math.min(DETAIL_POLL_MS * 2 ** misses, RETRY_MAX_MS));
+      }
     };
     step(true);
     return () => {
@@ -378,6 +392,12 @@ export function DeployStatusView({ org, visible, refreshKey, focus, onRunning }:
               </span>
             }
           />
+          {detail?.id === picked && detail.retrying !== undefined && detail.retrying !== null && !deployFinished(info.status) && (
+            <span role="status" title={errorText(detail.retrying)} style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: -6, fontSize: 12.5, color: t.text2 }}>
+              <Spinner size={11} />
+              Couldn’t reach Salesforce just now, so this may be behind. Trying again…
+            </span>
+          )}
           <Facts
             items={[
               ['What', pickedRow ? deployKind(pickedRow) : info.checkOnly ? 'Validation' : 'Deploy'],
