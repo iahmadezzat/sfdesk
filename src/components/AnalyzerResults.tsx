@@ -10,6 +10,7 @@ import {
   filterViolations,
   groupViolations,
   lineText,
+  listsSome,
   runLine,
   severityLabel,
   severityTone,
@@ -266,6 +267,8 @@ function Done({ done, group, onGroup, onOptions }: { done: Finished; group: Grou
 
       {done.skipped.length > 0 && <LeftOutBanner items={done.skipped} />}
 
+      {listsSome(r) && <ListedSomeBanner listed={r.violations.length} total={r.total} html={done.reports.find((n) => n.toLowerCase().endsWith('.html')) ?? null} onOpen={(name) => openReport(name, false)} />}
+
       {r.problems.map((p, i) => (
         <ProblemBanner key={`${p.engine}-${i}`} p={p} onOptions={ENGINES.some((e) => e.key === p.engine) && p.engine !== 'retire-js' && p.engine !== 'uibundle' ? () => onOptions(p.engine as EngineKey) : null} />
       ))}
@@ -299,7 +302,9 @@ function Done({ done, group, onGroup, onOptions }: { done: Finished; group: Grou
             />
             {inEngines.length > 1 && <Select label="Engine" value={engine} onChange={setEngine} options={[{ value: '', label: 'All engines' }, ...inEngines.map((e) => ({ value: e.key, label: e.label }))]} />}
             <span style={{ flex: 1 }} />
-            <span style={{ fontSize: 12, color: t.text2, whiteSpace: 'nowrap' }}>{filtered ? `${shown.length.toLocaleString()} of ${r.total.toLocaleString()}` : `${r.total.toLocaleString()} shown`}</span>
+            <span style={{ fontSize: 12, color: t.text2, whiteSpace: 'nowrap' }}>
+              {filtered ? `${shown.length.toLocaleString()} of ${r.violations.length.toLocaleString()}` : listsSome(r) ? `${r.violations.length.toLocaleString()} of ${r.total.toLocaleString()} shown` : `${r.total.toLocaleString()} shown`}
+            </span>
             {filtered && (
               <button
                 type="button"
@@ -441,6 +446,28 @@ function ProblemBanner({ p, onOptions }: { p: EngineProblem; onOptions: (() => v
         )}
       </div>
       {open && <code style={{ display: 'block', padding: '6px 9px', borderRadius: 6, background: t.codeBg, color: t.text, fontFamily: t.mono, fontSize: 11.5, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', userSelect: 'text' }}>{p.detail}</code>}
+    </div>
+  );
+}
+
+/** The page lists the most severe violations when a scan finds too many. */
+function ListedSomeBanner({ listed, total, html, onOpen }: { listed: number; total: number; html: string | null; onOpen: (name: string) => void }) {
+  const { t } = useUi();
+  return (
+    <div role="status" style={{ display: 'flex', alignItems: 'flex-start', gap: 8, padding: '9px 12px', borderRadius: t.bannerRadius, background: t.chipBg, color: t.text, fontSize: 13, lineHeight: 1.45 }}>
+      <Info size={15} strokeWidth={2} aria-hidden style={{ flex: '0 0 auto', marginTop: 2, color: t.text2 }} />
+      <span style={{ flex: 1, minWidth: 0 }}>
+        <strong style={{ fontWeight: 600 }}>
+          Showing the {listed.toLocaleString()} most severe of {total.toLocaleString()} violations.
+        </strong>{' '}
+        <span style={{ color: t.text2 }}>{html ? 'The HTML report has all of them.' : 'To see all of them, turn on the HTML report under Report files and scan again.'}</span>
+      </span>
+      {html && (
+        <button type="button" onClick={() => onOpen(html)} title={`Open ${html}`} style={{ flex: '0 0 auto', display: 'inline-flex', alignItems: 'center', gap: 4, padding: 0, border: 0, background: 'transparent', color: t.accentText, fontSize: 12.5 }}>
+          <FileText size={12} strokeWidth={2} aria-hidden />
+          Open report
+        </button>
+      )}
     </div>
   );
 }

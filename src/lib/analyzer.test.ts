@@ -10,6 +10,7 @@ import {
   filterViolations,
   groupViolations,
   missingNeed,
+  listsSome,
   normalizeResults,
   normalizeRules,
   problemSummary,
@@ -125,6 +126,21 @@ describe('results', () => {
     expect(where(crud.primary)).toBe('force-app/classes/A.cls:12:5');
     expect(r.violations[2].primary.file).toBe('force-app/classes/A.cls');
     expect(normalizeResults(null).total).toBe(0);
+    expect(listsSome(r)).toBe(false);
+  });
+
+  it('counts every violation when only the most severe are listed', () => {
+    const big = { ...raw, total: 61770, counts: { 1: 1, 2: 12540, 3: 6150, 4: 43079, 5: 0 }, files: 6270, listed: 3 };
+    const r = normalizeResults(big);
+    expect(r.total).toBe(61770);
+    expect(r.counts).toEqual({ 1: 1, 2: 12540, 3: 6150, 4: 43079, 5: 0 });
+    expect(r.files).toBe(6270);
+    expect(r.violations).toHaveLength(3);
+    expect(r.problems).toHaveLength(1);
+    expect(listsSome(r)).toBe(true);
+    // Counts that don't add up to anything usable are left alone.
+    expect(normalizeResults({ ...raw, total: 9, counts: { 1: 'x' } }).total).toBe(3);
+    expect(normalizeResults({ ...raw, total: 2, counts: big.counts }).counts).toEqual({ 1: 1, 2: 1, 3: 0, 4: 1, 5: 0 });
   });
 
   it('filters and groups', () => {

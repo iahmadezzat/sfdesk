@@ -5,11 +5,13 @@
 //! command line. `--workspace` is `.`, or the parts of the project to scan when
 //! a node_modules folder or a broken link would stop Code Analyzer (`Workspace`).
 //! Settings chosen in sfDesk reach sf as a JSON configuration file that the core
-//! writes from checked values; results come
-//! back as a JSON file the core reads. Reports the person asks for are written
+//! writes from checked values; results come back as a JSON file the core reads
+//! one violation at a time, so a scan of any size can be shown (the most severe
+//! `MAX_LISTED`, with counts for all). Reports the person asks for are written
 //! by sf to a private temporary folder, then copied to Downloads without
-//! replacing anything. Nothing here touches an org, except ApexGuru, which
-//! analyzes Apex in the org named with `--target-org`.
+//! replacing anything, before the results are read. Nothing here touches an
+//! org, except ApexGuru, which analyzes Apex in the org named with
+//! `--target-org`.
 
 use crate::commands::{args, cancel, cancellable, get_sf, join_err, save_download, AppState, R};
 use crate::sf::{self, Ran, SfError};
@@ -41,8 +43,14 @@ pub const REPORTS: &[&str] = &["html", "json", "csv", "xml", "sarif"];
 const RUN_TIMEOUT: Duration = Duration::from_secs(60 * 60);
 const RULES_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 const INSTALL_TIMEOUT: Duration = Duration::from_secs(15 * 60);
-/// Results bigger than this are left to the reports.
-const MAX_RESULTS: u64 = 40 * 1024 * 1024;
+/// The largest rule list read whole.
+const MAX_JSON: u64 = 40 * 1024 * 1024;
+/// The largest results file read. Results are read one violation at a time, so
+/// this only bounds how long reading takes.
+const MAX_RESULTS: u64 = 1024 * 1024 * 1024;
+/// The most violations the page lists. The counts cover every violation, and the
+/// reports have them all.
+pub const MAX_LISTED: usize = 50_000;
 const MAX_SOURCE: u64 = 4 * 1024 * 1024;
 
 fn bad(msg: impl Into<String>) -> SfError {
@@ -1087,13 +1095,243 @@ fn read_json(path: &Path, what: &str) -> R<Value> {
     let size = std::fs::metadata(path)
         .map_err(|_| bad(format!("Code Analyzer didn't write its {what}.")))?
         .len();
-    if size > MAX_RESULTS {
-        return Err(bad(
-            "There are too many results to show here. Save an HTML report and open it instead.",
-        ));
+    if size > MAX_JSON {
+        return Err(bad(format!("Code Analyzer's {what} is too big to read.")));
     }
     let text = std::fs::read_to_string(path)?;
     serde_json::from_str(&text).map_err(|_| bad(format!("Couldn't read Code Analyzer's {what}.")))
+}
+
+/// Violations Code Analyzer reports when an engine couldn't run.
+const ENGINE_ERRORS: &[&str] = &["UnexpectedEngineError", "UninstantiableEngineError"];
+
+/// Where a violation sorts on the page: most severe first, then by file, line
+/// and rule. `seq` keeps sf's order for the rest.
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Rank {
+    severity: u8,
+    file: String,
+    line: u64,
+    rule: String,
+    seq: usize,
+}
+
+#[derive(Debug)]
+struct Listed {
+    rank: Rank,
+    v: Value,
+}
+
+impl PartialEq for Listed {
+    fn eq(&self, o: &Self) -> bool {
+        self.rank == o.rank
+    }
+}
+impl Eq for Listed {}
+impl PartialOrd for Listed {
+    fn partial_cmp(&self, o: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(o))
+    }
+}
+impl Ord for Listed {
+    fn cmp(&self, o: &Self) -> std::cmp::Ordering {
+        self.rank.cmp(&o.rank)
+    }
+}
+
+/// sf writes paths relative to the project, with either separator.
+fn clean_path(f: &str) -> String {
+    f.replace('\\', "/")
+        .trim_start_matches("./")
+        .trim_start_matches('/')
+        .to_owned()
+}
+
+/// Code Analyzer's results, read one violation at a time. Counts cover every
+/// violation; the list keeps the `keep` that sort first, so a scan with
+/// hundreds of thousands of violations doesn't have to fit in memory or in
+/// the page. Engine errors are always kept.
+struct Tally {
+    keep: usize,
+    seq: usize,
+    /// The kept violations, the one that sorts last on top.
+    heap: std::collections::BinaryHeap<Listed>,
+    problems: Vec<Value>,
+    total: u64,
+    counts: [u64; 5],
+    files: std::collections::HashSet<String>,
+    versions: Value,
+}
+
+impl Tally {
+    fn new(keep: usize) -> Self {
+        Self {
+            keep,
+            seq: 0,
+            heap: std::collections::BinaryHeap::new(),
+            problems: Vec::new(),
+            total: 0,
+            counts: [0; 5],
+            files: std::collections::HashSet::new(),
+            versions: json!({}),
+        }
+    }
+
+    fn add(&mut self, v: Value) {
+        let rule = v.get("rule").and_then(Value::as_str).unwrap_or_default();
+        if ENGINE_ERRORS.contains(&rule) {
+            self.problems.push(v);
+            return;
+        }
+        // The page reads anything else as moderate.
+        let severity = v
+            .get("severity")
+            .and_then(Value::as_f64)
+            .filter(|s| s.fract() == 0.0 && (1.0..=5.0).contains(s))
+            .map(|s| s as u8)
+            .unwrap_or(3);
+        self.total += 1;
+        self.counts[usize::from(severity - 1)] += 1;
+        let locations = v.get("locations").and_then(Value::as_array);
+        let primary = v
+            .get("primaryLocationIndex")
+            .and_then(Value::as_u64)
+            .and_then(|i| locations?.get(usize::try_from(i).ok()?))
+            .or_else(|| locations?.first());
+        let file = primary
+            .and_then(|l| l.get("file"))
+            .and_then(Value::as_str)
+            .map(clean_path)
+            .unwrap_or_default();
+        if !file.is_empty() && !self.files.contains(&file) {
+            self.files.insert(file.clone());
+        }
+        let rank = Rank {
+            severity,
+            file,
+            line: primary
+                .and_then(|l| l.get("startLine"))
+                .and_then(Value::as_u64)
+                .unwrap_or(0),
+            rule: rule.to_owned(),
+            seq: self.seq,
+        };
+        self.seq += 1;
+        if self.heap.len() < self.keep {
+            self.heap.push(Listed { rank, v });
+        } else if self.heap.peek().is_some_and(|last| rank < last.rank) {
+            self.heap.pop();
+            self.heap.push(Listed { rank, v });
+        }
+    }
+
+    /// sf's results, with only the kept violations, plus `total`, `counts` and
+    /// `files` for all of them and `listed` for how many are in the list.
+    fn into_value(self) -> Value {
+        let kept = self.heap.into_sorted_vec();
+        let listed = kept.len();
+        let mut violations = self.problems;
+        violations.extend(kept.into_iter().map(|l| l.v));
+        let c = self.counts;
+        json!({
+            "versions": self.versions,
+            "violations": violations,
+            "total": self.total,
+            "counts": { "1": c[0], "2": c[1], "3": c[2], "4": c[3], "5": c[4] },
+            "files": self.files.len(),
+            "listed": listed,
+        })
+    }
+}
+
+/// The top level of the results file: everything but `versions` and
+/// `violations` is skipped.
+struct Top<'a>(&'a mut Tally);
+
+impl<'de> serde::de::Visitor<'de> for Top<'_> {
+    type Value = ();
+    fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("Code Analyzer results")
+    }
+    fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<(), A::Error> {
+        while let Some(key) = map.next_key::<String>()? {
+            match key.as_str() {
+                "violations" => map.next_value_seed(Each(&mut *self.0))?,
+                "versions" => self.0.versions = map.next_value()?,
+                _ => {
+                    map.next_value::<serde::de::IgnoredAny>()?;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The violations, handed to the tally one by one.
+struct Each<'a>(&'a mut Tally);
+
+impl<'de> serde::de::DeserializeSeed<'de> for Each<'_> {
+    type Value = ();
+    fn deserialize<D: serde::Deserializer<'de>>(self, d: D) -> Result<(), D::Error> {
+        d.deserialize_any(self)
+    }
+}
+
+impl<'de> serde::de::Visitor<'de> for Each<'_> {
+    type Value = ();
+    fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("a list of violations")
+    }
+    fn visit_unit<E>(self) -> Result<(), E> {
+        Ok(())
+    }
+    fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut seq: A) -> Result<(), A::Error> {
+        while let Some(v) = seq.next_element::<Value>()? {
+            self.0.add(v);
+        }
+        Ok(())
+    }
+}
+
+/// Reads Code Analyzer's results: see `Tally`.
+fn tally_results(r: impl std::io::Read, keep: usize) -> R<Value> {
+    use serde::Deserializer as _;
+    let mut tally = Tally::new(keep);
+    let mut de = serde_json::Deserializer::from_reader(r);
+    de.deserialize_map(Top(&mut tally))
+        .and_then(|()| de.end())
+        .map_err(|_| bad("Couldn't read Code Analyzer's results."))?;
+    Ok(tally.into_value())
+}
+
+fn read_results(path: &Path) -> R<Value> {
+    let size = std::fs::metadata(path)
+        .map_err(|_| bad("Code Analyzer didn't write its results."))?
+        .len();
+    if size > MAX_RESULTS {
+        return Err(bad(
+            "Code Analyzer found more violations than sfDesk can read.",
+        ));
+    }
+    let f = std::fs::File::open(path)?;
+    tally_results(std::io::BufReader::with_capacity(1 << 16, f), MAX_LISTED)
+}
+
+/// What to add to an error about the results, so it doesn't send people to a
+/// report they already have.
+pub fn reports_note(saved: &[String]) -> String {
+    if let Some(html) = saved.iter().find(|n| n.ends_with(".html")) {
+        format!(" The HTML report has every violation. It's in Downloads as “{html}”.")
+    } else if !saved.is_empty() {
+        format!(
+            " Your {} in Downloads: {}. To read them in a browser, also turn on the HTML report under Report files.",
+            if saved.len() == 1 { "report is" } else { "reports are" },
+            saved.join(", ")
+        )
+    } else {
+        " Turn on the HTML report under Report files, then scan again to read them in a browser."
+            .into()
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1496,7 +1734,8 @@ pub async fn analyzer_run(app: AppHandle, state: State<'_, AppState>, input: Run
             name: None,
         });
     }
-    let data = read_json(&results, "results")?;
+    // Reports are saved before the results are read, so they're there even
+    // when the results can't be shown.
     let project = root
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -1504,7 +1743,8 @@ pub async fn analyzer_run(app: AppHandle, state: State<'_, AppState>, input: Run
     let stamp = chrono_stamp();
     let mut saved = Vec::new();
     for (ext, f) in p.reports.iter().zip(&report_files) {
-        let bytes = std::fs::read(f)
+        let bytes = tokio::fs::read(f)
+            .await
             .map_err(|_| bad(format!("Code Analyzer didn't write the .{ext} report.")))?;
         let name = save_download(
             &app,
@@ -1519,6 +1759,13 @@ pub async fn analyzer_run(app: AppHandle, state: State<'_, AppState>, input: Run
         }
         saved.push(name);
     }
+    let data = tauri::async_runtime::spawn_blocking(move || read_results(&results))
+        .await
+        .map_err(join_err)?
+        .map_err(|e| match e {
+            SfError::Invalid(m) => bad(format!("{m}{}", reports_note(&saved))),
+            e => e,
+        })?;
     Ok(Ran {
         command,
         ms: out.ms,
@@ -1972,6 +2219,125 @@ mod tests {
         assert!(project_file(&real, "../etc/passwd").is_err());
         assert!(project_file(&real, "force-app").is_err());
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    fn found(rule: &str, severity: Value, file: &str, line: u64) -> Value {
+        json!({
+            "rule": rule,
+            "engine": "pmd",
+            "severity": severity,
+            "tags": ["Recommended"],
+            "primaryLocationIndex": 0,
+            "locations": [{ "file": file, "startLine": line }],
+            "message": "m",
+            "resources": [],
+        })
+    }
+
+    #[test]
+    fn reads_results_one_violation_at_a_time() {
+        let mut list = vec![
+            found("ApexDoc", json!(4), "classes/B.cls", 3),
+            found("ApexCRUDViolation", json!(2), "classes/A.cls", 9),
+            found("ApexDoc", json!(4), "classes/A.cls", 1),
+            found("UnexpectedEngineError", json!(1), "", 0),
+            found("AvoidGlobalModifier", json!(3), "./classes/C.cls", 2),
+            found("Odd", json!("high"), "classes\\C.cls", 5),
+            found("ApexDoc", json!(4), "classes/A.cls", 7),
+        ];
+        list.push(json!({ "rule": "NoLocations", "severity": 5 }));
+        let raw = json!({
+            "runDir": "/tmp",
+            "violationCounts": { "total": 8 },
+            "versions": { "code-analyzer": "5.17.0", "pmd": "7.26.0" },
+            "violations": list,
+        });
+        let text = serde_json::to_vec_pretty(&raw).unwrap();
+
+        // Everything fits.
+        let all = tally_results(text.as_slice(), 100).unwrap();
+        assert_eq!(all["total"], 7);
+        assert_eq!(all["listed"], 7);
+        assert_eq!(
+            all["counts"],
+            json!({ "1": 0, "2": 1, "3": 2, "4": 3, "5": 1 })
+        );
+        // classes/A.cls, B.cls and C.cls (written two ways).
+        assert_eq!(all["files"], 3);
+        assert_eq!(all["versions"]["pmd"], "7.26.0");
+        assert!(all.get("runDir").is_none());
+
+        // Only the three that sort first are listed, engine errors first, but
+        // the counts still cover everything.
+        let some = tally_results(text.as_slice(), 3).unwrap();
+        assert_eq!(some["total"], 7);
+        assert_eq!(some["listed"], 3);
+        assert_eq!(some["counts"], all["counts"]);
+        assert_eq!(some["files"], 3);
+        let rules: Vec<&str> = some["violations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v["rule"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            rules,
+            [
+                "UnexpectedEngineError",
+                "ApexCRUDViolation",
+                "AvoidGlobalModifier",
+                "Odd"
+            ]
+        );
+
+        // Ties keep going by file, then line.
+        let lows = tally_results(text.as_slice(), 6).unwrap();
+        let tail: Vec<(String, u64)> = lows["violations"].as_array().unwrap()[4..]
+            .iter()
+            .map(|v| {
+                let l = &v["locations"][0];
+                (
+                    l["file"].as_str().unwrap().to_owned(),
+                    l["startLine"].as_u64().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            tail,
+            [
+                ("classes/A.cls".to_owned(), 1),
+                ("classes/A.cls".to_owned(), 7),
+                ("classes/B.cls".to_owned(), 3)
+            ]
+        );
+    }
+
+    #[test]
+    fn reads_results_without_violations() {
+        let empty = tally_results(br#"{"violations": [], "versions": {}}"#.as_slice(), 10).unwrap();
+        assert_eq!(empty["total"], 0);
+        assert_eq!(empty["violations"], json!([]));
+        let none = tally_results(br#"{"violations": null}"#.as_slice(), 10).unwrap();
+        assert_eq!(none["listed"], 0);
+        assert!(tally_results(br#"{"violations": [}"#.as_slice(), 10).is_err());
+        assert!(tally_results(b"[]".as_slice(), 10).is_err());
+        assert!(tally_results(br#"{"violations": []} extra"#.as_slice(), 10).is_err());
+    }
+
+    #[test]
+    fn points_to_saved_reports() {
+        let html = reports_note(&[
+            "Code Analyzer p 2026-12-04 0215.csv".into(),
+            "Code Analyzer p 2026-12-04 0215.html".into(),
+        ]);
+        assert!(html.contains("HTML report has every violation"));
+        assert!(html.contains("“Code Analyzer p 2026-12-04 0215.html”"));
+        assert!(!html.contains("turn on"));
+        let csv = reports_note(&["a.csv".into()]);
+        assert!(csv.contains("Your report is in Downloads: a.csv."));
+        assert!(csv.contains("also turn on the HTML report"));
+        let none = reports_note(&[]);
+        assert!(none.contains("Turn on the HTML report"));
     }
 
     #[test]
