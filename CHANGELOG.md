@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.2.6](https://github.com/iahmadezzat/sfdesk/compare/v0.2.5...v0.2.6) (2026-12-04)
+
+
+### Features
+
+* comment lines with ⌘/ (Ctrl+/) and add IntelliJ line shortcuts to the code editors ([#27](https://github.com/iahmadezzat/sfdesk/issues/27)) ([e5ade2a](https://github.com/iahmadezzat/sfdesk/commit/e5ade2afd657b0ed7910cfcd943fd381264ee7e7))
+* show package versions being built, with their steps ([#25](https://github.com/iahmadezzat/sfdesk/issues/25)) ([ce771b9](https://github.com/iahmadezzat/sfdesk/commit/ce771b900c11d4950a14dc6a2c1b1041fa00c83e))
+
+
+### Bug Fixes
+
+* **analyzer:** show big scans and always save their reports ([#28](https://github.com/iahmadezzat/sfdesk/issues/28)) ([7a71bda](https://github.com/iahmadezzat/sfdesk/commit/7a71bda66903573737a5c32a719978ef50c48133))
+
 ## [0.2.5](https://github.com/iahmadezzat/sfdesk/compare/v0.2.4...v0.2.5) (2026-12-03)
 
 
