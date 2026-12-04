@@ -138,6 +138,8 @@ Needs two published releases, N and N+1.
 - [ ] Code Analyzer: on a machine without the plugin, Install adds it. Scan a real
   project with each engine, with Java and Python found and missing, with and
   without its `code-analyzer.yml`. Every report kind opens from Downloads.
+  A scan with more than 50,000 violations (all PMD rules on a big project) lists
+  the 50,000 most severe, counts all of them, and still saves its reports.
   Choose folder… opens the system picker on macOS and Windows.
 - [ ] Packages: with a Dev Hub that has an unlocked package, build a version with
   and without code coverage, with a key, and one that fails. Release a version

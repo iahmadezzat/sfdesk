@@ -20,7 +20,7 @@ import { mockPools, poolSeedOrgs } from './mock-pools';
 import { runLine } from './analyzer';
 import { shellArg } from './shell';
 import { mockBuildList, mockBuildReport, mockInstallReport, mockPackageList, mockPromote, mockStartBuild, mockStartInstall, mockVersions } from './mock-packages';
-import { MOCK_HOME, MOCK_PROJECT, mockProject, mockRules, mockRunResults, mockSource as mockAnalyzerSource } from './mock-analyzer';
+import { MOCK_HOME, MOCK_PROJECT, mockProject, mockRules, mockManyResults, mockRunResults, mockSource as mockAnalyzerSource } from './mock-analyzer';
 import { MOCK_CONTACTS, MOCK_PICKED, mockAbort, mockCheck, mockCloseFile, mockFinishExport, mockJob, mockOpenFile, mockResults, mockStartExport, mockStartImport } from './mock-dataio';
 import { mockCancelDeploy, mockCancelSeeded, mockCompare, mockCompareClose, mockCompareFile, mockDeployStatus, mockHistory, mockInventory, mockManifestList, mockManifestRead, mockMembers, mockQuickDeploy, mockRetrieve, mockSourceRead, mockSourceSave, mockStartDeploy, mockTypes } from './mock-deploy';
 import { DAY, openCommand, type RawOrg } from './orgs';
@@ -842,7 +842,7 @@ export function mockBackend(): Backend {
       if (input.selectors.some((x) => /Nope/.test(x))) fail("Rule selector 'Nope' didn't match any rules.");
       const stamp = new Date().toISOString().slice(0, 16).replace('T', ' ').replace(':', '');
       const name = input.workspace.split(/[\\/]/).filter(Boolean).pop();
-      return { command, ms: 3000, result: { results: mockRunResults(engines, input.includeFixes, input.includeSuggestions), reports: input.reports.map((r) => `Code Analyzer ${name} ${stamp}.${r}`), workspace: input.workspace, skipped: params().get('analyzer') === 'skipped' ? [{ path: 'output/import-regression/fixtures/stale-link.json', why: 'missing' }] : [] } };
+      return { command, ms: 3000, result: { results: params().get('analyzer') === 'many' ? mockManyResults(mockRunResults(engines, input.includeFixes, input.includeSuggestions)) : mockRunResults(engines, input.includeFixes, input.includeSuggestions), reports: input.reports.map((r) => `Code Analyzer ${name} ${stamp}.${r}`), workspace: input.workspace, skipped: params().get('analyzer') === 'skipped' ? [{ path: 'output/import-regression/fixtures/stale-link.json', why: 'missing' }] : [] } };
     },
     analyzerCancel: async () => {
       analyzerStop = true;

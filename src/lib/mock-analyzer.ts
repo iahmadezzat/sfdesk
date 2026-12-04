@@ -170,6 +170,28 @@ export function mockRunResults(engines: Set<string>, includeFixes: boolean, incl
   };
 }
 
+/** A scan too big to list, as the core sends it: the 50,000 most severe
+ * violations, with counts for all of them. */
+export function mockManyResults(base: ReturnType<typeof mockRunResults>, total = 61_770, keep = 50_000) {
+  const found = base.violations.filter((v) => !v.rule.endsWith('EngineError'));
+  const all: typeof found = [];
+  for (let i = 0; all.length < total && found.length; i++) {
+    for (const v of found) {
+      if (all.length >= total) break;
+      // About 500 copies of each file, each with more violations further down.
+      const n = i % 500;
+      const shift = Math.floor(i / 500) * 9;
+      const rename = (f: string) => (n ? f.replace(/(\/[^/]+?)(\.[^./]+(?:\.[^./]+)?)$/, `$1${n}$2`) : f);
+      all.push({ ...v, locations: v.locations.map((l) => (l.file ? { ...l, file: rename(l.file), startLine: l.startLine + shift, endLine: l.endLine + shift } : l)) });
+    }
+  }
+  const counts = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 } as Record<number, number>;
+  for (const v of all) counts[v.severity]++;
+  const files = new Set(all.map((v) => v.locations[0]?.file)).size;
+  const listed = [...all].sort((a, b) => a.severity - b.severity).slice(0, keep);
+  return { ...base, violations: [...base.violations.filter((v) => v.rule.endsWith('EngineError')), ...listed], total: all.length, counts, files, listed: listed.length };
+}
+
 /** Pretend source for a file, so the code view has something to show. */
 export function mockSource(file: string, from: number, to: number) {
   const apex = /\.(cls|trigger)$/.test(file);

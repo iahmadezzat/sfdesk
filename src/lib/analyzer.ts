@@ -425,14 +425,19 @@ export interface EngineProblem {
 }
 
 export interface Results {
+  /** Every violation the scan found, listed or not. */
   total: number;
   counts: Record<Severity, number>;
   versions: Record<string, string>;
+  /** The violations on the page: all of them, or the most severe when there are too many. */
   violations: Violation[];
   problems: EngineProblem[];
   /** Files with at least one violation. */
   files: number;
 }
+
+/** True when the page lists only some of the violations. */
+export const listsSome = (r: Results) => r.violations.length < r.total;
 
 const str = (v: unknown): string | null => (typeof v === 'string' ? v : null);
 const int = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
@@ -508,8 +513,17 @@ export function normalizeResults(raw: unknown): Results {
   if (r.versions && typeof r.versions === 'object') {
     for (const [k, v] of Object.entries(r.versions as Record<string, unknown>)) if (typeof v === 'string') versions[k] = v;
   }
-  const files = new Set(violations.map((v) => v.primary.file).filter(Boolean)).size;
-  return { total: violations.length, counts, versions, violations: sortViolations(violations), problems, files };
+  let total = violations.length;
+  let files = new Set(violations.map((v) => v.primary.file).filter(Boolean)).size;
+  // When there are too many to list, the core lists the most severe and counts them all.
+  const all = (r.counts ?? null) as Record<string, unknown> | null;
+  const full = int(r.total);
+  if (full !== null && full > total && all && SEVERITIES.every((x) => int(all[x.n]) !== null)) {
+    total = full;
+    for (const x of SEVERITIES) counts[x.n] = int(all[x.n]) ?? 0;
+    files = Math.max(files, int(r.files) ?? 0);
+  }
+  return { total, counts, versions, violations: sortViolations(violations), problems, files };
 }
 
 export function sortViolations(list: Violation[]): Violation[] {
