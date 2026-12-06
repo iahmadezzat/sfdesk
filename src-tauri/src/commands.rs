@@ -4,6 +4,7 @@
 use crate::guard;
 use crate::icon;
 use crate::install;
+use crate::login_port;
 use crate::settings::Settings;
 use crate::sf::{self, exec, parse_json, Ran, Sf, SfError};
 use crate::transfer;
@@ -369,12 +370,15 @@ pub async fn org_open(
 }
 
 /// Browser sign-in. The CLI opens the default browser and waits for the person.
+/// With `stop_waiting`, an earlier sf sign-in still waiting on the port is
+/// stopped first (the person chose to, after a "port taken" error).
 #[tauri::command]
 pub async fn org_login_web(
     state: State<'_, AppState>,
     instance_url: String,
     alias: Option<String>,
     set_default: bool,
+    stop_waiting: Option<bool>,
 ) -> R<Ran> {
     let url = sf::check_instance_url(&instance_url)?;
     let mut a = args(&["org", "login", "web", "--instance-url", &url]);
@@ -390,10 +394,22 @@ pub async fn org_login_web(
     if let Some(old) = state.login_cancel.lock().map_err(join_err)?.replace(tx) {
         let _ = old.send(());
     }
-    // Dropping the run future kills the waiting sf process (kill_on_drop).
+    // Dropping the run future stops the waiting sf process and what it started,
+    // which frees the port for the next sign-in.
     tokio::select! {
-        r = s.run(&a, Duration::from_secs(10 * 60)) => r,
+        r = sign_in(&s, &a, stop_waiting.unwrap_or(false)) => r,
         _ = rx => Err(SfError::Cancelled),
+    }
+}
+
+/// Runs `sf org login web` once the port it waits on is free. Only one sign-in
+/// can wait there at a time, and sf's own error doesn't say what holds it.
+async fn sign_in(s: &Sf, a: &[String], stop_waiting: bool) -> R<Ran> {
+    login_port::make_free(stop_waiting).await?;
+    match s.run(a, Duration::from_secs(10 * 60)).await {
+        // Something took the port after the check.
+        Err(e) if login_port::is_busy_error(&e) => Err(login_port::busy_error().await),
+        r => r,
     }
 }
 

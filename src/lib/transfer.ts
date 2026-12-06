@@ -44,6 +44,8 @@ export interface ImportRow extends ImportItem {
   pick: boolean;
   state: 'idle' | 'working' | 'added' | 'failed';
   error: string | null;
+  /** It failed because an earlier sign-in still waits on the port, which the next try can stop. */
+  stopWaiting?: boolean;
 }
 
 /**

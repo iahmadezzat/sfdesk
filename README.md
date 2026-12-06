@@ -314,6 +314,7 @@ To work on the interface without building the app, run `npm run dev` and open ht
 | `?group=org` | Start with Connections grouped by org (`type`, `org` or `none`) |
 | `?rail=1` | Start with the sidebar folded to icons |
 | `?checked=1` | Start with every connection's status already checked |
+| `?port=signin` or `?port=app` | Browser sign-ins find port 1717 taken, by an earlier sign-in (which can be stopped) or by another app |
 
 Checks:
 

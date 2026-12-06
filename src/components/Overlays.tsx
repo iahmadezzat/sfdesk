@@ -10,7 +10,7 @@ import { useCopy } from './Page';
 import { Select, Tabs } from './Panels';
 import { useUi } from '../theme/theme';
 import { sidebarPopLeft } from './Sidebar';
-import { APP_ICONS, AppIcon, KindAvatar, PopHeader, Popover, Spinner, srOnly, StatusDot, Switch } from './ui';
+import { APP_ICONS, AppIcon, KindAvatar, PopHeader, Popover, SecondaryButton, Spinner, srOnly, StatusDot, Switch } from './ui';
 import { REMINDER_CHOICES } from '../lib/reminders';
 
 /** Re-renders every 30 seconds so "2 min ago" style text stays true. */
@@ -217,6 +217,18 @@ export function Toast() {
         {err ? <CircleAlert size={15} strokeWidth={2.2} /> : <Check size={15} strokeWidth={2.4} />}
       </span>
       <span style={{ overflowWrap: 'anywhere' }}>{s.toast.msg}</span>
+      {s.toast.action && (
+        <SecondaryButton
+          onClick={() => {
+            const run = s.toast?.action?.run;
+            act.set({ toast: null });
+            run?.();
+          }}
+          style={{ flex: '0 0 auto', height: 28, padding: '0 12px', fontSize: 12.5, whiteSpace: 'nowrap' }}
+        >
+          {s.toast.action.label}
+        </SecondaryButton>
+      )}
       <button type="button" onClick={() => act.set({ toast: null })} aria-label="Dismiss" style={{ flex: '0 0 auto', width: 24, height: 24, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', border: 0, borderRadius: t.btnRadius, background: 'transparent', color: t.text2 }}>
         <X size={12} strokeWidth={2.2} aria-hidden />
       </button>

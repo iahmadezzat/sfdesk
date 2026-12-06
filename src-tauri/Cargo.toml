@@ -23,7 +23,7 @@ tauri-plugin-updater = "2.14"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 thiserror = "2"
-tokio = { version = "1", features = ["macros", "process", "time", "io-util", "fs", "sync"] }
+tokio = { version = "1", features = ["macros", "process", "time", "io-util", "fs", "sync", "net"] }
 ureq = { version = "3", features = ["platform-verifier"] }
 which = "8"
 png = "0.18"
@@ -41,6 +41,10 @@ calamine = "0.39"
 csv = "1"
 encoding_rs = "0.8"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+
+[target.'cfg(unix)'.dependencies]
+# Stopping a cancelled sf run's whole process group (killpg).
+libc = "0.2"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"

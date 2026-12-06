@@ -114,6 +114,8 @@ export function mockBackend(): Backend {
   };
   let appVersion = APP_VERSION;
   let loginCancelled = false;
+  // ?port=signin or ?port=app: port 1717 is taken by an earlier sign-in, or by another app.
+  let portHeld = p.get('port');
   let importing: ImportItem[] = [];
   let scratchCancelled = false;
   let queryCancelled = false;
@@ -318,12 +320,26 @@ export function mockBackend(): Backend {
       touch(o);
       return ran(`${cmd} --json`, 1200, { orgId: o.orgId, username: o.username });
     },
-    async orgLoginWeb(instanceUrl, alias, setDefault) {
+    async orgLoginWeb(instanceUrl, alias, setDefault, stopWaiting = false) {
       needCli();
       let cmd = `sf org login web --instance-url ${instanceUrl}`;
       if (alias) cmd += ` --alias ${alias}`;
       if (setDefault) cmd += ' --set-default';
       loginCancelled = false;
+      if (portHeld === 'signin' && stopWaiting) portHeld = null;
+      if (portHeld === 'signin' || portHeld === 'app') {
+        await wait(900);
+        const signIn = portHeld === 'signin';
+        const e: SfError = {
+          kind: 'portBusy',
+          message: signIn
+            ? 'Another Salesforce sign-in is still waiting for the browser (process 4821), so port 1717 is taken. Only one sign-in can wait at a time.'
+            : 'Port 1717 is taken by Docker (process 77). Salesforce sign-in needs that port, so quit Docker and try again.',
+          name: null,
+          portBusy: { port: 1717, holder: signIn ? { pid: 4821, app: 'node', signIn } : { pid: 77, app: 'Docker', signIn } },
+        };
+        throw e;
+      }
       await wait(2600);
       if (loginCancelled) {
         const e: SfError = { kind: 'cancelled', message: 'Cancelled.', name: null };

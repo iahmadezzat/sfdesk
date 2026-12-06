@@ -56,11 +56,19 @@ export interface Ran {
 
 /** How a failed command comes back from the backend. */
 export interface SfError {
-  kind: 'notFound' | 'invalid' | 'command' | 'timeout' | 'cancelled' | 'io' | 'production';
+  kind: 'notFound' | 'invalid' | 'command' | 'timeout' | 'cancelled' | 'io' | 'production' | 'portBusy';
   message: string;
   name: string | null;
   /** Set when kind is 'production': Apex was about to run on a production org, or one sfDesk couldn't check. */
   production?: ProductionOrg;
+  /** Set when kind is 'portBusy': the port browser sign-ins wait on (1717) is taken. */
+  portBusy?: PortBusy;
+}
+
+/** What holds the port a browser sign-in needs, when sfDesk could tell. */
+export interface PortBusy {
+  port: number;
+  holder: { pid: number; app: string; signIn: boolean } | null;
 }
 
 /** The org a production confirmation is about, as the org itself reported it. */
@@ -158,6 +166,11 @@ export interface AppUpdate {
 
 export function isSfError(e: unknown): e is SfError {
   return typeof e === 'object' && e !== null && 'message' in e && 'kind' in e;
+}
+
+/** The sign-in failed because an earlier sf sign-in still waits on the port, which sfDesk can stop. */
+export function canStopSignIn(e: unknown): boolean {
+  return isSfError(e) && e.kind === 'portBusy' && !!e.portBusy?.holder?.signIn;
 }
 
 export function errorText(e: unknown): string {
