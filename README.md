@@ -30,15 +30,15 @@ https://github.com/user-attachments/assets/ce7468d3-2e1e-4372-8e1a-37ffcb58dee3
 ## Download
 
 <!-- download:start -->
-**[sfDesk v0.2.6](https://github.com/iahmadezzat/sfdesk/releases/tag/v0.2.6)**, released 2026-12-04
+**[sfDesk v0.2.7](https://github.com/iahmadezzat/sfdesk/releases/tag/v0.2.7)**, released 2026-12-06
 
 | Your computer | Download |
 | --- | --- |
-| macOS, Apple silicon | [sfDesk_0.2.6_aarch64.dmg](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.6/sfDesk_0.2.6_aarch64.dmg) |
-| macOS, Intel | [sfDesk_0.2.6_x64.dmg](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.6/sfDesk_0.2.6_x64.dmg) |
-| Windows, x64 | [sfDesk_0.2.6_x64-setup.exe](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.6/sfDesk_0.2.6_x64-setup.exe) |
-| Windows, x64 (MSI) | [sfDesk_0.2.6_x64_en-US.msi](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.6/sfDesk_0.2.6_x64_en-US.msi) |
-| Windows, ARM | [sfDesk_0.2.6_arm64-setup.exe](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.6/sfDesk_0.2.6_arm64-setup.exe) |
+| macOS, Apple silicon | [sfDesk_0.2.7_aarch64.dmg](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.7/sfDesk_0.2.7_aarch64.dmg) |
+| macOS, Intel | [sfDesk_0.2.7_x64.dmg](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.7/sfDesk_0.2.7_x64.dmg) |
+| Windows, x64 | [sfDesk_0.2.7_x64-setup.exe](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.7/sfDesk_0.2.7_x64-setup.exe) |
+| Windows, x64 (MSI) | [sfDesk_0.2.7_x64_en-US.msi](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.7/sfDesk_0.2.7_x64_en-US.msi) |
+| Windows, ARM | [sfDesk_0.2.7_arm64-setup.exe](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.7/sfDesk_0.2.7_arm64-setup.exe) |
 
 Not sure which Mac you have? Apple menu → About This Mac: "Apple M…" means Apple silicon.
 <!-- download:end -->
@@ -275,17 +275,11 @@ See [SECURITY.md](SECURITY.md) for details and how to report a problem.
 ## What's new
 
 <!-- whats-new:start -->
-**v0.2.6**
+**v0.2.7**
 
 #### Features
 
-* comment lines with ⌘/ (Ctrl+/) and add IntelliJ line shortcuts to the code editors ([#27](https://github.com/iahmadezzat/sfdesk/issues/27)) ([e5ade2a](https://github.com/iahmadezzat/sfdesk/commit/e5ade2afd657b0ed7910cfcd943fd381264ee7e7))
-* show package versions being built, with their steps ([#25](https://github.com/iahmadezzat/sfdesk/issues/25)) ([ce771b9](https://github.com/iahmadezzat/sfdesk/commit/ce771b900c11d4950a14dc6a2c1b1041fa00c83e))
-
-
-#### Bug Fixes
-
-* **analyzer:** show big scans and always save their reports ([#28](https://github.com/iahmadezzat/sfdesk/issues/28)) ([7a71bda](https://github.com/iahmadezzat/sfdesk/commit/7a71bda66903573737a5c32a719978ef50c48133))
+* open connections in the browser from the sidebar ([#29](https://github.com/iahmadezzat/sfdesk/issues/29)) ([d7f2fd6](https://github.com/iahmadezzat/sfdesk/commit/d7f2fd65c968c8f0b8a61082fbec20929118332f))
 <!-- whats-new:end -->
 
 The full history is in [CHANGELOG.md](CHANGELOG.md) and on the [releases page](https://github.com/iahmadezzat/sfdesk/releases).
