@@ -33,7 +33,8 @@ export interface Backend {
   orgDisplay(target: string): Promise<Ran>;
   /** Opens the org in the browser: its home page, a Setup page, or the record `recordId` (page 'record'). */
   orgOpen(target: string, page: 'home' | 'setup' | 'health' | 'deploys' | 'record', privateWindow: boolean, recordId?: string): Promise<Ran>;
-  orgLoginWeb(instanceUrl: string, alias: string | null, setDefault: boolean): Promise<Ran>;
+  /** With stopWaiting, an earlier sf sign-in still waiting on the port is stopped first. */
+  orgLoginWeb(instanceUrl: string, alias: string | null, setDefault: boolean, stopWaiting?: boolean): Promise<Ran>;
   orgLoginCancel(): Promise<void>;
   orgLogout(target: string): Promise<Ran>;
   orgCreateScratch(hub: string, alias: string | null, days: number, definition: Record<string, unknown>, setDefault: boolean): Promise<Ran>;
@@ -408,7 +409,7 @@ async function tauriBackend(): Promise<Backend> {
     orgList: (checkStatus) => invoke('org_list', { checkStatus }),
     orgDisplay: (target) => invoke('org_display', { target }),
     orgOpen: (target, page, privateWindow, recordId) => invoke('org_open', { target, page, private: privateWindow, record: recordId ?? null }),
-    orgLoginWeb: (instanceUrl, alias, setDefault) => invoke('org_login_web', { instanceUrl, alias, setDefault }),
+    orgLoginWeb: (instanceUrl, alias, setDefault, stopWaiting = false) => invoke('org_login_web', { instanceUrl, alias, setDefault, stopWaiting }),
     orgLoginCancel: () => invoke('org_login_cancel'),
     orgLogout: (target) => invoke('org_logout', { target }),
     orgCreateScratch: (hub, alias, days, definition, setDefault) => invoke('org_create_scratch', { hub, alias, days, definition, setDefault }),

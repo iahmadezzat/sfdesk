@@ -82,6 +82,8 @@ export function AddDialog() {
   const url = addInstanceUrl(s.addEnv, s.addDomain);
   const alias = slug(s.addAlias) || null;
   const host = url.replace(/^https:\/\//, '') || 'your My Domain';
+  // An earlier sign-in still holds the port: Continue stops it first.
+  const stop = s.addStop && !!s.addError;
   const envs: { key: AddEnv; title: string; desc: string }[] = [
     { key: 'prod', title: 'Production or Developer Edition', desc: 'login.salesforce.com' },
     { key: 'sandbox', title: 'Sandbox', desc: 'test.salesforce.com' },
@@ -94,7 +96,7 @@ export function AddDialog() {
         noValidate
         onSubmit={(e) => {
           e.preventDefault();
-          if (s.addPhase === 'form') act.startLogin();
+          if (s.addPhase === 'form') act.startLogin(stop);
         }}
       >
         <div style={{ padding: '22px 24px 4px', display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -183,7 +185,7 @@ export function AddDialog() {
           </SecondaryButton>
           {s.addPhase === 'form' && (
             <PrimaryButton type="submit" style={{ flex }}>
-              Continue in browser
+              {stop ? 'Stop it and continue' : 'Continue in browser'}
             </PrimaryButton>
           )}
         </Footer>

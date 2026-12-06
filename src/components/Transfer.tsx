@@ -227,8 +227,8 @@ function ImportRowView({ r, last }: { r: ImportRow; last: boolean }) {
     side = <Chip>Already here</Chip>;
   } else if (!r.hasSignIn || r.state === 'failed') {
     side = (
-      <SecondaryButton onClick={() => act.importSignIn(r.username)} disabled={busy} style={{ height: 28, padding: '0 12px', fontSize: 12.5 }}>
-        {r.state === 'failed' && !r.hasSignIn ? 'Try again' : 'Sign in…'}
+      <SecondaryButton onClick={() => act.importSignIn(r.username, r.stopWaiting)} disabled={busy} style={{ height: 28, padding: '0 12px', fontSize: 12.5 }}>
+        {r.stopWaiting ? 'Stop it and sign in' : r.state === 'failed' && !r.hasSignIn ? 'Try again' : 'Sign in…'}
       </SecondaryButton>
     );
   }

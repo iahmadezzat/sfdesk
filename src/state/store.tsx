@@ -9,7 +9,7 @@ import { shellArg } from '../lib/shell';
 import { oneLine, type Cell, type ObjectInfo } from '../lib/soql';
 import { exportable, importRows, MAX_FILE, passwordProblem, toTransfer, transferName, type Exported, type ImportRow } from '../lib/transfer';
 import { buildDefinition, canonicalFeature, chosen, featureProblem, findFeature, parseScratchDef, withFeature, withoutFeature, type EditionKey, type ScratchFile } from '../lib/scratch';
-import { DEFAULT_BUTTONS, DEFAULT_SETTINGS, errorText, isSfError, type AppUpdate, type CliInfo, type Org, type Ran, type Settings, type WindowButtons } from '../lib/types';
+import { canStopSignIn, DEFAULT_BUTTONS, DEFAULT_SETTINGS, errorText, isSfError, type AppUpdate, type CliInfo, type Org, type Ran, type Settings, type WindowButtons } from '../lib/types';
 import { SNIPPET_KINDS, withSnippet, type Snippet, type SnippetDraft } from '../lib/snippets';
 
 export type FirstRun = 'checking' | 'missing' | 'locate' | 'installing' | 'done' | 'found';
@@ -134,11 +134,13 @@ export interface State {
   addDefault: boolean;
   addPhase: 'form' | 'waiting';
   addError: string | null;
+  /** The error is an earlier sign-in still waiting on the port, which Continue can stop. */
+  addStop: boolean;
   pop: Pop;
   appUpd: AppUpdState;
   cliUpd: CliUpdState;
   bannerHidden: boolean;
-  toast: { msg: string; tone: 'ok' | 'error'; id: number } | null;
+  toast: { msg: string; tone: 'ok' | 'error'; id: number; action?: ToastAction } | null;
   last: LastCommand | null;
   view: View;
   /** Where the macOS window buttons are, so the sidebar and page titles line up with them. */
@@ -187,6 +189,7 @@ const initial: State = {
   addDefault: false,
   addPhase: 'form',
   addError: null,
+  addStop: false,
   pop: null,
   appUpd: { state: 'idle' },
   cliUpd: { state: 'idle' },
@@ -310,21 +313,28 @@ export const cmd = {
   retrieve: (target: string, project: string, ignoreConflicts: boolean) => `cd ${project} && sf project retrieve start --manifest package.xml --target-org ${target}${ignoreConflicts ? ' --ignore-conflicts' : ''} --wait 30 --json`,
 };
 
+/** A button on a toast, like "Stop it and sign in". */
+export interface ToastAction {
+  label: string;
+  run(): void;
+}
+
 export interface Actions {
   set(patch: Partial<State>): void;
-  toast(msg: string, tone?: 'ok' | 'error'): void;
+  toast(msg: string, tone?: 'ok' | 'error', action?: ToastAction): void;
   refresh(): void;
   /** Reads the connection list again without status checks, after something added or removed an org. */
   reloadOrgs(): Promise<void>;
   openOrg(o: Org, page?: OpenPage, priv?: boolean): void;
   setActive(username: string): void;
   checkOne(o: Org): void;
-  relogin(usernames: string[]): void;
+  /** With stopWaiting, an earlier sign-in still waiting on the port is stopped first. */
+  relogin(usernames: string[], stopWaiting?: boolean): void;
   askRemove(usernames: string[]): void;
   doRemove(): void;
   cleanUp(): void;
   openAdd(): void;
-  startLogin(): void;
+  startLogin(stopWaiting?: boolean): void;
   closeDialog(): void;
   openScratch(hubUsername?: string): void;
   setScratch(patch: Partial<ScratchForm>): void;
@@ -399,7 +409,7 @@ export interface Actions {
   toggleImportRow(username: string): void;
   doImport(): void;
   /** Signs in to a connection from the file in the browser, for one without a sign-in. */
-  importSignIn(username: string): void;
+  importSignIn(username: string, stopWaiting?: boolean): void;
   cancelImportSignIn(): void;
   /** Saves a query or script under a name, or updates one. Throws the error, so the form can show it. */
   saveSnippet(draft: SnippetDraft): Promise<Snippet>;
@@ -473,11 +483,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const b = () => be.current!;
     const now = () => Date.now();
 
-    const toast = (msg: string, tone: 'ok' | 'error' = 'ok') => {
+    const toast = (msg: string, tone: 'ok' | 'error' = 'ok', action?: ToastAction) => {
       const id = ++toastId.current;
-      set({ toast: { msg, tone, id } });
+      set({ toast: { msg, tone, id, action } });
       if (toastTimer.current) clearTimeout(toastTimer.current);
-      toastTimer.current = setTimeout(() => set((p) => (p.toast?.id === id ? { toast: null } : {})), tone === 'error' ? 7000 : 3400);
+      // One with a button stays long enough to read and press.
+      toastTimer.current = setTimeout(() => set((p) => (p.toast?.id === id ? { toast: null } : {})), action ? 15000 : tone === 'error' ? 7000 : 3400);
     };
 
     const started = (command: string) => set({ last: { command, ms: 0, ok: true, at: now(), running: true } });
@@ -673,7 +684,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         }
       },
 
-      async relogin(usernames) {
+      async relogin(usernames, stopWaiting = false) {
         const list = usernames.map(find).filter((o): o is Org => !!o && o.kind !== 'scratch');
         if (!list.length) {
           toast('Scratch orgs sign in through their Dev Hub, so there is nothing to do here.');
@@ -681,17 +692,24 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         }
         set((p) => ({ signing: [...p.signing, ...list.map((o) => o.username)] }));
         let ok = 0;
-        for (const o of list) {
+        for (const [i, o] of list.entries()) {
           const url = o.instanceUrl;
           const line = cmd.login(url, o.alias);
           started(line);
           try {
-            record(await b().orgLoginWeb(url, o.alias, false));
+            record(await b().orgLoginWeb(url, o.alias, false, stopWaiting));
             ok++;
             markStatus(o.username, 'connected');
             touch(o.username);
           } catch (e) {
             failed(line, e);
+            if (isSfError(e) && e.kind === 'portBusy') {
+              // The rest would fail the same way.
+              const rest = list.slice(i).map((x) => x.username);
+              set((p) => ({ signing: p.signing.filter((u) => !rest.includes(u)) }));
+              toast(errorText(e), 'error', canStopSignIn(e) ? { label: 'Stop it and sign in', run: () => act.relogin(rest, true) } : undefined);
+              break;
+            }
             if (!(isSfError(e) && e.kind === 'cancelled')) toast(`${o.name}: ${errorText(e)}`, 'error');
           } finally {
             set((p) => ({ signing: p.signing.filter((u) => u !== o.username) }));
@@ -802,10 +820,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       },
 
       openAdd() {
-        set({ dialog: 'add', pop: null, addPhase: 'form', addEnv: 'prod', addAlias: '', addDomain: '', addDefault: false, addError: null });
+        set({ dialog: 'add', pop: null, addPhase: 'form', addEnv: 'prod', addAlias: '', addDomain: '', addDefault: false, addError: null, addStop: false });
       },
 
-      async startLogin() {
+      async startLogin(stopWaiting = false) {
         const st = ref.current;
         const url = addInstanceUrl(st.addEnv, st.addDomain);
         if (!validInstanceUrl(url)) {
@@ -814,10 +832,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         }
         const alias = slug(st.addAlias) || null;
         const line = cmd.login(url, alias, st.addDefault);
-        set({ addPhase: 'waiting', addError: null });
+        set({ addPhase: 'waiting', addError: null, addStop: false });
         started(line);
         try {
-          const r = await b().orgLoginWeb(url, alias, st.addDefault);
+          const r = await b().orgLoginWeb(url, alias, st.addDefault, stopWaiting);
           record(r);
           const username = String((r.result as { username?: string } | null)?.username ?? '');
           const hadActive = !!ref.current.settings.activeUsername;
@@ -832,7 +850,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         } catch (e) {
           failed(line, e);
           if (isSfError(e) && e.kind === 'cancelled') return;
-          set({ addPhase: 'form', addError: errorText(e) });
+          set({ addPhase: 'form', addError: errorText(e), addStop: canStopSignIn(e) });
         }
       },
 
@@ -1395,15 +1413,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           .catch(() => {});
       },
 
-      async importSignIn(username) {
+      async importSignIn(username, stopWaiting = false) {
         const r = ref.current.im.rows.find((x) => x.username === username);
         if (!r || ref.current.im.phase !== 'choose' || ref.current.im.rows.some((x) => x.state === 'working')) return;
         const patchRow = (patch: Partial<ImportRow>) => set((p) => ({ im: { ...p.im, rows: p.im.rows.map((x) => (x.username === username ? { ...x, ...patch } : x)) } }));
-        patchRow({ state: 'working', error: null });
+        patchRow({ state: 'working', error: null, stopWaiting: false });
         const line = cmd.login(r.instanceUrl, r.saveAs);
         started(line);
         try {
-          const res = await b().orgLoginWeb(r.instanceUrl, r.saveAs, false);
+          const res = await b().orgLoginWeb(r.instanceUrl, r.saveAs, false, stopWaiting);
           record(res);
           patchRow({ state: 'added' });
           const signedIn = String((res.result as { username?: string } | null)?.username ?? '');
@@ -1415,7 +1433,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         } catch (e) {
           failed(line, e);
           if (isSfError(e) && e.kind === 'cancelled') patchRow({ state: 'idle' });
-          else patchRow({ state: 'failed', error: errorText(e) });
+          else patchRow({ state: 'failed', error: errorText(e), stopWaiting: canStopSignIn(e) });
         }
       },
 

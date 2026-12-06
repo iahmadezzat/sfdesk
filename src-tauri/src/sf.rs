@@ -56,6 +56,13 @@ pub enum SfError {
         org: crate::guard::OrgClass,
         confirm: String,
     },
+    /// The port browser sign-ins wait on is taken. `holder` is what holds it,
+    /// when sfDesk could tell.
+    #[error("{}", crate::login_port::busy_message(*.port, .holder.as_ref()))]
+    PortBusy {
+        port: u16,
+        holder: Option<crate::login_port::Holder>,
+    },
 }
 
 fn production_message(org: &crate::guard::OrgClass) -> &'static str {
@@ -78,6 +85,7 @@ impl Serialize for SfError {
             SfError::Cancelled => "cancelled",
             SfError::Io(_) => "io",
             SfError::Production { .. } => "production",
+            SfError::PortBusy { .. } => "portBusy",
         };
         st.serialize_field("kind", kind)?;
         st.serialize_field("message", &self.to_string())?;
@@ -95,6 +103,12 @@ impl Serialize for SfError {
                     "orgName": org.name,
                     "edition": org.edition,
                 }),
+            )?;
+        }
+        if let SfError::PortBusy { port, holder } = self {
+            st.serialize_field(
+                "portBusy",
+                &serde_json::json!({ "port": port, "holder": holder }),
             )?;
         }
         st.end()
@@ -367,18 +381,26 @@ pub async fn exec_in(
             Stdio::null()
         })
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true);
+        .stderr(Stdio::piped());
     if let Some(p) = env_path {
         cmd.env("PATH", p);
+    }
+    #[cfg(unix)]
+    {
+        // Its own process group, so a run that is stopped can be stopped whole
+        // (see `Tree`).
+        cmd.process_group(0).kill_on_drop(true);
     }
     #[cfg(windows)]
     {
         // CREATE_NO_WINDOW: don't flash a console window for each command.
+        // No kill_on_drop: `Tree` ends cmd.exe together with what it started,
+        // and taskkill can only find those while cmd.exe is still running.
         cmd.creation_flags(0x0800_0000);
     }
     let started = Instant::now();
     let mut child = cmd.spawn()?;
+    let mut tree = Tree(child.id());
     if let Some(input) = stdin {
         if let Some(mut pipe) = child.stdin.take() {
             pipe.write_all(input.as_bytes()).await?;
@@ -388,12 +410,61 @@ pub async fn exec_in(
     let output = tokio::time::timeout(timeout, child.wait_with_output())
         .await
         .map_err(|_| SfError::Timeout)??;
+    // It ended on its own, so there is nothing left to stop.
+    tree.0 = None;
     Ok(ExecOut {
         status_ok: output.status.success(),
         stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
         stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
         ms: started.elapsed().as_millis() as u64,
     })
+}
+
+/// The processes of one run, stopped together when the run is dropped before it
+/// ends (cancelled, or timed out).
+///
+/// Stopping only the process sfDesk started isn't enough: the installer's `sf`
+/// is a shell script that starts node without `exec`, and on Windows `sf.cmd`
+/// runs under cmd.exe. node kept running, and a cancelled browser sign-in held
+/// port 1717 until sf gave up on it, so the next sign-in failed with "Cannot
+/// start the OAuth redirect server on port 1717".
+struct Tree(Option<u32>);
+
+impl Drop for Tree {
+    fn drop(&mut self) {
+        if let Some(pid) = self.0.take() {
+            kill_tree(pid);
+        }
+    }
+}
+
+/// sf runs in its own process group, whose id is its pid.
+#[cfg(unix)]
+fn kill_tree(pid: u32) {
+    if let Ok(group) = libc::pid_t::try_from(pid) {
+        // SAFETY: killpg only sends a signal; a group that has already gone is an error we ignore.
+        unsafe {
+            libc::killpg(group, libc::SIGKILL);
+        }
+    }
+}
+
+/// taskkill /T follows the parent links from cmd.exe down. It runs on its own
+/// thread so a cancel doesn't wait for it.
+#[cfg(windows)]
+fn kill_tree(pid: u32) {
+    use std::os::windows::process::CommandExt;
+    let system = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+    let taskkill = PathBuf::from(system).join("System32").join("taskkill.exe");
+    std::thread::spawn(move || {
+        let _ = std::process::Command::new(taskkill)
+            .args(["/PID", &pid.to_string(), "/T", "/F"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .creation_flags(0x0800_0000)
+            .status();
+    });
 }
 
 /// `--json` output can be preceded by warnings on some installs; parse from the first `{`.
@@ -1438,5 +1509,93 @@ mod tests {
         assert_eq!(shown(r#"a \" b"#), r#"sf "a \\\" b""#);
         assert_eq!(shown(r"C:\My Files\"), r#"sf "C:\My Files\\""#);
         assert_eq!(shown(r"C:\Users\me"), r"sf C:\Users\me");
+    }
+
+    fn block_on<F: std::future::Future>(f: F) -> F::Output {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(f)
+    }
+
+    /// Runs `program` and drops the run after a second, the way Cancel does.
+    fn cancel_after_a_second(program: &Path, args: &[String]) {
+        block_on(async {
+            tokio::select! {
+                _ = exec(program, args, None, None, Duration::from_secs(60)) => panic!("the run ended early"),
+                _ = tokio::time::sleep(Duration::from_secs(1)) => {}
+            }
+        });
+    }
+
+    /// True until `check` says the process is gone, for up to five seconds.
+    fn gone_soon(check: impl Fn() -> bool) -> bool {
+        (0..50).any(|_| {
+            let gone = check();
+            if !gone {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            gone
+        })
+    }
+
+    /// A process is gone once only its zombie is left for init to collect.
+    #[cfg(unix)]
+    fn running(pid: &str) -> bool {
+        let out = std::process::Command::new("ps")
+            .args(["-o", "stat=", "-p", pid])
+            .output()
+            .unwrap();
+        let stat = String::from_utf8_lossy(&out.stdout);
+        let stat = stat.trim();
+        !stat.is_empty() && !stat.starts_with('Z')
+    }
+
+    /// Stopping a run stops what it started too, like the node the installer's
+    /// `sf` script starts without `exec`.
+    #[cfg(unix)]
+    #[test]
+    fn a_stopped_run_stops_what_it_started() {
+        for timed_out in [false, true] {
+            let file = std::env::temp_dir().join(format!(
+                "sfdesk-tree-{}-{timed_out}.pid",
+                std::process::id()
+            ));
+            let _ = std::fs::remove_file(&file);
+            let script = format!("sleep 60 & echo $! > '{}'; wait", file.display());
+            let args = vec!["-c".to_string(), script];
+            let sh = Path::new("/bin/sh");
+            if timed_out {
+                let r = block_on(exec(sh, &args, None, None, Duration::from_secs(1)));
+                assert!(matches!(r, Err(SfError::Timeout)));
+            } else {
+                cancel_after_a_second(sh, &args);
+            }
+            let pid = std::fs::read_to_string(&file).unwrap();
+            let _ = std::fs::remove_file(&file);
+            assert!(
+                gone_soon(|| !running(pid.trim())),
+                "the child of a stopped run is still running (timed out: {timed_out})"
+            );
+        }
+    }
+
+    /// On Windows sf.cmd runs node under cmd.exe; here cmd.exe runs ping.
+    #[cfg(windows)]
+    #[test]
+    fn a_stopped_run_stops_what_it_started() {
+        let system = std::env::var_os("SystemRoot").unwrap();
+        let cmd = PathBuf::from(system).join("System32").join("cmd.exe");
+        let args = ["/C", "ping", "-n", "47", "127.0.0.1"].map(String::from);
+        cancel_after_a_second(&cmd, &args);
+        let script = "@(Get-CimInstance Win32_Process -Filter \"Name='PING.EXE'\" | Where-Object { $_.CommandLine -like '*-n 47*' }).Count";
+        let left =
+            || block_on(crate::login_port::powershell(script)).map(|out| out.trim().to_string());
+        assert!(
+            gone_soon(|| left().as_deref() == Some("0")),
+            "ping is still running after its run was stopped: {:?}",
+            left()
+        );
     }
 }

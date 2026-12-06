@@ -107,6 +107,10 @@ Needs two published releases, N and N+1.
 
 - [ ] Connections: sign in, rename, set default, sign out, check status, against a
       production org, a sandbox, a Developer Edition org and a scratch org.
+- [ ] Add a connection, press Cancel while it waits for the browser, then add it
+      again right away: the second sign-in starts (port 1717 was freed). With a
+      `sf org login web` left waiting in Terminal, Add a connection says so and
+      "Stop it and continue" stops it and signs in.
 - [ ] Export and import connections, with and without sign-ins, between two
       computers.
 - [ ] Group by org: a production org lists its sandboxes and the scratch orgs
