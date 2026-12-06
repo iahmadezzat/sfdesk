@@ -1,4 +1,4 @@
-import { Check, ChevronDown, ExternalLink, ChevronUp, CircleAlert, Copy, KeyRound, Search, SquareTerminal, Trash2, Upload, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, CircleAlert, Copy, ExternalLink, KeyRound, Search, SquareTerminal, Trash2, Upload, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { canSignInAgain, KINDS, relTime, searchOrgs } from '../lib/orgs';
 import { commandsShortcut, highlightParts } from '../lib/palette';

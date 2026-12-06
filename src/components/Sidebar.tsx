@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
 import { ArrowDownUp, ChevronsUpDown, Cloud, CloudUpload, Download, ExternalLink, Gauge, Info, Menu, Network, Package, PanelLeft, ScanSearch, ScrollText, Settings as Gear, SquareCode, Table2, TestTubes } from 'lucide-react';
 import { GraphqlIcon } from './icons';
 import { useStore, type View } from '../state/store';
@@ -178,11 +178,14 @@ export function Sidebar() {
     setMenu(menuOrigin({ x: e.clientX, y: e.clientY }, e.currentTarget.getBoundingClientRect()));
   };
   const expired = active?.status === 'expired';
+  // The menu belongs to the connection and the sidebar it opened from.
+  useEffect(() => setMenu(null), [active?.username, rail]);
 
   const pickerProps = {
     id: 'active-picker',
     type: 'button' as const,
-    onClick: () => act.set({ pop: s.pop === 'picker' ? null : 'picker' }),
+    // Control-click is a right-click on macOS: it opens the menu, not the picker.
+    onClick: (e: MouseEvent<HTMLButtonElement>) => !(mac && e.ctrlKey) && act.set({ pop: s.pop === 'picker' ? null : 'picker' }),
     'aria-haspopup': 'dialog' as const,
     'aria-expanded': s.pop === 'picker',
     'aria-label': active ? `Active connection: ${active.name}. Change it` : 'Choose the active connection',
@@ -308,12 +311,13 @@ export function Sidebar() {
                   {active ? (
                     <>
                       <KindAvatar kind={active.kind} size={28} letter />
-                      <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 1 }}>
-                        {/* Room on the right for the open button, which sits over the card. */}
-                        <span style={{ marginRight: 32, fontSize: 13, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{active.name}</span>
+                      {/* Room on the right for the open button, which sits over the card, so neither line runs under it. */}
+                      <span style={{ flex: 1, minWidth: 0, marginRight: 32, display: 'flex', flexDirection: 'column', gap: 1 }}>
+                        <span style={{ fontSize: 13, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{active.name}</span>
                         <span style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11.5, color: t.sideText2 }}>
                           <StatusDot status={active.status} />
-                          {active.statusLabel}
+                          {/* A number stays with its word when the status wraps ("Expires in / 2 days"). */}
+                          {active.statusLabel.replace(/(\d) /g, '$1\u00a0')}
                         </span>
                       </span>
                     </>
@@ -326,7 +330,7 @@ export function Sidebar() {
                   <button
                     type="button"
                     className="od-act"
-                    onClick={() => act.openOrg(active)}
+                    onClick={(e) => !(mac && e.ctrlKey) && act.openOrg(active)}
                     onContextMenu={openMenu}
                     disabled={expired}
                     aria-label={`Open ${active.name} in browser`}
