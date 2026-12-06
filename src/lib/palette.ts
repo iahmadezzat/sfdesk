@@ -206,8 +206,15 @@ export function isCommandsShortcut(e: Keys, mac: boolean): boolean {
   return mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
 }
 
+/** Shift-Command-O on macOS, Ctrl+Shift+O on Windows: opens the active connection in the browser. */
+export function isOpenOrgShortcut(e: Keys, mac: boolean): boolean {
+  if (e.altKey || !e.shiftKey || e.code !== 'KeyO') return false;
+  return mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+}
+
 export const paletteShortcut = (mac: boolean) => (mac ? '⌘K' : 'Ctrl+K');
 export const commandsShortcut = (mac: boolean) => (mac ? '⇧⌘.' : 'Ctrl+Shift+.');
+export const openOrgShortcut = (mac: boolean) => (mac ? '⇧⌘O' : 'Ctrl+Shift+O');
 
 /** Recent picks, newest first, each once. */
 export function pushRecent(list: readonly string[], id: string, max = 8): string[] {

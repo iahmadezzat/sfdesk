@@ -18,7 +18,7 @@ import { SchemaView } from './components/Schema';
 import { PoolsDialog, ReminderBanner } from './components/Pools';
 import { ActivePicker, BulkBar, LastCommand, SettingsPopover, Toast, UpdatesPopover } from './components/Overlays';
 import { CommandPalette } from './components/Palette';
-import { isCommandsShortcut, isPaletteShortcut } from './lib/palette';
+import { isCommandsShortcut, isOpenOrgShortcut, isPaletteShortcut } from './lib/palette';
 import { Sidebar, SidebarToggle, isSidebarShortcut, pageForShortcut, shownPages, sidebarWidth } from './components/Sidebar';
 import { AppIcon } from './components/ui';
 import { getBackend } from './lib/backend';
@@ -90,9 +90,11 @@ function Shell() {
 
   // Control-Command-S on macOS, Ctrl+B on Windows: collapse or expand the sidebar.
   // Command-1 to 9 and 0 (Ctrl+1 to 9 and 0) open the pages shown in the sidebar, in order,
-  // and Command-comma (Ctrl+comma) Settings.
+  // and Command-comma (Ctrl+comma) Settings. Shift-Command-O (Ctrl+Shift+O) opens the active
+  // connection in the browser.
   const collapsed = s.settings.sidebarCollapsed;
   const showPackages = s.settings.showPackages;
+  const activeOrg = s.orgs.find((o) => o.username === s.settings.activeUsername) ?? null;
   useEffect(() => {
     if (s.firstRun) return;
     const onKey = (e: KeyboardEvent) => {
@@ -107,13 +109,21 @@ function Shell() {
         act.set({ pop: 'settings' });
         return;
       }
+      if (isOpenOrgShortcut(e, mac)) {
+        e.preventDefault();
+        if (e.repeat || s.dialog) return;
+        if (!activeOrg) act.toast('Choose an active connection first');
+        else if (activeOrg.status === 'expired') act.toast(`${activeOrg.name} has expired, so it can't be opened`, 'error');
+        else act.openOrg(activeOrg);
+        return;
+      }
       if (!isSidebarShortcut(e, mac)) return;
       e.preventDefault();
       act.updateSettings({ sidebarCollapsed: !collapsed });
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [s.firstRun, mac, collapsed, showPackages, act]);
+  }, [s.firstRun, s.dialog, mac, collapsed, showPackages, activeOrg, act]);
 
   // Command-K (Ctrl+K) opens or closes the command palette, from anywhere: also from a
   // code editor or a field that keeps its keys to itself, so it listens before them.

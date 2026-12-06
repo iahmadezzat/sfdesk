@@ -132,6 +132,17 @@ input[type='search']::-webkit-search-cancel-button {
 .od-idc-web:hover {
   background: rgba(127, 127, 127, 0.16) !important;
 }
+/* A connection's open button in the active connection picker shows on hover, and only then takes room from the row's text. */
+.od-pickrow .od-pickrow-open {
+  display: none;
+}
+.od-pickrow:hover .od-pickrow-open {
+  display: inline-flex;
+}
+.od-pickrow .od-pickrow-open:hover {
+  background: rgba(127, 127, 127, 0.18) !important;
+  color: inherit !important;
+}
 /* A field's copy button in the record viewer shows on hover. */
 .od-frow .od-frow-copy {
   opacity: 0;

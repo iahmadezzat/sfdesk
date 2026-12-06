@@ -7,6 +7,8 @@
 //   ?empty=1     start with no connections
 //   ?theme=dark|light|colorful  &accent=grape  &platform=mac|windows
 //   ?group=org|type|none  how Connections groups the list
+//   ?rail=1      start with the sidebar folded to icons
+//   ?checked=1   list connections with their status already checked
 
 import type { Backend } from './backend';
 import { mockDescribe, mockObjects, mockPrefixes, mockQuery } from './mock-query';
@@ -108,6 +110,7 @@ export function mockBackend(): Backend {
     showCommands: p.get('cmds') === '1',
     codeTheme: isCodeTheme(p.get('code')) ? (p.get('code') as CodeThemeKey) : DEFAULT_SETTINGS.codeTheme,
     groupBy: (['type', 'org', 'none'] as const).find((g) => g === p.get('group')) ?? DEFAULT_SETTINGS.groupBy,
+    sidebarCollapsed: p.get('rail') === '1',
   };
   let appVersion = APP_VERSION;
   let loginCancelled = false;
@@ -301,7 +304,7 @@ export function mockBackend(): Backend {
     async orgList(check) {
       needCli();
       const cmd = `sf org list --all --json${check ? '' : ' --skip-connection-status'}`;
-      return ran(cmd, check ? 1600 : 350, listResult(check));
+      return ran(cmd, check ? 1600 : 350, listResult(check || p.get('checked') === '1'));
     },
     async orgDisplay(target) {
       needCli();

@@ -1,4 +1,4 @@
-import { Check, ChevronDown, ChevronUp, CircleAlert, Copy, KeyRound, Search, SquareTerminal, Trash2, Upload, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, CircleAlert, Copy, ExternalLink, KeyRound, Search, SquareTerminal, Trash2, Upload, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { canSignInAgain, KINDS, relTime, searchOrgs } from '../lib/orgs';
 import { commandsShortcut, highlightParts } from '../lib/palette';
@@ -233,7 +233,8 @@ export function ActivePicker({ top, left }: { top: number; left: number }) {
 /**
  * The connections to pick from. The search box has the focus as soon as it opens,
  * so typing narrows the list, ↑ and ↓ move, Return picks and Escape clears the
- * search, then closes.
+ * search, then closes. Command-Return (Ctrl+Return) opens the highlighted org in the
+ * browser without switching to it, as does the ↗ that shows on a row under the pointer.
  */
 function PickerList({ top, left }: { top: number; left: number }) {
   const { s, act } = useStore();
@@ -288,6 +289,12 @@ function PickerList({ top, left }: { top: number; left: number }) {
     if (o.username === s.settings.activeUsername) act.set({ pop: null });
     else act.setActive(o.username);
   };
+  const openInBrowser = (i: number) => {
+    if (!usable(i)) return;
+    act.set({ pop: null });
+    act.openOrg(shown[i].org);
+  };
+  const openKeys = mac ? '⌘↵' : 'Ctrl+↵';
 
   const typedText = query.trim();
   return (
@@ -327,6 +334,9 @@ function PickerList({ top, left }: { top: number; left: number }) {
             } else if ((e.key === 'Home' || e.key === 'End') && (e.metaKey || e.ctrlKey || !query)) {
               e.preventDefault();
               edge(e.key === 'End');
+            } else if (e.key === 'Enter' && !e.nativeEvent.isComposing && !e.altKey && !e.shiftKey && (mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)) {
+              e.preventDefault();
+              openInBrowser(at);
             } else if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
               e.preventDefault();
               pick(at);
@@ -365,6 +375,7 @@ function PickerList({ top, left }: { top: number; left: number }) {
               onMouseMove={() => !here && !off && setCursor(i)}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => pick(i)}
+              className="od-pickrow"
               style={{ flex: '0 0 auto', display: 'flex', alignItems: 'center', gap: 10, padding: '6px 8px', borderRadius: t.fieldRadius, background: tint, color: t.text, opacity: off ? 0.5 : 1, cursor: off ? 'default' : 'pointer' }}
             >
               <KindAvatar kind={o.kind} size={26} letter />
@@ -385,6 +396,22 @@ function PickerList({ top, left }: { top: number; left: number }) {
                   {KINDS[o.kind].label} · {o.statusLabel}
                 </span>
               </span>
+              {!off && (
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  className="od-pickrow-open"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    openInBrowser(i);
+                  }}
+                  aria-label={`Open ${o.name} in browser`}
+                  title={`Open in browser (${openKeys})`}
+                  style={{ flex: '0 0 auto', width: 26, height: 26, padding: 0, alignItems: 'center', justifyContent: 'center', border: 0, borderRadius: 6, background: 'transparent', color: t.text2 }}
+                >
+                  <ExternalLink size={14} strokeWidth={2} aria-hidden />
+                </button>
+              )}
               {on && <Check size={15} strokeWidth={2.6} aria-label="Active" style={{ flex: '0 0 auto', color: t.accentText }} />}
             </div>
           );
