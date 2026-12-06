@@ -1,13 +1,16 @@
-import { Fragment, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { ArrowDownUp, ChevronsUpDown, Cloud, CloudUpload, Download, Gauge, Info, Menu, Network, Package, PanelLeft, ScanSearch, ScrollText, Settings as Gear, SquareCode, Table2, TestTubes } from 'lucide-react';
+import { Fragment, useCallback, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
+import { ArrowDownUp, ChevronsUpDown, Cloud, CloudUpload, Download, ExternalLink, Gauge, Info, Menu, Network, Package, PanelLeft, ScanSearch, ScrollText, Settings as Gear, SquareCode, Table2, TestTubes } from 'lucide-react';
 import { GraphqlIcon } from './icons';
 import { useStore, type View } from '../state/store';
 import { useUi } from '../theme/theme';
 import { nameBreaks } from '../lib/orgs';
+import { menuOrigin } from '../lib/menu';
+import { openOrgShortcut } from '../lib/palette';
 import { RAIL_BUTTON, railFit, railIcon, type RailFit } from '../lib/rail';
 import type { Settings, WindowButtons } from '../lib/types';
 import { KindAvatar, StatusDot } from './ui';
 import { ReminderDot, useReminderNote } from './Pools';
+import { ConnectionMenu } from './ConnectionMenu';
 
 /** Every page, in sidebar order. Command-1 to Command-9, then Command-0 (Ctrl on Windows), open the ones shown. */
 export const PAGES: { view: View; label: string; Icon: typeof Table2 }[] = [
@@ -162,6 +165,20 @@ export function Sidebar() {
   const pill = <span aria-hidden style={{ position: 'absolute', left: 0, top: '50%', width: 3, height: 16, marginTop: -8, borderRadius: 2, background: t.navPill }} />;
   const togglePop = (pop: 'settings' | 'upd') => act.set({ pop: s.pop === pop ? null : pop });
 
+  // A right-click on the active connection opens its menu, at the pointer.
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const closeMenu = useCallback((refocus: boolean) => {
+    setMenu(null);
+    if (refocus) document.getElementById('active-picker')?.focus();
+  }, []);
+  const openMenu = (e: MouseEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    if (!active) return;
+    act.set({ pop: null });
+    setMenu(menuOrigin({ x: e.clientX, y: e.clientY }, e.currentTarget.getBoundingClientRect()));
+  };
+  const expired = active?.status === 'expired';
+
   const pickerProps = {
     id: 'active-picker',
     type: 'button' as const,
@@ -170,6 +187,7 @@ export function Sidebar() {
     'aria-expanded': s.pop === 'picker',
     'aria-label': active ? `Active connection: ${active.name}. Change it` : 'Choose the active connection',
     disabled: !s.orgs.length,
+    onContextMenu: openMenu,
   };
 
   return (
@@ -269,39 +287,73 @@ export function Sidebar() {
           <>
             <div style={{ padding: mac ? '2px 0 12px' : '4px 0 12px', position: 'relative' }}>
               <span style={{ display: 'block', padding: '0 10px 6px', fontSize: 11.5, fontWeight: 600, color: t.sideText2, whiteSpace: 'nowrap' }}>Active connection</span>
-              <button
-                {...pickerProps}
-                style={{
-                  width: '100%',
-                  boxSizing: 'border-box',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 10,
-                  padding: '8px 10px',
-                  borderRadius: t.cardRadius,
-                  border: t.cliCardBorder,
-                  background: t.cliCardBg,
-                  color: t.sideText,
-                  textAlign: 'left',
-                  opacity: 1,
-                }}
-              >
-                {active ? (
-                  <>
-                    <KindAvatar kind={active.kind} size={28} letter />
-                    <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 1 }}>
-                      <span style={{ fontSize: 13, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{active.name}</span>
-                      <span style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11.5, color: t.sideText2 }}>
-                        <StatusDot status={active.status} />
-                        {active.statusLabel}
+              <div style={{ position: 'relative' }}>
+                <button
+                  {...pickerProps}
+                  style={{
+                    width: '100%',
+                    boxSizing: 'border-box',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 10,
+                    padding: '8px 10px',
+                    borderRadius: t.cardRadius,
+                    border: t.cliCardBorder,
+                    background: t.cliCardBg,
+                    color: t.sideText,
+                    textAlign: 'left',
+                    opacity: 1,
+                  }}
+                >
+                  {active ? (
+                    <>
+                      <KindAvatar kind={active.kind} size={28} letter />
+                      <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 1 }}>
+                        {/* Room on the right for the open button, which sits over the card. */}
+                        <span style={{ marginRight: 32, fontSize: 13, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{active.name}</span>
+                        <span style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11.5, color: t.sideText2 }}>
+                          <StatusDot status={active.status} />
+                          {active.statusLabel}
+                        </span>
                       </span>
-                    </span>
-                  </>
-                ) : (
-                  <span style={{ flex: 1, fontSize: 13 }}>{s.orgs.length ? 'Choose a connection' : 'No connections yet'}</span>
+                    </>
+                  ) : (
+                    <span style={{ flex: 1, fontSize: 13 }}>{s.orgs.length ? 'Choose a connection' : 'No connections yet'}</span>
+                  )}
+                  <ChevronsUpDown size={14} strokeWidth={2} aria-hidden />
+                </button>
+                {active && (
+                  <button
+                    type="button"
+                    className="od-act"
+                    onClick={() => act.openOrg(active)}
+                    onContextMenu={openMenu}
+                    disabled={expired}
+                    aria-label={`Open ${active.name} in browser`}
+                    aria-keyshortcuts={mac ? 'Shift+Meta+O' : 'Control+Shift+O'}
+                    title={expired ? 'This scratch org has expired' : `Open in browser (${openOrgShortcut(mac)})`}
+                    style={{
+                      position: 'absolute',
+                      right: 34,
+                      top: '50%',
+                      width: 28,
+                      height: 28,
+                      marginTop: -14,
+                      padding: 0,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      border: 0,
+                      borderRadius: 7,
+                      background: 'transparent',
+                      color: t.sideText2,
+                      opacity: expired ? 0.45 : 1,
+                    }}
+                  >
+                    <ExternalLink size={15} strokeWidth={1.9} aria-hidden />
+                  </button>
                 )}
-                <ChevronsUpDown size={14} strokeWidth={2} aria-hidden />
-              </button>
+              </div>
             </div>
 
             {shownPages(s.settings).map(({ view, label, Icon }, i) => (
@@ -373,6 +425,7 @@ export function Sidebar() {
           </>
         )}
       </div>
+      {menu && active && <ConnectionMenu org={active} x={menu.x} y={menu.y} onClose={closeMenu} />}
     </nav>
   );
 }

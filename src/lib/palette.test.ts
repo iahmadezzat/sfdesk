@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { commandsShortcut, fuzzy, groupEntries, highlightParts, isCommandsShortcut, isPaletteShortcut, matchEntry, paletteShortcut, pushRecent, rankEntries, wordStart, type PaletteEntry } from './palette';
+import { commandsShortcut, fuzzy, groupEntries, highlightParts, isCommandsShortcut, isOpenOrgShortcut, isPaletteShortcut, matchEntry, openOrgShortcut, paletteShortcut, pushRecent, rankEntries, wordStart, type PaletteEntry } from './palette';
 
 const E = (id: string, group: string, title: string, more: Partial<PaletteEntry> = {}): PaletteEntry => ({ id, group, title, ...more });
 
@@ -133,6 +133,18 @@ describe('shortcuts', () => {
     expect(isCommandsShortcut(key('Period', { ctrlKey: true, shiftKey: true, altKey: true }), false)).toBe(false);
     expect(commandsShortcut(true)).toBe('⇧⌘.');
     expect(commandsShortcut(false)).toBe('Ctrl+Shift+.');
+  });
+
+  it('opens the active connection in the browser with Shift-Command-O', () => {
+    expect(isOpenOrgShortcut(key('KeyO', { metaKey: true, shiftKey: true }), true)).toBe(true);
+    expect(isOpenOrgShortcut(key('KeyO', { metaKey: true }), true)).toBe(false);
+    expect(isOpenOrgShortcut(key('KeyO', { ctrlKey: true, shiftKey: true }), true)).toBe(false);
+    expect(isOpenOrgShortcut(key('KeyO', { ctrlKey: true, shiftKey: true }), false)).toBe(true);
+    expect(isOpenOrgShortcut(key('KeyO', { metaKey: true, shiftKey: true }), false)).toBe(false);
+    expect(isOpenOrgShortcut(key('KeyO', { ctrlKey: true, shiftKey: true, altKey: true }), false)).toBe(false);
+    expect(isOpenOrgShortcut(key('KeyP', { metaKey: true, shiftKey: true }), true)).toBe(false);
+    expect(openOrgShortcut(true)).toBe('⇧⌘O');
+    expect(openOrgShortcut(false)).toBe('Ctrl+Shift+O');
   });
 });
 

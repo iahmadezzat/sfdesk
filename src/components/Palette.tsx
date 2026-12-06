@@ -5,7 +5,7 @@
 import { ArrowLeftRight, Check, Copy, Download, ExternalLink, FlaskConical, Info, Monitor, Moon, Palette as PaletteIcon, PanelLeft, Play, Plus, Radio, RefreshCw, Rocket, Search, Settings as Gear, Settings2, SquareTerminal, Sun, Upload, type LucideIcon } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { KINDS } from '../lib/orgs';
-import { commandsShortcut, groupEntries, highlightParts, pushRecent, rankEntries, type PaletteEntry } from '../lib/palette';
+import { commandsShortcut, groupEntries, highlightParts, openOrgShortcut, pushRecent, rankEntries, type PaletteEntry } from '../lib/palette';
 import { firstLine, SNIPPET_KINDS, type SnippetKind } from '../lib/snippets';
 import type { Settings } from '../lib/types';
 import { devHubs, useStore } from '../state/store';
@@ -77,7 +77,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
     const activeOrg = live.find((o) => o.username === s.settings.activeUsername) ?? null;
     const orgLine = (o: (typeof live)[number]) => [o.alias ? o.username : null, KINDS[o.kind].label, o.statusLabel].filter(Boolean).join(' · ');
     if (activeOrg) {
-      out.push({ id: `org-open:${activeOrg.username}`, group: 'Connections', title: `Open ${activeOrg.name} in browser`, subtitle: 'The active connection', keywords: `${activeOrg.username} salesforce web`, boost: 2, icon: icon(ExternalLink), run: () => act.openOrg(activeOrg) });
+      out.push({ id: `org-open:${activeOrg.username}`, group: 'Connections', title: `Open ${activeOrg.name} in browser`, subtitle: 'The active connection', keywords: `${activeOrg.username} salesforce web`, boost: 2, icon: icon(ExternalLink), meta: kbd(openOrgShortcut(mac)), run: () => act.openOrg(activeOrg) });
       out.push({ id: `org-setup:${activeOrg.username}`, group: 'Connections', title: `Open ${activeOrg.name} Setup`, subtitle: 'The active connection', keywords: `${activeOrg.username} salesforce web settings`, icon: icon(Settings2), run: () => act.openOrg(activeOrg, 'setup') });
     }
     for (const o of live) {
