@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.7](https://github.com/iahmadezzat/sfdesk/compare/v0.2.6...v0.2.7) (2026-12-06)
+
+
+### Features
+
+* open connections in the browser from the sidebar ([#29](https://github.com/iahmadezzat/sfdesk/issues/29)) ([d7f2fd6](https://github.com/iahmadezzat/sfdesk/commit/d7f2fd65c968c8f0b8a61082fbec20929118332f))
+
 ## [0.2.6](https://github.com/iahmadezzat/sfdesk/compare/v0.2.5...v0.2.6) (2026-12-04)
 
 
