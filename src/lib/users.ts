@@ -282,6 +282,21 @@ export function initials(name: string): string {
   return (first + last).toUpperCase();
 }
 
+/**
+ * Users Salesforce makes and runs itself: Automated Process, Platform Integration,
+ * Insights Integration, site guests and the like. Some have an ordinary user type,
+ * but their usernames end in the org's ID, like insightsintegration@00d….ext.
+ * Salesforce can refuse to freeze one again once it's unfrozen, so sfDesk leaves
+ * them alone.
+ */
+export function isSystemUser(u: { username: string; type: string | null }): boolean {
+  if (u.type === 'AutomatedProcess' || u.type === 'CloudIntegrationUser' || u.type === 'Guest') return true;
+  return /@00d[a-z0-9]{12}(?:[a-z0-9]{3})?(?:\.ext)?$/i.test(u.username);
+}
+
+/** The short label for a user's kind, with Salesforce's own users as System. */
+export const kindLabel = (u: { username: string; type: string | null }) => (isSystemUser(u) ? 'System' : userTypeLabel(u.type));
+
 /** The connection's own user: sfDesk doesn't freeze, reset or log in as them. */
 export const isSelf = (username: string, org: Org | null) => !!org && username.toLowerCase() === org.username.toLowerCase();
 
@@ -301,8 +316,7 @@ export function allowed(u: { username: string; active: boolean; type: string | n
     const why = 'Inactive users can’t log in. Activate them in Setup first.';
     return { loginAs: why, reset: why, freeze: why };
   }
-  const system = u.type === 'AutomatedProcess' || u.type === 'CloudIntegrationUser' || u.type === 'Guest';
-  if (system) {
+  if (isSystemUser(u)) {
     const why = 'Salesforce uses this user itself, so it can’t log in like a person.';
     return { loginAs: why, reset: why, freeze: why };
   }
@@ -356,6 +370,8 @@ export function batchOutcome(raw: unknown): { done: string[]; failed: { id: stri
 export function friendlyError(message: string): string {
   if (/INSUFFICIENT_ACCESS|insufficient access/i.test(message)) return 'Your user can’t do this here. It needs the Manage Users permission.';
   if (/DUPLICATE_VALUE|Duplicate PermissionSetAssignment/i.test(message)) return 'The user already has this.';
+  if (/owner or user is inactive|INACTIVE_OWNER_OR_USER/i.test(message)) return 'This user is inactive. Activate them in Setup first.';
+  if (/You cannot edit this field/i.test(message)) return 'Salesforce doesn’t allow this change for this user. Some users that Salesforce runs itself can only be changed in Setup, if at all.';
   return message;
 }
 

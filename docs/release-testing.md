@@ -189,7 +189,10 @@ Needs two published releases, N and N+1.
   passwords, then Unlock (this updates `UserLogin.IsPasswordLocked`). Reset a
   password: the email arrives, the temporary password works once, and a locked
   user is let in. Log in as a user, in a normal and a private window, with
-  "Administrators Can Log in as Any User" on and off. As a user without Manage
+  "Administrators Can Log in as Any User" on and off (ApexphiDev asks you to
+  verify your identity first). Salesforce's own users, such as Insights
+  Integration and Automated Process, show as System and can't be frozen,
+  unfrozen, reset or logged in as. As a user without Manage
   Users, the page says what's missing. On a production org every change
   shows the production warning first, even when its category in sfDesk is
   changed to Developer.

@@ -9,6 +9,8 @@ import {
   friendlyError,
   initials,
   isSelf,
+  isSystemUser,
+  kindLabel,
   lastLoginText,
   loginOk,
   normalizeDetail,
@@ -178,6 +180,24 @@ describe('what each user can have done to them', () => {
     expect(allowed({ ...active, type: 'AutomatedProcess' }, false, org('admin@acme.com')).loginAs).toMatch(/Salesforce uses this user/);
   });
 
+  it('leaves alone the users Salesforce runs itself, even with an ordinary user type', () => {
+    // Insights Integration is Standard, but Salesforce won't freeze it again once unfrozen.
+    const insights = { username: 'insightsintegration@00dfv002zzmnraa2yl.ext', active: true, type: 'Standard' };
+    expect(isSystemUser(insights)).toBe(true);
+    expect(allowed(insights, true, org('admin@acme.com')).freeze).toMatch(/Salesforce uses this user/);
+    expect(isSystemUser({ username: 'autoproc@00d5j00000a1cmeear', type: 'Standard' })).toBe(true);
+    expect(isSystemUser({ username: 'cloud@00d5j00000a1cme.ext', type: 'Standard' })).toBe(true);
+    expect(isSystemUser({ username: 'maya@acme.com', type: 'Guest' })).toBe(true);
+    expect(isSystemUser({ username: 'maya@00dash.example', type: 'Standard' })).toBe(false);
+    expect(isSystemUser({ username: 'maya@acme.com', type: 'Standard' })).toBe(false);
+  });
+
+  it('labels Salesforce’s own users as System', () => {
+    expect(kindLabel({ username: 'insightsintegration@00dfv002zzmnraa2yl.ext', type: 'Standard' })).toBe('System');
+    expect(kindLabel({ username: 'ops@nordic.example', type: 'PowerPartner' })).toBe('Partner');
+    expect(kindLabel({ username: 'maya@acme.com', type: 'Standard' })).toBeNull();
+  });
+
   it('knows the connection’s own user without minding case', () => {
     expect(isSelf('ADMIN@acme.com', org('admin@acme.com'))).toBe(true);
     expect(isSelf('admin@acme.com', null)).toBe(false);
@@ -230,6 +250,8 @@ describe('labels', () => {
   it('puts the errors people hit most in plain words', () => {
     expect(friendlyError('INSUFFICIENT_ACCESS_OR_READONLY: insufficient access rights')).toMatch(/Manage Users/);
     expect(friendlyError('DUPLICATE_VALUE: Duplicate PermissionSetAssignment')).toBe('The user already has this.');
+    expect(friendlyError('owner or user is inactive')).toMatch(/inactive/);
+    expect(friendlyError('You cannot edit this field')).toMatch(/only be changed in Setup/);
     expect(friendlyError('Something else')).toBe('Something else');
   });
 });

@@ -18,6 +18,7 @@ import {
   friendlyError,
   initials,
   isSelf,
+  kindLabel,
   lastLoginText,
   loginOk,
   normalizeDetail,
@@ -25,7 +26,6 @@ import {
   normalizeUserList,
   sameId,
   userState,
-  userTypeLabel,
   usersCmd,
   when,
   type Assignment,
@@ -41,7 +41,7 @@ import { restBase, useStore } from '../state/store';
 import { useUi } from '../theme/theme';
 import { useWidth } from './AnalyzerResults';
 import { Footer, Modal, Note } from './Dialogs';
-import { ErrorAlert, MenuButton, NoConnection, PageShell, RunError, useCopy, useRemembered } from './Page';
+import { ErrorAlert, MenuButton, NoConnection, PageShell, RunError, needsSignIn, useCopy, useRemembered } from './Page';
 import { Badge, SearchField, Tabs } from './Panels';
 import { CloseButton, CmdLine, IconButton, PrimaryButton, SecondaryButton, Spinner } from './ui';
 
@@ -310,11 +310,11 @@ function StateBadge({ u, style }: { u: { active: boolean; frozen: boolean | null
   );
 }
 
-function TypeBadge({ type, style }: { type: string | null; style?: CSSProperties }) {
-  const label = userTypeLabel(type);
+function TypeBadge({ u, style }: { u: { username: string; type: string | null }; style?: CSSProperties }) {
+  const label = kindLabel(u);
   if (!label) return null;
   return (
-    <Badge tone="gray" title={`User type: ${type}`} style={style}>
+    <Badge tone="gray" title={label === 'System' ? 'A user Salesforce runs itself' : `User type: ${u.type}`} style={style}>
       {label}
     </Badge>
   );
@@ -337,7 +337,7 @@ function UserItem({ u, current, onClick }: { u: UserRow; current: boolean; onCli
         <span style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, height: 17 }}>
           <strong style={{ fontSize: 13, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', color: u.active ? t.text : t.text2 }}>{u.name}</strong>
           <StateBadge u={u} style={ROW_BADGE} />
-          <TypeBadge type={u.type} style={ROW_BADGE} />
+          <TypeBadge u={u} style={ROW_BADGE} />
         </span>
         <span style={{ fontSize: 12, color: t.text2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{u.username}</span>
       </span>
@@ -393,7 +393,7 @@ function UserPanel({ org, d, loading, onBack, tab, onTab, reload }: { org: Org; 
   };
 
   const freezeOrUnfreeze = frozen ? 'unfreeze' : 'freeze';
-  const loginTitle = can.loginAs ?? `Open Salesforce as ${u.name}. Your org has to let admins log in as any user.`;
+  const loginTitle = can.loginAs ?? `Open Salesforce as ${u.name}. Your org has to let admins log in as any user, and Salesforce may ask you to verify it’s you first.`;
 
   return (
     <div style={{ flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column', borderRadius: t.cardRadius, border: `1px solid ${t.divider}`, overflow: 'hidden' }}>
@@ -409,7 +409,7 @@ function UserPanel({ org, d, loading, onBack, tab, onTab, reload }: { org: Org; 
             <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
               <h2 style={{ margin: 0, fontSize: 17, fontWeight: 700, overflowWrap: 'anywhere' }}>{u.name}</h2>
               <StateBadge u={{ active: u.active, frozen, locked }} />
-              <TypeBadge type={u.type} />
+              <TypeBadge u={u} />
               {self && <Badge tone="green">You</Badge>}
               {loading && <Spinner size={12} />}
             </div>
@@ -701,6 +701,9 @@ function DialogTitle({ id, title, sub, onClose }: { id: string; title: string; s
   );
 }
 
+/** An error to show: sign-in problems as they are, so Sign in again appears, the rest in plain words. */
+const shownError = (e: unknown) => (needsSignIn(e) ? e : friendlyError(errorText(e)));
+
 /** Runs a change once the org's production check passes: asks on production, then remembers the answer for the session. */
 function useGuarded(org: Org) {
   const [prod, setProd] = useState<ProductionOrg | null>(() => confirmedOrgs.get(org.username) ?? null);
@@ -799,7 +802,7 @@ function ActionDialog({
         <span>{children}</span>
         {g.prod && <ProdNote org={org} prod={g.prod} consequence={consequence} />}
         {s.settings.showCommands && <CmdLine>{line}</CmdLine>}
-        {g.error !== null && <RunError error={g.error instanceof Error ? g.error.message : g.error} org={org} />}
+        {g.error !== null && <RunError error={shownError(g.error)} org={org} />}
       </div>
       <Footer>
         <SecondaryButton onClick={onClose} disabled={g.busy}>
@@ -1000,7 +1003,7 @@ function AssignDialog({ org, d, onClose, onChanged }: { org: Org; d: UserDetail;
         )}
         {g.prod && <ProdNote org={org} prod={g.prod} consequence="Assigning changes what they can do there straight away." />}
         {s.settings.showCommands && <CmdLine>{line}</CmdLine>}
-        {g.error !== null && <RunError error={g.error} org={org} />}
+        {g.error !== null && <RunError error={shownError(g.error)} org={org} />}
       </div>
       <Footer>
         <span style={{ flex: 1, alignSelf: 'center', fontSize: 12.5, color: t.text2 }}>{picked.length ? `${plural(picked.length, 'chosen', 'chosen')}` : ''}</span>
