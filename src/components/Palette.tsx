@@ -2,10 +2,11 @@
 // connection, an action or a saved query, then press Return. Everything it does
 // is something the app already does elsewhere, through the same store actions.
 
-import { ArrowLeftRight, Check, Copy, Download, ExternalLink, FlaskConical, Info, Monitor, Moon, Palette as PaletteIcon, PanelLeft, Play, Plus, Radio, RefreshCw, Rocket, Search, Settings as Gear, Settings2, SquareTerminal, Sun, Upload, type LucideIcon } from 'lucide-react';
+import { ArrowLeftRight, Boxes, Check, Copy, Download, ExternalLink, FlaskConical, Info, Monitor, Moon, Palette as PaletteIcon, PanelLeft, Play, Plus, Radio, RefreshCw, Rocket, Search, Settings as Gear, Settings2, SquareTerminal, Sun, Upload, type LucideIcon } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { KINDS } from '../lib/orgs';
 import { commandsShortcut, groupEntries, highlightParts, openOrgShortcut, pushRecent, rankEntries, type PaletteEntry } from '../lib/palette';
+import { productionOrgs } from '../lib/sandboxes';
 import { firstLine, SNIPPET_KINDS, type SnippetKind } from '../lib/snippets';
 import type { Settings } from '../lib/types';
 import { devHubs, useStore } from '../state/store';
@@ -123,6 +124,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
         },
       });
     }
+    if (productionOrgs(s.orgs).length) out.push({ id: 'action:sandbox', group: 'Actions', title: 'New sandbox', subtitle: 'Create or clone a sandbox of a production org', keywords: 'create clone copy refresh sandbox environment', icon: icon(Boxes), run: () => act.askPage({ what: 'newSandbox', view: 'sandboxes' }) });
     if (s.orgs.length) out.push({ id: 'action:refresh', group: 'Actions', title: 'Check all connections', subtitle: 'Refreshes the status of every connection', keywords: 'refresh status reload', icon: icon(RefreshCw), run: () => act.refresh() });
     if (live.length) out.push({ id: 'action:export', group: 'Actions', title: 'Export connections…', keywords: 'save file share move computer', icon: icon(Upload), run: () => act.openExport() });
     if (activeOrg) {

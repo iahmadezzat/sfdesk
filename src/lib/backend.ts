@@ -33,7 +33,7 @@ export interface Backend {
   orgList(checkStatus: boolean): Promise<Ran>;
   orgDisplay(target: string): Promise<Ran>;
   /** Opens the org in the browser: its home page, a Setup page, or the record `recordId` (page 'record'). */
-  orgOpen(target: string, page: 'home' | 'setup' | 'health' | 'deploys' | 'record', privateWindow: boolean, recordId?: string): Promise<Ran>;
+  orgOpen(target: string, page: 'home' | 'setup' | 'health' | 'deploys' | 'sandboxes' | 'record', privateWindow: boolean, recordId?: string): Promise<Ran>;
   /** With stopWaiting, an earlier sf sign-in still waiting on the port is stopped first. */
   orgLoginWeb(instanceUrl: string, alias: string | null, setDefault: boolean, stopWaiting?: boolean): Promise<Ran>;
   orgLoginCancel(): Promise<void>;
@@ -215,6 +215,21 @@ export interface Backend {
   /** The project's package folders and aliases, read again. */
   packageProject(project: string): Promise<{ packageDirectories: unknown; packageAliases: unknown }>;
 
+  /** A production org's sandboxes and every copy of them. Result: {sandboxes, copies}. */
+  sandboxList(target: string): Promise<Ran>;
+  /** Starts creating a sandbox, or cloning one. Result: the copy, which sandboxList follows. */
+  sandboxCreate(input: SandboxCreateInput): Promise<Ran>;
+  /** Starts refreshing a sandbox. Result: the copy. */
+  sandboxRefresh(input: SandboxRefreshInput): Promise<Ran>;
+  /** Signs in to a sandbox whose copy is done, with the production org's sign-in. Result: {done, username, status, message}. */
+  sandboxSignIn(target: string, name: string): Promise<Ran>;
+  /** Activates (or discards) a refreshed copy that waits for it. */
+  sandboxActivate(target: string, copyId: string, activate: boolean): Promise<Ran>;
+  /** Deletes a sandbox and everything in it. */
+  sandboxDelete(target: string, id: string): Promise<Ran>;
+  /** A system notification about copies that ended while sfDesk was in the background. */
+  sandboxNotify(items: { name: string; outcome: 'ready' | 'activate' | 'stopped' }[]): Promise<void>;
+
   /** The system's file picker, for a CSV file or a workbook. Null when cancelled. */
   dataFilePick(): Promise<string | null>;
   /** Reads a CSV file, or one sheet of a workbook (the first with cells unless `sheet` names one), and keeps it for the load. */
@@ -334,6 +349,33 @@ export interface CreateInput {
   noNamespace: boolean;
   orgDependent: boolean;
   errorUsername: string | null;
+}
+
+/** A new sandbox, or a clone of one (`source`, which leaves `licenseType` null). */
+export interface SandboxCreateInput {
+  /** The production org. */
+  target: string;
+  name: string;
+  /** Developer, Developer_Pro, Partial or Full. */
+  licenseType: string | null;
+  source: string | null;
+  description: string | null;
+  /** An Apex class that runs after each copy. */
+  apexClass: string | null;
+  templateId: string | null;
+  /** Full sandboxes: days of field history, -1 for all. */
+  historyDays: number | null;
+  copyChatter: boolean;
+  /** The connection name the sandbox gets once sfDesk signs in to it. */
+  alias: string | null;
+}
+
+export interface SandboxRefreshInput {
+  target: string;
+  name: string;
+  /** Another sandbox to copy from. Null copies production. */
+  source: string | null;
+  autoActivate: boolean;
 }
 
 export interface InstallInput {
@@ -555,6 +597,13 @@ async function tauriBackend(): Promise<Backend> {
     packageInstall: (input) => invoke('package_install', { input }),
     packageInstallReport: (target, id) => invoke('package_install_report', { target, id }),
     packageProject: (project) => invoke('package_project', { project }),
+    sandboxList: (target) => invoke('sandbox_list', { target }),
+    sandboxCreate: (input) => invoke('sandbox_create', { input }),
+    sandboxRefresh: (input) => invoke('sandbox_refresh', { input }),
+    sandboxSignIn: (target, name) => invoke('sandbox_sign_in', { target, name }),
+    sandboxActivate: (target, copyId, activate) => invoke('sandbox_activate', { target, copy: copyId, activate }),
+    sandboxDelete: (target, id) => invoke('sandbox_delete', { target, id }),
+    sandboxNotify: (items) => invoke('sandbox_notify', { items }),
     dataFilePick: () => invoke('data_file_pick'),
     dataFileOpen: (path, sheet) => invoke('data_file_open', { path, sheet }),
     dataFileClose: () => invoke('data_file_close'),

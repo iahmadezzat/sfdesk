@@ -20,6 +20,7 @@ import { mockHealth } from './mock-health';
 import { mockJobs, type MockJobs } from './mock-jobs';
 import { mockCoverageShift, mockLicenses, mockLimits, mockOverview, mockPackages, mockWallet } from './mock-orginfo';
 import { mockPools, poolSeedOrgs } from './mock-pools';
+import { mockSandboxes } from './mock-sandboxes';
 import { mockUsersCalls } from './mock-users';
 import { runLine } from './analyzer';
 import { shellArg } from './shell';
@@ -228,6 +229,7 @@ export function mockBackend(): Backend {
     o.lastUsed = new Date().toISOString();
   };
   const pools = mockPools({ orgs: () => orgs, setOrgs: (next) => (orgs = next), find, day, fail });
+  const sandboxes = mockSandboxes({ orgs: () => orgs, setOrgs: (next) => (orgs = next), find, fail });
   /** Like the core: the org's own type decides, not the category picked in sfDesk. */
   const productionCheck = async (o: MockOrg, confirmed: string | null, message: string) => {
     const host = String(o.instanceUrl ?? '').toLowerCase();
@@ -846,6 +848,7 @@ export function mockBackend(): Backend {
 
     ...mockSnippets(),
     ...pools.calls,
+    ...sandboxes,
     ...mockUsersCalls({
       signedIn: (target) => {
         needCli();

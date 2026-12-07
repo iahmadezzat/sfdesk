@@ -80,6 +80,7 @@ sfDesk shows every Salesforce org your computer is signed in to, and gives you a
 | **Deploy & Retrieve** | Compare your project with the org, deploy or retrieve, and follow every deployment | ⌘0 |
 | **Code Analyzer** | Scan a project with PMD, ESLint, RetireJS and more | |
 | **Packages** | Build, release and install package versions | |
+| **Sandboxes** | Create, clone, refresh and delete sandboxes, and follow each copy | |
 | **Users** | Find a user, reset their password, freeze them, log in as them and manage their permission sets | |
 | **Org Info** | Check security health, limits, storage, licenses and installed packages, or compare two orgs | |
 
@@ -170,6 +171,16 @@ sfDesk installs the Code Analyzer plugin on first use, and tells you when an eng
 - **New package** creates one for a folder of your project and adds it to `sfdx-project.json`.
 
 Packages are mostly for ISVs and teams that ship packages, so you can hide the page in Settings → General.
+
+### Sandboxes
+
+- **See a production org's sandboxes** with their type, when each was last copied and the connection that signs in to it. The page follows the active connection, or its production org when a sandbox is active.
+- **New sandbox** creates a Developer, Developer Pro, Partial Copy or Full sandbox, or clones one of your sandboxes. Add a description, an Apex class to run after each copy, a template, field history and Chatter where Salesforce allows them.
+- **Follow each copy** while Salesforce makes it, with its progress and how long it has taken so far, even from other pages. When a new sandbox is ready, sfDesk signs in to it and adds it to Connections, and tells you, with a system notification if you're in another app.
+- **Refresh** from production or another sandbox, and choose whether the new copy goes live as soon as it's ready or waits for you to **Activate** it. sfDesk warns when the type's refresh interval hasn't passed yet.
+- **Delete** a sandbox, and the connection that signed in to it. Refresh and delete ask you to type the sandbox's name first.
+
+You need a production org with sandbox licenses, and the Manage Sandboxes permission.
 
 ### Users
 
@@ -278,6 +289,14 @@ Open **Packages** to see your Dev Hub's packages and each version's status and c
 
 <p align="center">
   <img src="docs/screenshots/packages-macos.webp" width="900" alt="The Packages page in dark mode on macOS: three packages from a Dev Hub, and the versions of one of them. A new version is building at the top, on step 4 of 5, checking metadata; below it are versions with beta or released status, code coverage and build date.">
+</p>
+
+### Create and refresh sandboxes
+
+Open **Sandboxes** to see your production org's sandboxes. **New sandbox** starts a copy, and copies under way show their progress at the top. When a new one is done, sfDesk signs in to it so it's ready in Connections. The **⋯** menu on a sandbox refreshes, clones or deletes it.
+
+<p align="center">
+  <img src="docs/screenshots/sandboxes-macos.webp" width="900" alt="The Sandboxes page on macOS: six sandboxes of a production org. A Developer sandbox is being created at 12% and a Developer Pro sandbox is refreshing at 46%, a refreshed sandbox waits to be activated, and three ready sandboxes show when they were copied, how long it took and their connection.">
 </p>
 
 ### Look after users
@@ -407,7 +426,7 @@ To work on the interface without building the app, run `npm run dev` and open ht
 
 | Option | Effect |
 | --- | --- |
-| `?view=query` | Open that page (`connections`, `schema`, `query`, `graphql`, `data`, `apex`, `tests`, `logs`, `jobs`, `deploy`, `analyzer`, `packages`, `users` or `org`) |
+| `?view=query` | Open that page (`connections`, `schema`, `query`, `graphql`, `data`, `apex`, `tests`, `logs`, `jobs`, `deploy`, `analyzer`, `packages`, `sandboxes`, `users` or `org`) |
 | `?platform=mac` or `?platform=windows` | Show that platform's look |
 | `?theme=light`, `dark` or `colorful` | Start in that theme |
 | `?accent=grape` | Start with that accent color |
@@ -418,6 +437,7 @@ To work on the interface without building the app, run `npm run dev` and open ht
 | `?group=org` | Start with Connections grouped by org (`type`, `org` or `none`) |
 | `?rail=1` | Start with the sidebar folded to icons |
 | `?checked=1` | Start with every connection's status already checked |
+| `?sandboxes=stopped` | Add a sandbox copy that Salesforce stopped |
 | `?port=signin` or `?port=app` | Browser sign-ins find port 1717 taken, by an earlier sign-in (which can be stopped) or by another app |
 
 Checks:
@@ -450,6 +470,7 @@ cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings &
 | `src/lib/diff.ts` | The line-by-line diff shown when comparing files |
 | `src/lib/orgcompare.ts` | Matches two orgs' details, coverage, limits, licenses and packages for Compare |
 | `src-tauri/src/packages.rs` | Packages, versions, builds, releases and installs from a Dev Hub |
+| `src-tauri/src/sandboxes.rs` | A production org's sandboxes and their copies: creating, cloning, refreshing, activating, signing in and deleting |
 | `src-tauri/src/users.rs` | Users: finding them, permission set assignments, freezing, password resets and logging in as them |
 | `src-tauri/src/orginfo.rs` | Org details, limits, licenses, installed packages and Digital Wallet |
 | `src-tauri/src/health.rs` | The Health Check: Salesforce's score and settings, and the checks sfDesk adds |

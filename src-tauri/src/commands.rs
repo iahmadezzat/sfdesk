@@ -340,6 +340,7 @@ pub fn open_path(page: &str, record: Option<&str>) -> R<String> {
         "setup" => Ok("lightning/setup/SetupOneHome/home".into()),
         "health" => Ok("lightning/setup/HealthCheck/home".into()),
         "deploys" => Ok("lightning/setup/DeployStatus/home".into()),
+        "sandboxes" => Ok("lightning/setup/DataManagementCreateTestInstance/home".into()),
         "record" => {
             let id = record.ok_or_else(|| SfError::Invalid("Pick a record to open.".into()))?;
             Ok(format!("/{}", crate::records::check_record_id(id)?))
@@ -348,8 +349,8 @@ pub fn open_path(page: &str, record: Option<&str>) -> R<String> {
     }
 }
 
-/// Opens an org in the browser. `page` is "home", "setup", "health", "deploys" or
-/// "record" (with `record`, the record's id); nothing else is accepted.
+/// Opens an org in the browser. `page` is "home", "setup", "health", "deploys",
+/// "sandboxes" or "record" (with `record`, the record's id); nothing else is accepted.
 #[tauri::command]
 pub async fn org_open(
     state: State<'_, AppState>,
@@ -1306,6 +1307,10 @@ mod tests {
         assert_eq!(
             open_path("deploys", None).unwrap(),
             "lightning/setup/DeployStatus/home"
+        );
+        assert_eq!(
+            open_path("sandboxes", None).unwrap(),
+            "lightning/setup/DataManagementCreateTestInstance/home"
         );
         assert_eq!(
             open_path("record", Some("0015j00000ABCDeEAG")).unwrap(),
