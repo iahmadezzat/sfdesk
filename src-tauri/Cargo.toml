@@ -27,11 +27,11 @@ tokio = { version = "1", features = ["macros", "process", "time", "io-util", "fs
 ureq = { version = "3", features = ["platform-verifier"] }
 which = "8"
 png = "0.18"
-rust_xlsxwriter = "0.102"
+rust_xlsxwriter = "0.105"
 argon2 = { version = "0.6", default-features = false, features = ["alloc", "zeroize"] }
 chacha20poly1305 = { version = "0.11", default-features = false, features = ["alloc", "zeroize"] }
 base64 = "0.23"
-getrandom = "0.3"
+getrandom = "0.4"
 zeroize = "1"
 tauri-plugin-notification = "2"
 # Folder pickers. On Linux through the desktop portal: rfd's GTK backend needs a
