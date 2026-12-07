@@ -15,8 +15,8 @@ import { SNIPPET_KINDS, withSnippet, type Snippet, type SnippetDraft } from '../
 export type FirstRun = 'checking' | 'missing' | 'locate' | 'installing' | 'done' | 'found';
 export type AddEnv = 'prod' | 'sandbox' | 'custom';
 export type Pop = 'picker' | 'upd' | 'settings' | 'recent' | 'saved' | null;
-export type View = 'connections' | 'schema' | 'query' | 'graphql' | 'data' | 'apex' | 'logs' | 'tests' | 'jobs' | 'deploy' | 'analyzer' | 'packages' | 'org';
-const VIEWS: readonly View[] = ['connections', 'schema', 'query', 'graphql', 'data', 'apex', 'logs', 'tests', 'jobs', 'deploy', 'analyzer', 'packages', 'org'];
+export type View = 'connections' | 'schema' | 'query' | 'graphql' | 'data' | 'apex' | 'logs' | 'tests' | 'jobs' | 'deploy' | 'analyzer' | 'packages' | 'users' | 'org';
+const VIEWS: readonly View[] = ['connections', 'schema', 'query', 'graphql', 'data', 'apex', 'logs', 'tests', 'jobs', 'deploy', 'analyzer', 'packages', 'users', 'org'];
 
 export interface AppUpdState {
   state: 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'restarting' | 'current' | 'error';
@@ -241,6 +241,8 @@ const LATEST_API = '68.0';
 /** The API version each connection's REST calls last used, from the commands that ran. */
 const apiSeen = new Map<string, string>();
 const data = (target: string) => `services/data/v${apiSeen.get(target) ?? LATEST_API}`;
+/** Where a connection's REST requests go, for commands shown outside this file. */
+export const restBase = data;
 
 export const cmd = {
   open: (o: Org, page: OpenPage = 'home', priv = false) => openCommand(o.target, page, priv),

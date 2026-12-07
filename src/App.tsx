@@ -12,6 +12,7 @@ import { JobsView } from './components/Jobs';
 import { AnalyzerView } from './components/Analyzer';
 import { PackagesView } from './components/Packages';
 import { OrgInfoView } from './components/OrgInfo';
+import { UsersView } from './components/Users';
 import { GraphqlView } from './components/GraphQL';
 import { QueryView } from './components/Query';
 import { DataIOView } from './components/DataIO';
@@ -306,6 +307,7 @@ function Shell() {
                 {opened.current.has('deploy') && <DeployView visible={s.view === 'deploy'} />}
                 {opened.current.has('analyzer') && <AnalyzerView visible={s.view === 'analyzer'} />}
                 {opened.current.has('packages') && <PackagesView visible={s.view === 'packages'} />}
+                {opened.current.has('users') && <UsersView visible={s.view === 'users'} />}
                 {opened.current.has('org') && <OrgInfoView visible={s.view === 'org'} />}
                 <LastCommand />
                 {onConnections && <BulkBar />}

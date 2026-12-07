@@ -436,7 +436,7 @@ pub async fn sobject_prefixes(state: State<'_, AppState>, target: String, toolin
 }
 
 /// The HTTP response in `sf api request rest --json` output, if there is one.
-fn http_response(json: Option<&Value>) -> Option<&Value> {
+pub(crate) fn http_response(json: Option<&Value>) -> Option<&Value> {
     json?
         .get("result")
         .filter(|r| r.get("statusCode").is_some())

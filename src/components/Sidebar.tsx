@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
-import { ArrowDownUp, CalendarClock, ChevronsUpDown, Cloud, CloudUpload, Download, ExternalLink, Gauge, Info, Menu, Network, Package, PanelLeft, ScanSearch, ScrollText, Settings as Gear, SquareCode, Table2, TestTubes } from 'lucide-react';
+import { ArrowDownUp, CalendarClock, ChevronsUpDown, Cloud, CloudUpload, Download, ExternalLink, Gauge, Info, Menu, Network, Package, PanelLeft, ScanSearch, ScrollText, Settings as Gear, SquareCode, Table2, TestTubes, UserCog } from 'lucide-react';
 import { GraphqlIcon } from './icons';
 import { useStore, type View } from '../state/store';
 import { useUi } from '../theme/theme';
@@ -26,6 +26,7 @@ export const PAGES: { view: View; label: string; Icon: typeof Table2; keywords?:
   { view: 'deploy', label: 'Deploy & Retrieve', Icon: CloudUpload },
   { view: 'analyzer', label: 'Code Analyzer', Icon: ScanSearch },
   { view: 'packages', label: 'Packages', Icon: Package },
+  { view: 'users', label: 'Users', Icon: UserCog, keywords: 'permission sets groups password reset freeze unfreeze unlock locked out log in as login history profile' },
   { view: 'org', label: 'Org Info', Icon: Gauge },
 ];
 
