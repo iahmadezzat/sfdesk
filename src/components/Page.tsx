@@ -207,6 +207,8 @@ export interface MenuItem {
   label: string;
   onPick: () => void;
   disabled?: boolean;
+  /** Deletes or removes something: shown in red, after a line. */
+  danger?: boolean;
 }
 
 /** Items under a small heading, like "37 matching rows" and "All 1,240 rows". */
@@ -315,20 +317,22 @@ export function MenuButton({ Icon, label, items, groups, iconOnly }: { Icon: Luc
           >
             {sections.map((g, gi) => {
               const list = g.items.map((it, i) => (
-                <button
-                  key={i}
-                  type="button"
-                  role="menuitem"
-                  className="od-act"
-                  disabled={it.disabled}
-                  onClick={() => {
-                    close(true);
-                    it.onPick();
-                  }}
-                  style={{ display: 'block', width: '100%', height: 28, padding: '0 10px', border: 0, borderRadius: 6, background: 'transparent', color: t.text, fontSize: 13, textAlign: 'left', whiteSpace: 'nowrap', opacity: it.disabled ? 0.45 : 1 }}
-                >
-                  {it.label}
-                </button>
+                <span key={i} style={{ display: 'contents' }}>
+                  {it.danger && i > 0 && !g.items[i - 1].danger && <div role="separator" style={{ height: 1, margin: '4px 6px', background: t.divider }} />}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="od-act"
+                    disabled={it.disabled}
+                    onClick={() => {
+                      close(true);
+                      it.onPick();
+                    }}
+                    style={{ display: 'block', width: '100%', height: 28, padding: '0 10px', border: 0, borderRadius: 6, background: 'transparent', color: it.danger ? t.danger : t.text, fontSize: 13, textAlign: 'left', whiteSpace: 'nowrap', opacity: it.disabled ? 0.45 : 1 }}
+                  >
+                    {it.label}
+                  </button>
+                </span>
               ));
               if (!g.label) return <span key={gi} style={{ display: 'contents' }}>{list}</span>;
               return (

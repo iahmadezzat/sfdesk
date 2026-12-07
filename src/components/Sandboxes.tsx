@@ -641,7 +641,7 @@ function SandboxRow({
     { label: 'Clone…', onPick: () => onDialog({ kind: 'create', prod, source: sb }), disabled: !ready || sb.phase === 'deleting' },
     { label: 'Copy name', onPick: () => copy(sb.name, 'the name') },
     ...(sb.current?.orgId ? [{ label: 'Copy org ID', onPick: () => copy(sb.current?.orgId ?? '', `${sb.name}’s org ID`) }] : []),
-    { label: 'Delete…', onPick: () => onDialog({ kind: 'delete', prod, sb, linked }), disabled: sb.phase === 'deleting' || sb.id.startsWith('new:') },
+    { label: 'Delete…', onPick: () => onDialog({ kind: 'delete', prod, sb, linked }), disabled: sb.phase === 'deleting' || sb.id.startsWith('new:'), danger: true },
   ];
   return (
     <tr>
