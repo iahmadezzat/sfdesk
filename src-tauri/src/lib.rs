@@ -19,6 +19,7 @@ mod settings;
 mod sf;
 mod snippets;
 mod transfer;
+mod users;
 mod xlsx;
 
 use commands::AppState;
@@ -193,6 +194,14 @@ pub fn run() {
             deploy::retrieve_start,
             deploy::retrieve_cancel,
             relaunch::app_relaunch,
+            users::users_search,
+            users::user_detail,
+            users::permsets_list,
+            users::permsets_assign,
+            users::permsets_remove,
+            users::user_login_set,
+            users::user_password_reset,
+            users::user_open,
             commands::settings_get,
             commands::settings_set,
         ])

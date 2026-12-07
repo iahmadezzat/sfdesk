@@ -181,6 +181,18 @@ Needs two published releases, N and N+1.
   Edition org. Coverage, limit maximums, license totals and package versions
   match each org's own tabs and Setup. An org whose sign-in expired shows one
   message with Sign in again, and the comparison fills in after signing in.
+- [ ] Users: in a sandbox, search by name, username and email, and check the
+  Active, Frozen and Inactive lists against Setup → Users. Assign two
+  permission sets and a group at once, then one the user's license doesn't
+  allow: the rest still go on and the refused one says why. Remove one. Freeze
+  and unfreeze a user and check Setup. Lock a test user out with wrong
+  passwords, then Unlock (this updates `UserLogin.IsPasswordLocked`). Reset a
+  password: the email arrives, the temporary password works once, and a locked
+  user is let in. Log in as a user, in a normal and a private window, with
+  "Administrators Can Log in as Any User" on and off. As a user without Manage
+  Users, the page says what's missing. On a production org every change
+  shows the production warning first, even when its category in sfDesk is
+  changed to Developer.
 - [ ] Settings: hiding Packages removes it from the sidebar and ⌘K, and the page
   shortcuts still match the sidebar. Hiding pools removes Pools and the "In pool"
   label from Connections.
