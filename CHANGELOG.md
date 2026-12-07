@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.2.8](https://github.com/iahmadezzat/sfdesk/compare/v0.2.7...v0.2.8) (2026-12-07)
+
+
+### Features
+
+* add a Users page to manage permission sets, passwords and logins ([#37](https://github.com/iahmadezzat/sfdesk/issues/37)) ([6881b62](https://github.com/iahmadezzat/sfdesk/commit/6881b6267db128b696cb9067d3ee75d5159c10ea))
+* **jobs:** add a Jobs page for scheduled, batch, queueable and future Apex jobs ([#36](https://github.com/iahmadezzat/sfdesk/issues/36)) ([5234490](https://github.com/iahmadezzat/sfdesk/commit/5234490d4c0b04fe02eadc6fc3e9e0829a48923d))
+* manage sandboxes: create, clone, refresh and follow each copy ([#38](https://github.com/iahmadezzat/sfdesk/issues/38)) ([41a87cd](https://github.com/iahmadezzat/sfdesk/commit/41a87cd862c9a4e6fbcf803b54c0889400f871cf))
+
+
+### Bug Fixes
+
+* **connections:** free port 1717 when a browser sign-in is cancelled ([#31](https://github.com/iahmadezzat/sfdesk/issues/31)) ([c8c6e02](https://github.com/iahmadezzat/sfdesk/commit/c8c6e02da600c2f081491836644da324d7b23fc3))
+
 ## [0.2.7](https://github.com/iahmadezzat/sfdesk/compare/v0.2.6...v0.2.7) (2026-12-06)
 
 
