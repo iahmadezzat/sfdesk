@@ -32,7 +32,7 @@ sfDesk is a GUI for the Salesforce CLI (`sf`, the tool that used to be called SF
   <img src="docs/screenshots/connections-macos.webp" width="900" alt="sfDesk on macOS: the Connections page lists production orgs, developer orgs and sandboxes with their status and when each was last used.">
 </p>
 
-https://github.com/user-attachments/assets/ce7468d3-2e1e-4372-8e1a-37ffcb58dee3
+https://github.com/user-attachments/assets/38d4e4f9-1e52-4e3f-93a6-b626cf09730b
 
 <p align="center"><sub>The screenshots and the short tour show made-up sample data, not a real org.</sub></p>
 
