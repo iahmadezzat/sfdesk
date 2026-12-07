@@ -8,6 +8,7 @@ import { ApexView } from './components/Apex';
 import { LogsView } from './components/Logs';
 import { DeployView } from './components/Deploy';
 import { TestsView } from './components/Tests';
+import { JobsView } from './components/Jobs';
 import { AnalyzerView } from './components/Analyzer';
 import { PackagesView } from './components/Packages';
 import { SandboxesView } from './components/Sandboxes';
@@ -302,6 +303,7 @@ function Shell() {
                 {opened.current.has('apex') && <ApexView visible={s.view === 'apex'} />}
                 {opened.current.has('logs') && <LogsView visible={s.view === 'logs'} />}
                 {opened.current.has('tests') && <TestsView visible={s.view === 'tests'} />}
+                {opened.current.has('jobs') && <JobsView visible={s.view === 'jobs'} />}
                 {opened.current.has('deploy') && <DeployView visible={s.view === 'deploy'} />}
                 {opened.current.has('analyzer') && <AnalyzerView visible={s.view === 'analyzer'} />}
                 {opened.current.has('packages') && <PackagesView visible={s.view === 'packages'} />}

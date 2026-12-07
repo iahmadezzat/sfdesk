@@ -17,6 +17,7 @@ import { mockApex, mockGraphql } from './mock-scripts';
 import { mockSnippets } from './mock-snippets';
 import { classId, COVERED, FAILURES, mockLines, mockLogBody, mockCode, mockLogs, mockSource, mockSpecialUsers, mockUsers, ORG_ONLY, TEST_CLASSES, triggerId, type MockLog } from './mock-devtools';
 import { mockHealth } from './mock-health';
+import { mockJobs, type MockJobs } from './mock-jobs';
 import { mockCoverageShift, mockLicenses, mockLimits, mockOverview, mockPackages, mockWallet } from './mock-orginfo';
 import { mockPools, poolSeedOrgs } from './mock-pools';
 import { mockSandboxes } from './mock-sandboxes';
@@ -195,6 +196,12 @@ export function mockBackend(): Backend {
         }),
       );
     return { queue, results, run: r };
+  };
+  // Apex and scheduled jobs, per connection.
+  const jobs = new Map<string, MockJobs>();
+  const jobsOf = (o: MockOrg) => {
+    if (!jobs.has(o.username)) jobs.set(o.username, mockJobs());
+    return jobs.get(o.username) as MockJobs;
   };
   const coverageItems = () => [...COVERED, ...ORG_ONLY].map((c) => ({ ...c, id: c.trigger ? triggerId(c.name) : classId(c.name) }));
 
@@ -710,6 +717,21 @@ export function mockBackend(): Backend {
       const body = mockSource(c.name, !!c.trigger);
       const lines = mockLines(body, c.pct);
       return ran(`sf data query --query "SELECT Coverage FROM ApexCodeCoverageAggregate WHERE ApexClassOrTriggerId = '${cid}'" --target-org ${target} --use-tooling-api --json`, 800, { name: c.name, body, ...lines });
+    },
+    async jobsList(target) {
+      needCli();
+      const o = signedIn(target);
+      return ran(
+        `sf data query --query "SELECT Id, ApexClassId, ApexClass.Name, … FROM AsyncApexJob WHERE JobType IN ('BatchApex', 'Queueable', 'Future') AND Status IN ('Completed', 'Failed', 'Aborted') ORDER BY CreatedDate DESC LIMIT 500" --target-org ${target} --json`,
+        1100,
+        jobsOf(o).list(),
+      );
+    },
+    async jobsAbort(target, ids, confirmed) {
+      needCli();
+      const o = signedIn(target);
+      await productionCheck(o, confirmed, 'This org is production. Confirm to stop jobs there.');
+      return ran(`sf apex run --file abort-jobs.apex --target-org ${target} --json`, 1400, jobsOf(o).abort(ids));
     },
     async orgOverview(target) {
       needCli();
