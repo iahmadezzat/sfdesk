@@ -1,6 +1,6 @@
 # sfDesk
 
-> sfDesk is a free, open-source desktop app (a GUI) for the Salesforce CLI (`sf`, formerly SFDX), for macOS and Windows. It gives each everyday Salesforce CLI job a page with buttons: org connections, SOQL queries, GraphQL, data import and export, anonymous Apex, Apex tests and code coverage, debug logs, scheduled and async Apex jobs, deploy and retrieve, Code Analyzer, packages, sandboxes and org health. It is made by Ahmad Ezzat and is not affiliated with Salesforce.
+> sfDesk is a free, open-source desktop app (a GUI) for the Salesforce CLI (`sf`, formerly SFDX), for macOS and Windows. It gives each everyday Salesforce CLI job a page with buttons: org connections, SOQL queries, GraphQL, data import and export, anonymous Apex, Apex tests and code coverage, debug logs, scheduled and async Apex jobs, deploy and retrieve, Code Analyzer, packages, sandboxes, users and permission sets, and org health. It is made by Ahmad Ezzat and is not affiliated with Salesforce.
 
 Key facts:
 
