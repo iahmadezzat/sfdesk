@@ -776,6 +776,27 @@ mod tests {
     }
 
     #[test]
+    fn reads_what_sf_returns_for_a_new_copy() {
+        // `sf org create sandbox --async --json` on a real org (IDs changed): status 68,
+        // and the SandboxProcess with the description from the definition file.
+        let out = json!({"status": 68, "result": {
+            "attributes": {"type": "SandboxProcess", "url": "/services/data/v68.0/tooling/sobjects/SandboxProcess/0GR5j000000AbCdGAK"},
+            "Id": "0GR5j000000AbCdGAK", "Status": "Pending", "SandboxName": "sfdtest",
+            "SandboxInfoId": "0GQ5j000000AbCdGAK", "LicenseType": "DEVELOPER",
+            "CreatedDate": "2026-12-07T15:48:51.000+0000", "CopyProgress": 0,
+            "SandboxOrganization": null, "SourceId": null, "Description": "sfDesk test sandbox",
+            "EndDate": null, "Features": null, "SandboxUsername": "admin@acme.com.sfdtest"
+        }, "warnings": []});
+        let row = copy_row(&out["result"]);
+        assert_eq!(row["id"], "0GR5j000000AbCdGAK");
+        assert_eq!(row["sandboxId"], "0GQ5j000000AbCdGAK");
+        assert_eq!(row["status"], "Pending");
+        assert_eq!(row["progress"], 0);
+        assert_eq!(row["type"], "DEVELOPER");
+        assert_eq!(row["started"], Value::Null);
+    }
+
+    #[test]
     fn reads_a_sign_in() {
         let done = json!({"status": 0, "result": {"Id": "0GR", "Status": "Completed", "SandboxUsername": "admin@acme.com.uat", "accessToken": "00D!x"}});
         let r = sign_in_result(&done).unwrap();
