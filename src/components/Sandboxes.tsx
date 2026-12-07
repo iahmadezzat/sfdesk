@@ -637,7 +637,7 @@ function StatusCell({ sb, now, behind, onActivate }: { sb: Sandbox; now: number;
   let line: ReactNode = null;
   if (sb.phase === 'copying') line = [p !== null ? `${Math.round(p * 100)}%` : null, len !== null ? `${duration(len)} so far` : null].filter(Boolean).join(' · ');
   else if (sb.phase === 'queued') line = `Waiting for Salesforce to start it${len !== null && len >= 60_000 ? ` · ${duration(len)}` : ''}`;
-  else if (sb.phase === 'activating') line = 'Switching to the new copy';
+  else if (sb.phase === 'activating') line = sb.refresh ? 'Switching to the new copy' : `Almost done${len !== null ? ` · ${duration(len)} so far` : ''}`;
   else if (sb.phase === 'discarding') line = 'Throwing the new copy away';
   else if (sb.phase === 'deleting') line = 'Salesforce is deleting it';
   else if (sb.phase === 'activate') line = 'The new copy is ready. Activate it when people can lose the old one.';
@@ -652,6 +652,7 @@ function StatusCell({ sb, now, behind, onActivate }: { sb: Sandbox; now: number;
         {sb.refresh && sb.phase === 'copying' && sb.current && <span style={{ fontSize: 12, color: t.text2 }}>Still works until then</span>}
       </span>
       {sb.phase === 'copying' && (p !== null ? <Meter value={p} tone="accent" label={`${sb.name} copy progress`} /> : <Sweep label={`${sb.name} is being copied`} />)}
+      {sb.phase === 'activating' && <Sweep label={`${sb.name} is being activated`} />}
       {line && <span style={{ fontSize: 12, lineHeight: 1.4, color: t.text2 }}>{line}</span>}
       {sb.phase === 'activate' && (
         <span style={{ display: 'flex', gap: 6 }}>

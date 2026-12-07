@@ -229,6 +229,32 @@ describe('forms', () => {
   });
 });
 
+describe('what a real org returns', () => {
+  // Rows as a production org returned them for a new Developer sandbox (IDs changed):
+  // Processing, then Activating at 95%, then Completed, with a 15-character org ID.
+  const row = (status: string, progress: number, ended: string | null) => ({
+    sandboxes: [{ id: '0GQ5j000000AbCdGAK', name: 'sfdtest', type: 'DEVELOPER', description: 'sfDesk test sandbox', autoActivate: false, apexClassId: null, sourceId: null, historyDays: 0, copyChatter: false, created: '2026-12-07T15:48:51.000+0000' }],
+    copies: [{ id: '0GR5j000000AbCdGAK', sandboxId: '0GQ5j000000AbCdGAK', name: 'sfdtest', type: 'DEVELOPER', status, progress, orgId: '00D5j000000TstQ', started: '2026-12-07T15:48:51.000+0000', ended, activated: ended, created: '2026-12-07T15:48:51.000+0000', sourceId: null }],
+  });
+  const processing = normalizeSandboxes(row('Processing', 74, null));
+  const activating = normalizeSandboxes(row('Activating', 95, '2026-12-07T16:14:35.000+0000'));
+  const done = normalizeSandboxes(row('Completed', 100, '2026-12-07T16:14:35.000+0000'));
+
+  it('follows a new sandbox to ready', () => {
+    expect(statusLabel(processing[0]).label).toBe('Creating');
+    expect(progressOf(processing[0])).toBeCloseTo(0.74);
+    expect(activating[0].phase).toBe('activating');
+    expect(sectionOf(activating[0])).toBe('working');
+    expect(endedCopies(processing, activating)).toEqual([]);
+    expect(endedCopies(activating, done).map((e) => e.outcome)).toEqual(['ready']);
+  });
+
+  it('matches the new connection by the first 15 characters of its org ID', () => {
+    const conn = org('admin@acme.com.sfdtest', 'sandbox', 'acme--sfdtest.sandbox.my.salesforce.com', { orgId: '00D5j000000TstQAAS' });
+    expect(connectionOf(done[0], prod, [prod, conn])).toEqual({ org: conn, outdated: false });
+  });
+});
+
 describe('following copies', () => {
   it('tells which copies ended and how', () => {
     const after = normalizeSandboxes({
