@@ -9,6 +9,9 @@ import { fileURLToPath } from 'node:url';
 
 export const SITE_URL = 'https://iahmadezzat.github.io/sfdesk/';
 const REPO_URL = 'https://github.com/iahmadezzat/sfdesk';
+// The tour video in site/: update these when demo.mp4 is recorded again.
+const VIDEO_DATE = '2026-12-07';
+const VIDEO_DURATION = 'PT1M27S';
 
 const ASSETS = {
   dl_mac_arm: /_aarch64\.dmg$/,
@@ -97,7 +100,7 @@ export function structuredData(values, faq) {
     '@id': `${SITE_URL}#app`,
     name: 'sfDesk',
     description:
-      'A free, open-source desktop app for the Salesforce CLI (sf). Work with your orgs, SOQL queries, data imports and exports, Apex, debug logs, deployments, Code Analyzer and packages using buttons instead of commands.',
+      'A free, open-source desktop app for the Salesforce CLI (sf). Work with your orgs, SOQL queries, data imports and exports, Apex, debug logs, Apex jobs, deployments, Code Analyzer, packages, sandboxes and users using buttons instead of commands.',
     url: SITE_URL,
     applicationCategory: 'DeveloperApplication',
     applicationSubCategory: 'Salesforce developer tool',
@@ -112,6 +115,16 @@ export function structuredData(values, faq) {
     offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
     image: `${SITE_URL}og.jpg`,
     screenshot: `${SITE_URL}screenshots/connections-macos.webp`,
+    video: {
+      '@type': 'VideoObject',
+      name: 'A short tour of sfDesk',
+      description:
+        'sfDesk with made-up sample data: Connections, the command palette, a SOQL query with autocomplete, Apex jobs, comparing a deploy with the org, sandboxes, users and the Health Check.',
+      thumbnailUrl: `${SITE_URL}demo-poster.jpg`,
+      contentUrl: `${SITE_URL}demo.mp4`,
+      uploadDate: VIDEO_DATE,
+      duration: VIDEO_DURATION,
+    },
     author: { '@type': 'Person', name: 'Ahmad Ezzat', url: 'https://ahmadezzat.me' },
     sameAs: [REPO_URL],
     featureList: [

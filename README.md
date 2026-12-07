@@ -6,7 +6,7 @@
 
 <p align="center">
   A free, open-source desktop app for the Salesforce CLI, on macOS and Windows.<br>
-  Work with your orgs, data, Apex, logs, deployments and packages using buttons instead of commands.
+  Work with your orgs, data, Apex, logs, jobs, deployments, packages, sandboxes and users using buttons instead of commands.
 </p>
 
 <p align="center">
@@ -24,7 +24,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/github/license/iahmadezzat/sfdesk" alt="License: Apache 2.0"></a>
 </p>
 
-sfDesk is a GUI for the Salesforce CLI (`sf`, the tool that used to be called SFDX). It's for Salesforce admins, developers and release managers who would rather click than remember commands and flags. Sign in to your production orgs, sandboxes, scratch orgs and Developer Edition orgs once, then run SOQL queries, load CSV and Excel files, run anonymous Apex and Apex tests, read debug logs, keep an eye on scheduled and batch Apex jobs, compare and deploy metadata, scan code with Code Analyzer and build packages, without leaving the app.
+sfDesk is a GUI for the Salesforce CLI (`sf`, the tool that used to be called SFDX). It's for Salesforce admins, developers and release managers who would rather click than remember commands and flags. Sign in to your production orgs, sandboxes, scratch orgs and Developer Edition orgs once, then run SOQL queries, load CSV and Excel files, run anonymous Apex and Apex tests, read debug logs, keep an eye on scheduled and batch Apex jobs, compare and deploy metadata, scan code with Code Analyzer, build packages, create and refresh sandboxes, and look after users and their permission sets, without leaving the app.
 
 > sfDesk is a community project. It is not made by, endorsed by or affiliated with Salesforce.
 
@@ -34,7 +34,7 @@ sfDesk is a GUI for the Salesforce CLI (`sf`, the tool that used to be called SF
 
 https://github.com/user-attachments/assets/ce7468d3-2e1e-4372-8e1a-37ffcb58dee3
 
-<p align="center"><sub>The screenshots and the one-minute tour show made-up sample data, not a real org.</sub></p>
+<p align="center"><sub>The screenshots and the short tour show made-up sample data, not a real org.</sub></p>
 
 ## Download
 
@@ -223,6 +223,14 @@ Press **Add connection**, choose where you sign in (production, sandbox or your 
   <img src="docs/screenshots/add-connection.webp" width="900" alt="The Add a connection dialog: choose Production or Developer Edition, Sandbox or a My Domain URL, then name the connection.">
 </p>
 
+### Look up an object
+
+Open **Schema** (⌘2) and pick an object to see its fields with readable types, its relationships and record types. Expand a field for its picklist values, formula or help text, and press **Query this object** to start a query with it.
+
+<p align="center">
+  <img src="docs/screenshots/schema-macos.webp" width="900" alt="The Schema page on macOS: the Account object with its kind, key prefix and what you can do with it, above a list of 34 fields with their API names, types such as Text(80), Picklist and Lookup(User), and badges like Custom, Read only and Unique.">
+</p>
+
 ### Run a query
 
 Pick the connection to work with at the top of the sidebar. Open **Query** (⌘3, or Ctrl+3 on Windows), click an object or type SOQL with autocomplete, and press **Run**. The rows show in a table you can sort, copy for Excel, or save as a workbook or CSV. The query is colored in the code colors you pick in Settings → Appearance.
@@ -237,6 +245,30 @@ Open **Import & Export** (⌘5), choose what to do and the object, and drop a CS
 
 <p align="center">
   <img src="docs/screenshots/import-macos.webp" width="900" alt="The Import tab on macOS: the columns of a Contacts file matched to Contact fields, accounts found by their ERP ID, and a check that leaves out 2 of 2,480 rows, one with a bad email and one with a bad date.">
+</p>
+
+### Run Apex and read the log
+
+Open **Anonymous Apex** (⌘6), write a script with autocomplete, and press **Run** (⌘↵). Compile errors and exceptions show with their line, and **Debug only** keeps just your `System.debug` lines. Keep several scripts in tabs and pin the ones you use often.
+
+<p align="center">
+  <img src="docs/screenshots/apex-macos.webp" width="900" alt="The Anonymous Apex page in dark mode on macOS: a five-line script that loops over accounts, a green banner saying it ran on acme-prod in 1.5 seconds, and the debug log filtered to its six debug lines with their time, line number and level.">
+</p>
+
+### Run tests
+
+Open **Apex Tests** (⌘7), tick test classes or press **Run all tests**, and follow them class by class. The result shows the pass rate, the run's coverage and the org-wide coverage against the 75% production deploys need, with every failure and its stack trace. **Run failed classes again** reruns only what failed.
+
+<p align="center">
+  <img src="docs/screenshots/tests-macos.webp" width="900" alt="The Apex Tests page on macOS: 12 test classes with a pass or fail mark each, and a run where 2 of 38 tests failed, with a 95% pass rate, 78% run coverage and 78% org-wide coverage, above the two failures and their stack traces.">
+</p>
+
+### Find the log you need
+
+Open **Debug Logs** (⌘8) to filter the org's logs by user, type, status and time. Pick one and **Insights** puts what matters first: the exception that stopped it, queries and DML, CPU time, heap and callouts. **Turn on logging** traces a user for as long as you choose.
+
+<p align="center">
+  <img src="docs/screenshots/logs-macos.webp" width="900" alt="The Debug Logs page on macOS: 64 logs, 7 errors and 229 MB of log storage used, a list of logs by user and time, and a failed Lightning page log open, with insights showing it stopped on a NullPointerException at line 44, plus its SOQL queries, DML statements, CPU time and heap.">
 </p>
 
 ### Watch your jobs
@@ -264,7 +296,7 @@ Open **Deploy & Retrieve** (⌘0) and choose your project folder. Tick what to d
 **Deployment status** shows every recent deployment in the org, whoever started it: the one running first, then the queue, then the finished ones. Pick one to see its components and tests as they run, its errors and test failures, or quick deploy a validation that passed.
 
 <p align="center">
-  <img src="docs/screenshots/deploy-status-macos.webp" width="900" alt="The Deployment status tab in dark mode on macOS: a running change set deploy at the top, two deployments waiting to start below it, then the finished ones. The running deploy is open, with a green ring for its 10 of 10 components and a ring for its Apex tests at 15 of 46, with 1 failed in red.">
+  <img src="docs/screenshots/deploy-status-macos.webp" width="900" alt="The Deployment status tab in dark mode on macOS: a running change set deploy at the top, two deployments waiting to start below it, then the finished ones. The running deploy is open, with a green ring for its 10 of 10 components and a ring for its Apex tests at 16 of 46, with 1 failed in red.">
 </p>
 
 ### Edit a class and deploy it
@@ -348,7 +380,7 @@ See [SECURITY.md](SECURITY.md) for details and how to report a problem.
 <!-- faq:start -->
 ### What is sfDesk?
 
-A desktop app for the Salesforce CLI (`sf`). Each page runs real `sf` commands for you, so you can work with orgs, SOQL, data loads, Apex, debug logs, deployments, Code Analyzer and packages without typing them.
+A desktop app for the Salesforce CLI (`sf`). Each page runs real `sf` commands for you, so you can work with orgs, SOQL, data loads, Apex, debug logs, Apex jobs, deployments, Code Analyzer, packages, sandboxes and users without typing them.
 
 ### Is sfDesk free?
 
@@ -372,7 +404,7 @@ Yes. Deploy & Retrieve, Code Analyzer and Packages work on a Salesforce DX proje
 
 ### Is it safe to use with a production org?
 
-sfDesk stores no passwords or tokens: the Salesforce CLI keeps your sign-ins, as it does in a terminal. Queries only read, unless you tick records and confirm a delete. Production orgs ask before the first Apex run, before a record edit is saved and before a deploy. [SECURITY.md](SECURITY.md) has the details.
+sfDesk stores no passwords or tokens: the Salesforce CLI keeps your sign-ins, as it does in a terminal. Queries only read, unless you tick records and confirm a delete. Production orgs ask before the first Apex run, before a record edit is saved, before a deploy, and before aborting jobs or changing a user. Refreshing or deleting a sandbox asks you to type its name first. [SECURITY.md](SECURITY.md) has the details.
 
 ### Does it send my data anywhere?
 
@@ -380,7 +412,7 @@ No. Your data goes between your computer and Salesforce, through the CLI. The on
 
 ### How is it different from Workbench, Salesforce Inspector or the VS Code extensions?
 
-Workbench and Salesforce Inspector work in a browser session for one org, and the Salesforce Extensions for VS Code live inside an editor. sfDesk is a desktop app on top of the Salesforce CLI: every org you're signed in to is in one list, and one window covers queries, data loads, Apex, logs, deployments, Code Analyzer and packages. It works next to any editor, or none.
+Workbench and Salesforce Inspector work in a browser session for one org, and the Salesforce Extensions for VS Code live inside an editor. sfDesk is a desktop app on top of the Salesforce CLI: every org you're signed in to is in one list, and one window covers queries, data loads, Apex, logs, jobs, deployments, Code Analyzer, packages, sandboxes and users. It works next to any editor, or none.
 
 ### Is there a Linux version?
 

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>sfDesk: Salesforce CLI GUI for macOS and Windows</title>
-<meta name="description" content="sfDesk is a free, open-source desktop app for the Salesforce CLI. Run SOQL, load data, run Apex and tests, read debug logs and deploy, on Mac and Windows.">
+<meta name="description" content="sfDesk is a free, open-source desktop app for the Salesforce CLI. Run SOQL, load data, run Apex, watch jobs, deploy, and manage sandboxes and users.">
 <meta name="author" content="Ahmad Ezzat">
 <meta name="robots" content="index, follow, max-image-preview:large">
 <link rel="canonical" href="https://iahmadezzat.github.io/sfdesk/">
@@ -16,7 +16,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="sfDesk">
 <meta property="og:title" content="sfDesk: a desktop app for the Salesforce CLI">
-<meta property="og:description" content="Orgs, SOQL, data, Apex, debug logs, deployments and packages. Buttons instead of commands, on macOS and Windows. Free and open source.">
+<meta property="og:description" content="Orgs, SOQL, data, Apex, jobs, deployments, packages, sandboxes and users. Buttons instead of commands, on macOS and Windows. Free and open source.">
 <meta property="og:url" content="https://iahmadezzat.github.io/sfdesk/">
 <meta property="og:image" content="https://iahmadezzat.github.io/sfdesk/og.jpg">
 <meta property="og:image:width" content="1200">
@@ -24,7 +24,7 @@
 <meta property="og:image:alt" content="sfDesk, a desktop app for the Salesforce CLI, showing its Connections and Query pages.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="sfDesk: a desktop app for the Salesforce CLI">
-<meta name="twitter:description" content="Orgs, SOQL, data, Apex, debug logs, deployments and packages. Buttons instead of commands, on macOS and Windows. Free and open source.">
+<meta name="twitter:description" content="Orgs, SOQL, data, Apex, jobs, deployments, packages, sandboxes and users. Buttons instead of commands, on macOS and Windows. Free and open source.">
 <meta name="twitter:image" content="https://iahmadezzat.github.io/sfdesk/og.jpg">
 
 <script type="application/ld+json">
@@ -166,6 +166,10 @@ p { margin: 0; }
 .stop-text li { padding-left: 26px; position: relative; }
 .stop-text li::before { content: ""; position: absolute; left: 4px; top: .55em; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); opacity: .75; }
 .shot img { border-radius: 14px; box-shadow: var(--shot-shadow); }
+.demo { margin: 0 auto 104px; max-width: 1060px; }
+.demo video { display: block; width: 100%; height: auto; border-radius: 14px; background: #0f0c2b; box-shadow: var(--shot-shadow); }
+.demo figcaption { margin-top: 14px; text-align: center; color: var(--muted); font-size: .92rem; }
+@media (max-width: 760px) { .demo { margin-bottom: 64px; } }
 .more { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; margin-top: 112px; }
 .more .card { padding: 0; overflow: hidden; }
 .more .card img { border-bottom: 1px solid var(--line); }
@@ -245,7 +249,7 @@ footer .legal { grid-column: 1 / -1; font-size: .85rem; color: rgba(255, 255, 25
   <div class="wrap">
     <span class="pill"><b>Free and open source</b><span aria-hidden="true">·</span>macOS and Windows</span>
     <h1>A desktop app for the <span>Salesforce&nbsp;CLI</span></h1>
-    <p class="lead">sfDesk gives every everyday <code style="background:rgba(255,255,255,.12);color:#fff">sf</code> job a page with buttons: your orgs, SOQL queries, data loads, Apex, debug logs, deployments, Code Analyzer and packages. No commands to remember.</p>
+    <p class="lead">sfDesk gives every everyday <code style="background:rgba(255,255,255,.12);color:#fff">sf</code> job a page with buttons: your orgs, SOQL queries, data loads, Apex, debug logs, jobs, deployments, Code Analyzer, packages, sandboxes and users. No commands to remember.</p>
     <div class="cta">
       <a class="btn btn-primary" id="get-mac" href="{{dl_mac_arm}}"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>Download for Mac</a>
       <a class="btn btn-secondary" id="get-win" href="{{dl_win_x64}}"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>Download for Windows</a>
@@ -270,17 +274,17 @@ footer .legal { grid-column: 1 / -1; font-size: .85rem; color: rgba(255, 255, 25
       <div class="card">
         <div class="badge"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 15H6a4 4 0 0 0-4 4v2"/><path d="m14.305 16.53.923-.382"/><path d="m15.228 13.852-.923-.383"/><path d="m16.852 12.228-.383-.923"/><path d="m16.852 17.772-.383.924"/><path d="m19.148 12.228.383-.923"/><path d="m19.53 18.696-.382-.924"/><path d="m20.772 13.852.924-.383"/><path d="m20.772 16.148.924.383"/><circle cx="18" cy="15" r="3"/><circle cx="9" cy="7" r="4"/></svg></div>
         <h3>Admins</h3>
-        <p>Query and fix records, load a spreadsheet, check security health, limits and licenses, and find users who haven't signed in for months. No terminal needed.</p>
+        <p>Query and fix records, load a spreadsheet, reset a password, freeze a user or assign permission sets, and check security health, limits and licenses. No terminal needed.</p>
       </div>
       <div class="card">
         <div class="badge"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m18 16 4-4-4-4"/><path d="m6 8-4 4 4 4"/><path d="m14.5 4-5 16"/></svg></div>
         <h3>Developers</h3>
-        <p>Run anonymous Apex and tests, read debug logs with the exception and slow code picked out, edit a class and deploy just that file, and scan code before review.</p>
+        <p>Run anonymous Apex and tests, read debug logs with the exception and slow code picked out, see why a batch job failed, edit a class and deploy just that file.</p>
       </div>
       <div class="card">
         <div class="badge"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5"/><path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09"/><path d="M9 12a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.4 22.4 0 0 1-4 2z"/><path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 .05 5 .05"/></svg></div>
         <h3>Release managers</h3>
-        <p>Compare a project with the org before a deploy, follow every deployment in the queue, quick deploy validations, keep scratch orgs ready and build package versions.</p>
+        <p>Compare a project with the org before a deploy, follow every deployment in the queue, create and refresh sandboxes, keep scratch orgs ready and build package versions.</p>
       </div>
     </div>
   </div>
@@ -321,6 +325,13 @@ footer .legal { grid-column: 1 / -1; font-size: .85rem; color: rgba(255, 255, 25
       <h2>A quick look around</h2>
       <p>Each everyday job, start to finish, without opening a terminal.</p>
     </div>
+    <figure class="demo">
+      <video controls playsinline preload="none" poster="demo-poster.jpg" width="1280" height="800" aria-label="A short tour of sfDesk: Connections, the command palette, a SOQL query with autocomplete, Jobs, comparing a deploy with the org, Sandboxes, Users and the Health Check.">
+        <source src="demo.mp4" type="video/mp4">
+        <a href="demo.mp4">Watch the tour (MP4)</a>
+      </video>
+      <figcaption>A short tour, with made-up sample data. No sound.</figcaption>
+    </figure>
     <div class="tour">
       <article class="stop">
         <div class="stop-text">
@@ -348,6 +359,14 @@ footer .legal { grid-column: 1 / -1; font-size: .85rem; color: rgba(255, 255, 25
       </article>
       <article class="stop">
         <div class="stop-text">
+          <h3>Keep an eye on Apex jobs</h3>
+          <p>Batch, queueable and future jobs that are running or waiting, then what finished this week. Scheduled jobs come with their schedule in plain words and their next run.</p>
+          <ul><li>See a batch job's progress and why a job failed</li><li>Abort jobs or unschedule them, one or many at a time</li><li>How much of the daily async Apex allowance is used</li></ul>
+        </div>
+        <div class="shot"><img src="screenshots/jobs-macos.webp" width="1920" height="1200" loading="lazy" alt="The Jobs page on macOS: 2 jobs running, 3 waiting, 3 failed in the last 7 days and 11 scheduled, above a list of batch, queueable and future jobs, with the running batch job AccountRollupBatch open at 46 of 120 batches."></div>
+      </article>
+      <article class="stop">
+        <div class="stop-text">
           <h3>See what a deploy changes, before it runs</h3>
           <p>Tick components from your project or open a <code>package.xml</code>, then compare with the org. Every new, changed or missing file gets a line-by-line diff, and nothing changes until you deploy.</p>
           <ul><li>Validate first, with no tests, the ones you name, local tests or all of them</li><li>Follow components and tests as they run</li><li>Errors point to their file and line</li></ul>
@@ -372,6 +391,22 @@ footer .legal { grid-column: 1 / -1; font-size: .85rem; color: rgba(255, 255, 25
       </article>
       <article class="stop">
         <div class="stop-text">
+          <h3>Create and refresh sandboxes</h3>
+          <p>A production org's sandboxes with their type, last copy and connection. Start a new one or clone one, and follow each copy while Salesforce makes it.</p>
+          <ul><li>Signs in to a new sandbox when it's ready and adds it to Connections</li><li>Refresh now and activate when you're ready</li><li>Refresh and delete ask you to type the name first</li></ul>
+        </div>
+        <div class="shot"><img src="screenshots/sandboxes-macos.webp" width="1920" height="1200" loading="lazy" alt="The Sandboxes page on macOS: six sandboxes of a production org, one being created at 12%, one refreshing at 46%, one waiting to be activated and three ready, with when each was copied and its connection."></div>
+      </article>
+      <article class="stop">
+        <div class="stop-text">
+          <h3>Look after users</h3>
+          <p>Find anyone by name, username or email, see their profile, role, license and permission sets, and fix what they need without clicking through Setup.</p>
+          <ul><li>Assign several permission sets or groups at once</li><li>Reset a password, unlock, freeze or unfreeze</li><li>Log in as them, and see their last 20 logins</li></ul>
+        </div>
+        <div class="shot"><img src="screenshots/users-macos.webp" width="1920" height="1200" loading="lazy" alt="The Users page in dark mode on macOS: a list of users with their last login, one locked out and one frozen, and Maya Chen picked, with her profile, role, license and five permission sets, and buttons to log in as her, reset her password or freeze her."></div>
+      </article>
+      <article class="stop">
+        <div class="stop-text">
           <h3>Check an org's health</h3>
           <p>Salesforce's Security Health Check score and settings, plus what it leaves out, worst first. Each finding lists the people, code or jobs behind it.</p>
           <ul><li>Admins who haven't signed in for 90 days</li><li>Limits over 80% and Apex coverage under 75%</li><li>Old API versions, Process Builder still running, failed Apex jobs</li></ul>
@@ -381,6 +416,10 @@ footer .legal { grid-column: 1 / -1; font-size: .85rem; color: rgba(255, 255, 25
     </div>
 
     <div class="more">
+      <div class="card"><img src="screenshots/schema-macos.webp" width="1920" height="1200" loading="lazy" alt="The Schema page on macOS: the Account object and its fields with API names, readable types such as Text(80) and Lookup(User), and badges like Custom and Read only."><div><h3>Look up any object</h3><p>Fields with readable types like <code>Lookup(Account)</code>, picklist values, formulas, relationships and record types. Query this object writes the <code>SELECT</code> for you.</p></div></div>
+      <div class="card"><img src="screenshots/apex-macos.webp" width="1920" height="1200" loading="lazy" alt="The Anonymous Apex page in dark mode on macOS: a short script, a banner saying it ran on acme-prod, and the debug log filtered to its debug lines."><div><h3>Run anonymous Apex</h3><p>Scripts in tabs with autocomplete. See compile errors and exceptions with their line, or just your <code>System.debug</code> lines.</p></div></div>
+      <div class="card"><img src="screenshots/tests-macos.webp" width="1920" height="1200" loading="lazy" alt="The Apex Tests page on macOS: a run where 2 of 38 tests failed, with the pass rate, run coverage and org-wide coverage, and the two failures with their stack traces."><div><h3>Run Apex tests</h3><p>Follow tests class by class, read failures with their stack traces, rerun just the failed classes and check coverage against 75%.</p></div></div>
+      <div class="card"><img src="screenshots/logs-macos.webp" width="1920" height="1200" loading="lazy" alt="The Debug Logs page on macOS: a failed log open with insights that show the exception that stopped it, its SOQL queries, DML statements, CPU time and heap."><div><h3>Read debug logs faster</h3><p>Filter by user, type and status. Insights put the exception, queries in loops, limits and the slowest code first.</p></div></div>
       <div class="card"><img src="screenshots/apex-editor-macos.webp" width="1920" height="1200" loading="lazy" alt="The Apex editor on the Deploy tab on macOS: PropertyController.cls open with colored code, completion offering a field of Account, and Save and Save and deploy buttons."><div><h3>Edit a class and deploy just that file</h3><p>The editor completes your org's objects and fields. Save writes to your project; Save and deploy sends that one class with the tests you choose.</p></div></div>
       <div class="card"><img src="screenshots/packages-macos.webp" width="1920" height="1200" loading="lazy" alt="The Packages page in dark mode on macOS: three packages from a Dev Hub and the versions of one of them, with a new version building at the top."><div><h3>Build and ship packages</h3><p>See every version's status and coverage, follow builds from sfDesk, the CLI or CI, promote a beta and copy install links.</p></div></div>
       <div class="card"><img src="screenshots/compare-macos.webp" width="1920" height="1200" loading="lazy" alt="The Compare tab of Org Info on macOS: a production org next to its sandbox, with org-wide coverage, the details that differ and Apex classes whose coverage changed."><div><h3>Compare two orgs</h3><p>Put a sandbox next to production and see only what differs: release, Apex coverage by class, limits, licenses and installed packages.</p></div></div>

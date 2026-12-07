@@ -92,6 +92,7 @@ describe('build-site', () => {
     expect(app.softwareVersion).toBe('0.2.7');
     expect(app.offers.price).toBe('0');
     expect(source.codeRepository).toBe('https://github.com/iahmadezzat/sfdesk');
+    expect(app.video).toMatchObject({ '@type': 'VideoObject', contentUrl: 'https://iahmadezzat.github.io/sfdesk/demo.mp4' });
     expect(faq.mainEntity[0]).toEqual({
       '@type': 'Question',
       name: 'Is sfDesk free?',
