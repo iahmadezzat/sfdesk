@@ -103,6 +103,13 @@ export interface Backend {
   testRuns(target: string): Promise<Ran>;
   coverageList(target: string): Promise<Ran>;
   coverageDetail(target: string, id: string): Promise<Ran>;
+  /** Batch, queueable and future jobs, scheduled jobs, and today's async Apex allowance (src/lib/jobs.ts reads it). */
+  jobsList(target: string): Promise<Ran>;
+  /**
+   * Stops Apex jobs (707 ids) and removes scheduled jobs (08e ids). Result: {aborted, failed: [{id, message}], checked}.
+   * On a production org it runs only when `confirmed` names that org; otherwise it fails with kind 'production'.
+   */
+  jobsAbort(target: string, ids: string[], confirmed: string | null): Promise<Ran>;
   /** The org's details (edition, instance, locale…) and the release it runs. */
   orgOverview(target: string): Promise<Ran>;
   /** A production org's sandboxes from SandboxProcess: `{records: [{SandboxName, SandboxOrganization, Status}]}`. Only reads. */
@@ -479,6 +486,8 @@ async function tauriBackend(): Promise<Backend> {
     testRuns: (target) => invoke('test_runs', { target }),
     coverageList: (target) => invoke('coverage_list', { target }),
     coverageDetail: (target, id) => invoke('coverage_detail', { target, id }),
+    jobsList: (target) => invoke('jobs_list', { target }),
+    jobsAbort: (target, ids, confirmed) => invoke('jobs_abort', { target, ids, confirmed }),
     orgOverview: (target) => invoke('org_overview', { target }),
     orgSandboxes: (target) => invoke('org_sandboxes', { target }),
     orgLimits: (target) => invoke('org_limits', { target }),

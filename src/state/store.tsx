@@ -15,8 +15,8 @@ import { SNIPPET_KINDS, withSnippet, type Snippet, type SnippetDraft } from '../
 export type FirstRun = 'checking' | 'missing' | 'locate' | 'installing' | 'done' | 'found';
 export type AddEnv = 'prod' | 'sandbox' | 'custom';
 export type Pop = 'picker' | 'upd' | 'settings' | 'recent' | 'saved' | null;
-export type View = 'connections' | 'schema' | 'query' | 'graphql' | 'data' | 'apex' | 'logs' | 'tests' | 'deploy' | 'analyzer' | 'packages' | 'users' | 'org';
-const VIEWS: readonly View[] = ['connections', 'schema', 'query', 'graphql', 'data', 'apex', 'logs', 'tests', 'deploy', 'analyzer', 'packages', 'users', 'org'];
+export type View = 'connections' | 'schema' | 'query' | 'graphql' | 'data' | 'apex' | 'logs' | 'tests' | 'jobs' | 'deploy' | 'analyzer' | 'packages' | 'users' | 'org';
+const VIEWS: readonly View[] = ['connections', 'schema', 'query', 'graphql', 'data', 'apex', 'logs', 'tests', 'jobs', 'deploy', 'analyzer', 'packages', 'users', 'org'];
 
 export interface AppUpdState {
   state: 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'restarting' | 'current' | 'error';
@@ -287,6 +287,9 @@ export const cmd = {
   testAbort: (target: string) => `sf apex run --file stop-test-run.apex --target-org ${target} --json`,
   testRuns: (target: string) => `sf data query --query "SELECT AsyncApexJobId, StartTime, Status FROM ApexTestRunResult ORDER BY StartTime DESC LIMIT 25" --target-org ${target} --json`,
   coverage: (target: string) => `sf data query --query "SELECT ApexClassOrTrigger.Name, NumLinesCovered, NumLinesUncovered FROM ApexCodeCoverageAggregate" --target-org ${target} --use-tooling-api --json`,
+  jobs: (target: string) =>
+    `sf data query --query "SELECT Id, ApexClass.Name, JobType, Status, ExtendedStatus, JobItemsProcessed, TotalJobItems, NumberOfErrors, … FROM AsyncApexJob WHERE JobType IN ('BatchApex', 'Queueable', 'Future') …" --target-org ${target} --json`,
+  jobsAbort: (target: string) => `sf apex run --file abort-jobs.apex --target-org ${target} --json`,
   coverageOf: (target: string, id: string) => `sf data query --query "SELECT Coverage FROM ApexCodeCoverageAggregate WHERE ApexClassOrTriggerId = '${id}'" --target-org ${target} --use-tooling-api --json`,
   orgOverview: (target: string) =>
     `sf data query --query "SELECT Id, Name, OrganizationType, InstanceName, IsSandbox, TrialExpirationDate, NamespacePrefix, LanguageLocaleKey, DefaultLocaleSidKey, TimeZoneSidKey, CreatedDate, City, State, Country, FiscalYearStartMonth FROM Organization" --target-org ${target} --json`,
