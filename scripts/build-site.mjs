@@ -125,6 +125,7 @@ export function structuredData(values, faq) {
       'Deploy and retrieve metadata, compare with the org, follow deployment status',
       'Salesforce Code Analyzer scans and reports',
       'Unlocked and managed package versions',
+      'Create, clone, refresh and delete sandboxes, with live progress',
       'Org health check, limits, licenses and org comparison',
     ],
   };
