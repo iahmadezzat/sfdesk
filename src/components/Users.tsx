@@ -102,6 +102,7 @@ export function UsersView({ visible }: { visible: boolean }) {
   const [detailBusy, setDetailBusy] = useState<string | null>(null);
   const [detailOnly, setDetailOnly] = useState(false);
   const [counts, setCounts] = useState<{ org: string; data: UserCounts } | null>(null);
+  const countsFailed = useRef<string | null>(null);
   const [viewing, setViewing] = useState<Viewing | null>(null);
   const viewSeq = useRef(0);
   const [pageRef, width] = useWidth();
@@ -154,8 +155,10 @@ export function UsersView({ visible }: { visible: boolean }) {
       try {
         const r = await act.tool(org, usersCmd.counts(org.target), (b, target) => b.usersCounts(target), true);
         if (whoRef.current === me) setCounts({ org: me, data: normalizeCounts(r.result) });
+        if (countsFailed.current === me) countsFailed.current = null;
       } catch {
-        // Nothing to show: the list itself says what's wrong.
+        // Nothing to show: the list itself says what's wrong. They're read again once the sign-in works.
+        countsFailed.current = me;
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -232,12 +235,13 @@ export function UsersView({ visible }: { visible: boolean }) {
   useEffect(() => {
     if (!visible || status !== 'connected') return;
     if (shownError) loadList();
+    if (countsFailed.current === who) loadCounts();
     if (pickedId && currentError) loadDetail(pickedId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status]);
 
   // After a change, other tabs and searches may hold the user in the wrong place: they're read again when opened.
-  const forgetOtherLists = () => setLists((l) => (l && l.org === who && l.byKey[key] ? { ...l, byKey: { [key]: l.byKey[key] } } : l));
+  const forgetOtherLists = () => setLists((l) => (l && l.org === who ? { ...l, byKey: l.byKey[key] ? { [key]: l.byKey[key] } : {} } : l));
 
   const refresh = () => {
     forgetOtherLists();
@@ -350,7 +354,7 @@ export function UsersView({ visible }: { visible: boolean }) {
         {(wide || !detailOnly || !pickedId) && listPane}
         {(wide || (detailOnly && pickedId)) && <div style={{ flex: '1 1 0', minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column' }}>{detailPane}</div>}
       </div>
-      {visible && viewing && (
+      {viewing && (
         <RecordViewer
           org={org}
           start={viewing}

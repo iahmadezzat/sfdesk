@@ -269,7 +269,11 @@ export function RecordViewer({ org, start, overlay, onClose, onSaved }: { org: O
     setPending(null);
     stopEditing();
     if (next === 'close') onClose();
-    else if (next) go(next);
+    else if (next) {
+      // The record waiting for the discard opens the way it was asked for.
+      editWhenReady.current = !!next.edit;
+      go(next);
+    }
   };
   const onKeyDown = (e: ReactKeyboardEvent) => {
     if (e.key !== 'Escape' || review || e.defaultPrevented) return;
