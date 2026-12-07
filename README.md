@@ -1,12 +1,19 @@
 <p align="center">
-  <img src="src-tauri/icons/128x128@2x.png" width="96" height="96" alt="">
+  <img src="src-tauri/icons/128x128@2x.png" width="96" height="96" alt="sfDesk app icon">
 </p>
 
 <h1 align="center">sfDesk</h1>
 
 <p align="center">
-  A friendly desktop app for the Salesforce CLI.<br>
-  Work with your orgs, data, Apex, logs, deployments and packages using buttons instead of commands, on macOS and Windows.
+  A free, open-source desktop app for the Salesforce CLI, on macOS and Windows.<br>
+  Work with your orgs, data, Apex, logs, deployments and packages using buttons instead of commands.
+</p>
+
+<p align="center">
+  <a href="https://iahmadezzat.github.io/sfdesk/"><b>Website</b></a> ·
+  <a href="#download"><b>Download</b></a> ·
+  <a href="#faq"><b>FAQ</b></a> ·
+  <a href="CHANGELOG.md"><b>Changelog</b></a>
 </p>
 
 <p align="center">
@@ -16,6 +23,8 @@
   <a href="https://codecov.io/gh/iahmadezzat/sfdesk"><img src="https://codecov.io/gh/iahmadezzat/sfdesk/graph/badge.svg" alt="Code coverage"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/iahmadezzat/sfdesk" alt="License: Apache 2.0"></a>
 </p>
+
+sfDesk is a GUI for the Salesforce CLI (`sf`, the tool that used to be called SFDX). It's for Salesforce admins, developers and release managers who would rather click than remember commands and flags. Sign in to your production orgs, sandboxes, scratch orgs and Developer Edition orgs once, then run SOQL queries, load CSV and Excel files, run anonymous Apex and Apex tests, read debug logs, compare and deploy metadata, scan code with Code Analyzer and build packages, without leaving the app.
 
 > sfDesk is a community project. It is not made by, endorsed by or affiliated with Salesforce.
 
@@ -272,6 +281,58 @@ sfDesk is a thin, friendly layer over the official [Salesforce CLI](https://deve
 
 See [SECURITY.md](SECURITY.md) for details and how to report a problem.
 
+## FAQ
+
+<!-- faq:start -->
+### What is sfDesk?
+
+A desktop app for the Salesforce CLI (`sf`). Each page runs real `sf` commands for you, so you can work with orgs, SOQL, data loads, Apex, debug logs, deployments, Code Analyzer and packages without typing them.
+
+### Is sfDesk free?
+
+Yes. It's free and open source under the Apache 2.0 license. There's no account to create and no paid version.
+
+### Is it made by Salesforce?
+
+No. sfDesk is a community project by [Ahmad Ezzat](https://ahmadezzat.me). It isn't made by, endorsed by or affiliated with Salesforce, and it runs Salesforce's official CLI to do its work.
+
+### Do I need the Salesforce CLI?
+
+Yes, sfDesk works on top of it. If it isn't installed, sfDesk offers to download Salesforce's official installer, checks its signature and runs it for you.
+
+### Which orgs does it work with?
+
+Any org the Salesforce CLI can sign in to: production orgs, sandboxes, scratch orgs, Developer Edition orgs, Trailhead playgrounds and Dev Hubs. If you already use `sf` or `sfdx` in a terminal, the orgs you're signed in to show up in sfDesk straight away.
+
+### Does it work with my SFDX project?
+
+Yes. Deploy & Retrieve, Code Analyzer and Packages work on a Salesforce DX project folder (the one with `sfdx-project.json`), and each connection can remember its own project folder.
+
+### Is it safe to use with a production org?
+
+sfDesk stores no passwords or tokens: the Salesforce CLI keeps your sign-ins, as it does in a terminal. Queries only read, unless you tick records and confirm a delete. Production orgs ask before the first Apex run, before a record edit is saved and before a deploy. [SECURITY.md](SECURITY.md) has the details.
+
+### Does it send my data anywhere?
+
+No. Your data goes between your computer and Salesforce, through the CLI. The only other requests sfDesk makes are update checks (GitHub and the npm registry) and, when you ask for it, downloading the CLI installer.
+
+### How is it different from Workbench, Salesforce Inspector or the VS Code extensions?
+
+Workbench and Salesforce Inspector work in a browser session for one org, and the Salesforce Extensions for VS Code live inside an editor. sfDesk is a desktop app on top of the Salesforce CLI: every org you're signed in to is in one list, and one window covers queries, data loads, Apex, logs, deployments, Code Analyzer and packages. It works next to any editor, or none.
+
+### Is there a Linux version?
+
+Not yet. The installers are for macOS 12 or later and Windows 10 and 11. You can build sfDesk from source on Linux, but it isn't tested there.
+
+### Can I see the commands it runs?
+
+Yes. Turn on *Show sf commands* in Settings → Advanced, and every button shows the `sf` command behind it. The last command that ran stays at the bottom of the window, ready to copy.
+
+### How do I update it?
+
+You don't have to. sfDesk checks for a new version once a day and shows a card in the sidebar when there is one, including copies installed with Homebrew.
+<!-- faq:end -->
+
 ## What's new
 
 <!-- whats-new:start -->
@@ -352,9 +413,11 @@ cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings &
 | `src-tauri/src/guard.rs` | Checks with the org itself whether it is production before Apex runs |
 | `src-tauri/src/install.rs` | First-run download and signature check of the CLI installer |
 | `src-tauri/src/net.rs` | The few web requests sfDesk makes itself: the CLI's latest version and its installer |
-| `scripts/` | Release helpers: the updater's `latest.json`, the Homebrew cask and this README's automatic sections |
-| `docs/` | The release test plan and the screenshots in this README |
-| `.github/workflows/` | Checks, releases and this README's automatic sections |
+| `scripts/` | Release helpers: the updater's `latest.json`, the Homebrew cask, this README's automatic sections and the website build |
+| `site/` | The [website](https://iahmadezzat.github.io/sfdesk/). `npm run site` builds it into `_site/` with the latest release's downloads and the FAQ above |
+| `llms.txt` | A short summary of sfDesk with links, for AI assistants and agents |
+| `docs/` | The release test plan and the screenshots in this README and on the website |
+| `.github/workflows/` | Checks, releases, this README's automatic sections and the website |
 
 ## Releases
 
@@ -365,6 +428,7 @@ Releases are automatic:
 3. Merging it tags the version and builds signed installers for macOS and Windows into a draft release.
 4. Only when every installer built and the update file covers every platform is the release published, and the Download and What's new sections above refreshed. A failed build leaves a draft nobody sees, so the app keeps offering the last good version.
 5. The Homebrew cask in [iahmadezzat/homebrew-tap](https://github.com/iahmadezzat/homebrew-tap) is rewritten for the new version, with the checksums of both Mac disk images.
+6. The [website](https://iahmadezzat.github.io/sfdesk/) is rebuilt with the new download links.
 
 Before a release that changes installing, updating or signing, work through [docs/release-testing.md](docs/release-testing.md) on real computers.
 
@@ -382,6 +446,8 @@ Add these in **Settings → Secrets and variables → Actions**:
 | `APPLE_SIGNING_IDENTITY` | For example `Developer ID Application: Your Name (TEAMID)` |
 | `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID` | For notarization. `APPLE_PASSWORD` is an app-specific password from appleid.apple.com. |
 | `HOMEBREW_TAP_DEPLOY_KEY` | The private half of a deploy key that can write to the `homebrew-tap` repository and nothing else, so releases can update the cask. Make one with `ssh-keygen -t ed25519 -N "" -C "sfdesk releases" -f sfdesk-tap`, add `sfdesk-tap.pub` under the tap's **Settings → Deploy keys** with **Allow write access**, paste `sfdesk-tap` into this secret, then delete both files. |
+
+Under **Settings → Pages**, set **Source** to **GitHub Actions**, so the Website workflow can publish the site.
 
 Windows installers are not code-signed yet, so Windows shows a SmartScreen notice the first time. Adding a code-signing certificate later needs only new secrets and a line in the release workflow.
 

@@ -12,7 +12,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "coverage": "vitest run --coverage",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "site": "node scripts/build-site.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",
