@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
-import { ArrowDownUp, ChevronsUpDown, Cloud, CloudUpload, Download, ExternalLink, Gauge, Info, Menu, Network, Package, PanelLeft, ScanSearch, ScrollText, Settings as Gear, SquareCode, Table2, TestTubes } from 'lucide-react';
+import { ArrowDownUp, CalendarClock, ChevronsUpDown, Cloud, CloudUpload, Download, ExternalLink, Gauge, Info, Menu, Network, Package, PanelLeft, ScanSearch, ScrollText, Settings as Gear, SquareCode, Table2, TestTubes } from 'lucide-react';
 import { GraphqlIcon } from './icons';
 import { useStore, type View } from '../state/store';
 import { useUi } from '../theme/theme';
@@ -13,7 +13,7 @@ import { ReminderDot, useReminderNote } from './Pools';
 import { ConnectionMenu } from './ConnectionMenu';
 
 /** Every page, in sidebar order. Command-1 to Command-9, then Command-0 (Ctrl on Windows), open the ones shown. */
-export const PAGES: { view: View; label: string; Icon: typeof Table2 }[] = [
+export const PAGES: { view: View; label: string; Icon: typeof Table2; keywords?: string }[] = [
   { view: 'connections', label: 'Connections', Icon: Cloud },
   { view: 'schema', label: 'Schema', Icon: Network },
   { view: 'query', label: 'Query', Icon: Table2 },
@@ -22,6 +22,7 @@ export const PAGES: { view: View; label: string; Icon: typeof Table2 }[] = [
   { view: 'apex', label: 'Anonymous Apex', Icon: SquareCode },
   { view: 'tests', label: 'Apex Tests', Icon: TestTubes },
   { view: 'logs', label: 'Debug Logs', Icon: ScrollText },
+  { view: 'jobs', label: 'Jobs', Icon: CalendarClock, keywords: 'apex scheduled schedule cron batch queueable future async flex queue abort' },
   { view: 'deploy', label: 'Deploy & Retrieve', Icon: CloudUpload },
   { view: 'analyzer', label: 'Code Analyzer', Icon: ScanSearch },
   { view: 'packages', label: 'Packages', Icon: Package },

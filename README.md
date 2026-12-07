@@ -24,7 +24,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/github/license/iahmadezzat/sfdesk" alt="License: Apache 2.0"></a>
 </p>
 
-sfDesk is a GUI for the Salesforce CLI (`sf`, the tool that used to be called SFDX). It's for Salesforce admins, developers and release managers who would rather click than remember commands and flags. Sign in to your production orgs, sandboxes, scratch orgs and Developer Edition orgs once, then run SOQL queries, load CSV and Excel files, run anonymous Apex and Apex tests, read debug logs, compare and deploy metadata, scan code with Code Analyzer and build packages, without leaving the app.
+sfDesk is a GUI for the Salesforce CLI (`sf`, the tool that used to be called SFDX). It's for Salesforce admins, developers and release managers who would rather click than remember commands and flags. Sign in to your production orgs, sandboxes, scratch orgs and Developer Edition orgs once, then run SOQL queries, load CSV and Excel files, run anonymous Apex and Apex tests, read debug logs, keep an eye on scheduled and batch Apex jobs, compare and deploy metadata, scan code with Code Analyzer and build packages, without leaving the app.
 
 > sfDesk is a community project. It is not made by, endorsed by or affiliated with Salesforce.
 
@@ -76,8 +76,9 @@ sfDesk shows every Salesforce org your computer is signed in to, and gives you a
 | **Anonymous Apex** | Run Apex scripts in tabs and read their debug log | ⌘6 |
 | **Apex Tests** | Run tests, follow them live and check code coverage | ⌘7 |
 | **Debug Logs** | Read and clean up logs, and turn logging on for a user | ⌘8 |
-| **Deploy & Retrieve** | Compare your project with the org, deploy or retrieve, and follow every deployment | ⌘9 |
-| **Code Analyzer** | Scan a project with PMD, ESLint, RetireJS and more | ⌘0 |
+| **Jobs** | Watch batch, queueable, future and scheduled jobs, see why they failed, and abort them | ⌘9 |
+| **Deploy & Retrieve** | Compare your project with the org, deploy or retrieve, and follow every deployment | ⌘0 |
+| **Code Analyzer** | Scan a project with PMD, ESLint, RetireJS and more | |
 | **Packages** | Build, release and install package versions | |
 | **Org Info** | Check security health, limits, storage, licenses and installed packages, or compare two orgs | |
 
@@ -129,6 +130,14 @@ Production orgs ask before the first Apex run and before saving a record edit.
 - **Insights** show what matters first: the exception that stopped the run, queries in a loop, limits used and the slowest code.
 - **Turn logging on** for a user, the Automated Process user or the Platform Integration user, from 30 minutes to 24 hours. Trace one Apex class or trigger, and stop any trace with one click.
 - **Clean up** the logs you picked or all of them, and see how much of the org's 1,000 MB of log storage is used.
+
+### Jobs
+
+- **Apex jobs** lists the batch, queueable and future jobs that are running, queued or waiting in the flex queue, then the ones that finished in the last 7 days. A batch job shows how many of its batches are done and how many had errors.
+- **Scheduled jobs** lists scheduled Apex, reports, dashboard refreshes, scheduled flows and data exports, with the schedule in plain words ("Weekdays at 6:00 AM", plus the time zone when it isn't yours), when each runs next and who scheduled it.
+- **See why a job failed**: Salesforce's error for the job, the class behind it one click away, and a shortcut to its debug logs.
+- **Abort jobs** that are waiting or running, or unschedule scheduled jobs, one or many at a time. A job that finished in the meantime is left as it was, and if Salesforce refuses one, sfDesk says which and why. Production orgs ask first.
+- **Auto refresh** checks again every 15 seconds while jobs run or wait. The page also shows how much of the org's daily async Apex allowance is used.
 
 ### Deploy and retrieve
 
@@ -207,9 +216,23 @@ Open **Import & Export** (⌘5), choose what to do and the object, and drop a CS
   <img src="docs/screenshots/import-macos.webp" width="900" alt="The Import tab on macOS: the columns of a Contacts file matched to Contact fields, accounts found by their ERP ID, and a check that leaves out 2 of 2,480 rows, one with a bad email and one with a bad date.">
 </p>
 
+### Watch your jobs
+
+Open **Jobs** (⌘9) to see what's running in the org right now: batch jobs with their progress, queueables and future calls, the flex queue, and what failed this week. Pick a job to see its error and open its class, or tick the ones you want to stop and press **Abort**.
+
+<p align="center">
+  <img src="docs/screenshots/jobs-macos.webp" width="900" alt="The Jobs page on macOS: 2 jobs running, 3 waiting, 3 failed in the last 7 days and 11 scheduled, above a list of batch, queueable and future jobs. The running batch job AccountRollupBatch is open, 46 of 120 batches done.">
+</p>
+
+**Scheduled jobs** lists everything set to run later, soonest first, with each schedule in plain words. Open one to see its cron expression, time zone and when it last ran.
+
+<p align="center">
+  <img src="docs/screenshots/jobs-scheduled-macos.webp" width="900" alt="The Scheduled jobs tab in dark mode on macOS: scheduled Apex, reports, dashboard refreshes and flows with their schedule in words and their next run. The Nightly cleanup job is open: every day at 2:00 AM, its cron expression and time zone, and its next and last run.">
+</p>
+
 ### Deploy a change
 
-Open **Deploy & Retrieve** (⌘9) and choose your project folder. Tick what to deploy, or open a `package.xml`, then press **Compare** to see each file the deploy changes, line by line. **Deploy…** can validate first and run just the tests you name, and sfDesk follows the deploy until Salesforce is done.
+Open **Deploy & Retrieve** (⌘0) and choose your project folder. Tick what to deploy, or open a `package.xml`, then press **Compare** to see each file the deploy changes, line by line. **Deploy…** can validate first and run just the tests you name, and sfDesk follows the deploy until Salesforce is done.
 
 <p align="center">
   <img src="docs/screenshots/deploy-macos.webp" width="900" alt="The Deploy tab on macOS: seven picked components compared with a production org, with 3 changed files, 8 new to the org and 3 the same, and a line-by-line diff of PropertyController.cls with the org's version in red and the project's in green.">
@@ -364,7 +387,7 @@ To work on the interface without building the app, run `npm run dev` and open ht
 
 | Option | Effect |
 | --- | --- |
-| `?view=query` | Open that page (`connections`, `schema`, `query`, `graphql`, `data`, `apex`, `tests`, `logs`, `deploy`, `analyzer`, `packages` or `org`) |
+| `?view=query` | Open that page (`connections`, `schema`, `query`, `graphql`, `data`, `apex`, `tests`, `logs`, `jobs`, `deploy`, `analyzer`, `packages` or `org`) |
 | `?platform=mac` or `?platform=windows` | Show that platform's look |
 | `?theme=light`, `dark` or `colorful` | Start in that theme |
 | `?accent=grape` | Start with that accent color |
@@ -401,6 +424,7 @@ cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings &
 | `src-tauri/src/pools.rs` | Scratch org pools: filling them and handing out orgs |
 | `src-tauri/src/transfer.rs` | The connections file for export and import, and its password lock |
 | `src-tauri/src/devtools.rs` | Debug logs, trace flags, Apex test runs and code coverage |
+| `src-tauri/src/jobs.rs` | Apex jobs and scheduled jobs, and aborting them |
 | `src-tauri/src/analyzer.rs` | Salesforce Code Analyzer: engines, rules, its config file, runs and reports |
 | `src-tauri/src/deploy.rs` | Deploy and retrieve: metadata types, `package.xml`, comparing with the org, deploys and their status |
 | `src/lib/diff.ts` | The line-by-line diff shown when comparing files |
