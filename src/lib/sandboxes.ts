@@ -99,6 +99,8 @@ export interface Sandbox {
   historyDays: number | null;
   copyChatter: boolean | null;
   created: string | null;
+  /** The sandbox template it copies with (Partial Copy and Full only). */
+  templateId: string | null;
   /** Newest first. */
   copies: Copy[];
   /** The newest copy: the one to show progress for. */
@@ -108,8 +110,6 @@ export interface Sandbox {
   phase: Phase;
   /** The latest copy replaces an earlier one (a refresh), rather than making the sandbox. */
   refresh: boolean;
-  /** Salesforce has already deleted the sandbox's settings; its last copy is being deleted. */
-  deleting: boolean;
 }
 
 const str = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
@@ -162,9 +162,10 @@ const time = (iso: string | null | undefined): number => {
 const copyTime = (c: Copy) => time(c.created) || time(c.started) || time(c.ended);
 
 /**
- * Reads `{sandboxes, copies}` from the core into one row per sandbox. A sandbox
- * Salesforce is deleting has lost its settings already, so it comes from its last
- * copy. Deleted ones are left out.
+ * Reads `{sandboxes, copies}` from the core into one row per sandbox, the way
+ * Setup lists them: a sandbox is there while its settings (SandboxInfo) are.
+ * Copies of deleted sandboxes are left out, even ones still marked Deleting:
+ * Salesforce can leave those for good.
  */
 export function normalizeSandboxes(result: unknown): Sandbox[] {
   const r = (result ?? {}) as { sandboxes?: unknown; copies?: unknown };
@@ -178,12 +179,10 @@ export function normalizeSandboxes(result: unknown): Sandbox[] {
   const infos = (Array.isArray(r.sandboxes) ? r.sandboxes : []) as Record<string, unknown>[];
   const nameOf = new Map(infos.map((i) => [str(i.id) ?? '', str(i.name) ?? '']));
   const rows: Sandbox[] = [];
-  const seen = new Set<string>();
   for (const i of infos) {
     const id = str(i.id);
     const name = str(i.name);
     if (!id || !name) continue;
-    seen.add(id);
     const own = bySandbox.get(id) ?? [];
     const sourceId = str(i.sourceId);
     rows.push(
@@ -200,17 +199,11 @@ export function normalizeSandboxes(result: unknown): Sandbox[] {
           historyDays: num(i.historyDays),
           copyChatter: bool(i.copyChatter),
           created: str(i.created),
-          deleting: false,
+          templateId: str(i.templateId),
         },
         own,
       ),
     );
-  }
-  // Sandboxes being deleted: their settings are gone, their copies say Deleting.
-  for (const [sid, own] of bySandbox) {
-    if (seen.has(sid) || phaseOf(own[0].status) !== 'deleting' || /^deleted$/i.test(own[0].status)) continue;
-    if (rows.some((x) => x.name.toLowerCase() === own[0].name.toLowerCase())) continue;
-    rows.push(withCopies({ id: sid, name: own[0].name, type: typeKey(own[0].type), description: null, autoActivate: null, apexClassId: null, sourceId: null, sourceName: null, historyDays: null, copyChatter: null, created: null, deleting: true }, own));
   }
   return sortSandboxes(rows);
 }
@@ -219,7 +212,7 @@ function withCopies(base: Omit<Sandbox, 'copies' | 'latest' | 'current' | 'phase
   const live = own.filter((c) => !/^deleted$/i.test(c.status));
   const latest = live[0] ?? null;
   const current = live.find((c) => phaseOf(c.status) === 'ready') ?? null;
-  const phase: Phase = base.deleting ? 'deleting' : latest ? phaseOf(latest.status) : 'unknown';
+  const phase: Phase = latest ? phaseOf(latest.status) : 'unknown';
   // A refresh: the newest copy isn't the first one. Every refresh adds a copy.
   const refresh = !!latest && live.length > 1 && latest !== live[live.length - 1];
   return { ...base, copies: live, latest, current, phase, refresh };
@@ -451,6 +444,60 @@ export function cantHaveSandboxes(message: string): boolean {
 }
 
 // ---------------------------------------------------------------------------
+// Sandbox templates
+// ---------------------------------------------------------------------------
+
+/** A sandbox template: it picks which objects' records a Partial Copy or Full sandbox gets. */
+export interface Template {
+  id: string;
+  /** Null when Salesforce didn't list templates and this one is known only from a sandbox that uses it. */
+  name: string | null;
+  description: string | null;
+  /** The sandboxes made with it. */
+  usedBy: string[];
+}
+
+// An 18-character ID starts with its case-sensitive 15-character one.
+const id15 = (id: string) => id.slice(0, 15);
+
+/**
+ * The templates to offer from the core's `{listed, templates}`. When Salesforce
+ * won't list them, the ones the org's sandboxes were made with are still known by ID.
+ */
+export function templateChoices(result: unknown, sandboxes: readonly Sandbox[]): { listed: boolean; templates: Template[] } {
+  const r = (result ?? {}) as { listed?: unknown; templates?: unknown };
+  const out = new Map<string, Template>();
+  for (const raw of Array.isArray(r.templates) ? r.templates : []) {
+    const x = (raw ?? {}) as Record<string, unknown>;
+    const id = str(x.id);
+    if (id) out.set(id15(id), { id, name: str(x.name), description: str(x.description), usedBy: [] });
+  }
+  for (const sb of sandboxes) {
+    if (!sb.templateId) continue;
+    const known = out.get(id15(sb.templateId));
+    if (known) known.usedBy.push(sb.name);
+    else out.set(id15(sb.templateId), { id: sb.templateId, name: null, description: null, usedBy: [sb.name] });
+  }
+  const unnamed = (x: Template) => (x.name === null ? 1 : 0);
+  const templates = [...out.values()].sort((a, b) => unnamed(a) - unnamed(b) || templateLabel(a).localeCompare(templateLabel(b), undefined, { sensitivity: 'base', numeric: true }));
+  return { listed: r.listed === true, templates };
+}
+
+/** How a template shows in the list. */
+export function templateLabel(x: Template): string {
+  if (x.name) return x.name;
+  const by = x.usedBy.length > 2 ? `${x.usedBy.slice(0, 2).join(', ')} and others use` : `${x.usedBy.join(' and ')} ${x.usedBy.length === 1 ? 'uses' : 'use'}`;
+  return `The template ${by}`;
+}
+
+/** Why a pasted template ID won't do, or null. */
+export function templateIdProblem(id: string): string | null {
+  const v = id.trim();
+  if (!v) return null;
+  return /^[a-zA-Z0-9]{15}([a-zA-Z0-9]{3})?$/.test(v) ? null : 'A template ID is 15 or 18 letters and numbers, like 1ps5j000000AbCd.';
+}
+
+// ---------------------------------------------------------------------------
 // Following copies
 // ---------------------------------------------------------------------------
 
@@ -483,7 +530,7 @@ export function withStarted(list: readonly Sandbox[], started: Copy, info: Parti
   if (at >= 0) {
     const old = list[at];
     const copies = [started, ...old.copies.filter((c) => c.id !== started.id)];
-    const next = withCopies({ ...old, deleting: false }, copies);
+    const next = withCopies(old, copies);
     return sortSandboxes(list.map((x, i) => (i === at ? next : x)));
   }
   const row = withCopies(
@@ -499,7 +546,7 @@ export function withStarted(list: readonly Sandbox[], started: Copy, info: Parti
       historyDays: null,
       copyChatter: null,
       created: started.created,
-      deleting: false,
+      templateId: info.templateId ?? null,
     },
     [started],
   );
@@ -519,5 +566,6 @@ export const sandboxCmd = {
   signIn: (prod: string, name: string) => `sf org resume sandbox --name ${name} --target-org ${prod} --json`,
   activate: (prod: string, copyId: string, activate: boolean) =>
     `sf data update record --sobject SandboxProcess --record-id ${copyId} --values RefreshAction=${activate ? 'ACTIVATE' : 'DISCARD'} --use-tooling-api --target-org ${prod} --json`,
+  templates: (prod: string) => `sf data query --query "SELECT Id, Name, Description FROM PartitionLevelScheme ORDER BY Name" --target-org ${prod} --use-tooling-api --json`,
   remove: (prod: string, id: string) => `sf data delete record --sobject SandboxInfo --record-id ${id} --use-tooling-api --target-org ${prod} --json`,
 };

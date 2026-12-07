@@ -217,6 +217,8 @@ export interface Backend {
 
   /** A production org's sandboxes and every copy of them. Result: {sandboxes, copies}. */
   sandboxList(target: string): Promise<Ran>;
+  /** A production org's sandbox templates. Result: {listed, templates: [{id, name, description}], message?}; listed is false when Salesforce won't list them. */
+  sandboxTemplates(target: string): Promise<Ran>;
   /** Starts creating a sandbox, or cloning one. Result: the copy, which sandboxList follows. */
   sandboxCreate(input: SandboxCreateInput): Promise<Ran>;
   /** Starts refreshing a sandbox. Result: the copy. */
@@ -598,6 +600,7 @@ async function tauriBackend(): Promise<Backend> {
     packageInstallReport: (target, id) => invoke('package_install_report', { target, id }),
     packageProject: (project) => invoke('package_project', { project }),
     sandboxList: (target) => invoke('sandbox_list', { target }),
+    sandboxTemplates: (target) => invoke('sandbox_templates', { target }),
     sandboxCreate: (input) => invoke('sandbox_create', { input }),
     sandboxRefresh: (input) => invoke('sandbox_refresh', { input }),
     sandboxSignIn: (target, name) => invoke('sandbox_sign_in', { target, name }),

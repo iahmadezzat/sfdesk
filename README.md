@@ -174,8 +174,8 @@ Packages are mostly for ISVs and teams that ship packages, so you can hide the p
 
 ### Sandboxes
 
-- **See a production org's sandboxes** with their type, when each was last copied and the connection that signs in to it. The page follows the active connection, or its production org when a sandbox is active.
-- **New sandbox** creates a Developer, Developer Pro, Partial Copy or Full sandbox, or clones one of your sandboxes. Add a description, an Apex class to run after each copy, a template, field history and Chatter where Salesforce allows them.
+- **See a production org's sandboxes** with their type, when each was last copied and the connection that signs in to it, the same list as Setup. The page follows the active connection, or its production org when a sandbox is active, and says so when that production org isn't connected.
+- **New sandbox** creates a Developer, Developer Pro, Partial Copy or Full sandbox, or clones one of your sandboxes. Pick a sandbox template from the org's list for a Partial Copy or Full sandbox, and add a description, an Apex class to run after each copy, field history and Chatter where Salesforce allows them.
 - **Follow each copy** while Salesforce makes it, with its progress and how long it has taken so far, even from other pages. When a new sandbox is ready, sfDesk signs in to it and adds it to Connections, and tells you, with a system notification if you're in another app.
 - **Refresh** from production or another sandbox, and choose whether the new copy goes live as soon as it's ready or waits for you to **Activate** it. sfDesk warns when the type's refresh interval hasn't passed yet.
 - **Delete** a sandbox, and the connection that signed in to it. Refresh and delete ask you to type the sandbox's name first.
@@ -445,6 +445,8 @@ To work on the interface without building the app, run `npm run dev` and open ht
 | `?rail=1` | Start with the sidebar folded to icons |
 | `?checked=1` | Start with every connection's status already checked |
 | `?sandboxes=stopped` | Add a sandbox copy that Salesforce stopped |
+| `?templates=unlisted` | Salesforce won't list the org's sandbox templates, so New sandbox asks for a template ID |
+| `?active=acme-full` | Start with that connection active, by alias or username |
 | `?port=signin` or `?port=app` | Browser sign-ins find port 1717 taken, by an earlier sign-in (which can be stopped) or by another app |
 
 Checks:

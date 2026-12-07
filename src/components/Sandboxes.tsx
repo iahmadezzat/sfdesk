@@ -31,6 +31,9 @@ import {
   sectionOf,
   statusLabel,
   suggestAlias,
+  templateChoices,
+  templateIdProblem,
+  templateLabel,
   typeInfo,
   typeLabel,
   withStarted,
@@ -39,6 +42,7 @@ import {
   type Linked,
   type Outcome,
   type Sandbox,
+  type Template,
   type TypeKey,
 } from '../lib/sandboxes';
 import { errorText, type Org } from '../lib/types';
@@ -84,13 +88,16 @@ export function SandboxesView({ visible }: { visible: boolean }) {
   const prods = productionOrgs(s.orgs);
   const active = s.orgs.find((o) => o.username === s.settings.activeUsername) ?? null;
   // The production org follows the active connection: the org itself, or the one a
-  // sandbox belongs to. Otherwise it's the one picked last. A pick from the menu
-  // holds until the active connection changes.
+  // sandbox belongs to. With no active connection it's the one picked last. When the
+  // active org's production org isn't connected, the page says so rather than show
+  // another org's sandboxes. A pick from the menu holds until the active connection changes.
   const activeName = active?.username ?? null;
   const [picking, setPicking] = useState<{ prod: string; active: string | null } | null>(null);
   if (picking && picking.active !== activeName) setPicking(null);
   const byName = (u: string | null | undefined) => (u ? prods.find((o) => o.username === u) : undefined);
-  const prod = byName(picking?.prod) ?? byName(activeName) ?? (active ? productionOf(active, prods) : null) ?? byName(prefs.prod) ?? prods[0] ?? null;
+  const own = active ? (byName(activeName) ?? productionOf(active, prods)) : null;
+  const lone = active && !own ? active : null;
+  const prod = byName(picking?.prod) ?? own ?? (lone ? null : (byName(prefs.prod) ?? prods[0] ?? null));
   const pickProd = (u: string) => {
     savePrefs({ prod: u });
     setPicking({ prod: u, active: activeName });
@@ -298,7 +305,25 @@ export function SandboxesView({ visible }: { visible: boolean }) {
       <div data-tauri-drag-region style={{ flex: '1 1 260px', minWidth: 0 }}>
         <h1 style={{ margin: 0, fontSize: t.h1, lineHeight: 1.2, fontWeight: Number(t.h1w), letterSpacing: '-0.01em' }}>Sandboxes</h1>
         <p style={{ margin: '3px 0 0', display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: t.text2, minWidth: 0 }}>
-          {prod ? (
+          {!prod && lone && prods.length > 0 ? (
+            <>
+              <span>Production org</span>
+              <span className="od-hubpick" style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', gap: 3, minWidth: 0, maxWidth: 260, height: 22, padding: '0 5px', margin: '0 -5px', borderRadius: 6, color: t.text }}>
+                <strong style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>Pick one</strong>
+                <ChevronsUpDown size={12} strokeWidth={2.2} aria-hidden style={{ flex: '0 0 auto', color: t.text2 }} />
+                <select aria-label="Production org" value="" onChange={(e) => e.target.value && pickProd(e.target.value)} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', opacity: 0, cursor: 'pointer', fontSize: 12.5 }}>
+                  <option value="" disabled>
+                    Pick a production org
+                  </option>
+                  {prods.map((o) => (
+                    <option key={o.username} value={o.username}>
+                      {o.name}
+                    </option>
+                  ))}
+                </select>
+              </span>
+            </>
+          ) : prod ? (
             <>
               <span>Production org</span>
               <KindAvatar kind={prod.kind} size={16} letter radius="4px" />
@@ -344,7 +369,38 @@ export function SandboxesView({ visible }: { visible: boolean }) {
   );
 
   let body: ReactNode;
-  if (!prod) {
+  if (!prod && lone) {
+    const pick = prods.length ? ' Pick a production org at the top to see its sandboxes.' : '';
+    const add = (
+      <div style={{ marginTop: 14 }}>
+        <PrimaryButton
+          onClick={() => {
+            act.showView('connections');
+            act.openAdd();
+          }}
+        >
+          Add connection
+        </PrimaryButton>
+      </div>
+    );
+    body =
+      lone.kind === 'sandbox' ? (
+        <Empty title={`${lone.name}’s production org isn’t connected`}>
+          Sandboxes are listed and made from the production org they belong to. Add it as a connection to see {lone.name} here with its other sandboxes.{pick}
+          {add}
+        </Empty>
+      ) : lone.kind === 'scratch' ? (
+        <Empty title="Scratch orgs don’t have sandboxes">
+          Sandboxes belong to a production org, and {lone.name} is a scratch org.{pick || ' Add your production org as a connection to see its sandboxes here.'}
+          {!prods.length && add}
+        </Empty>
+      ) : (
+        <Empty title={`${lone.name} can’t have sandboxes`}>
+          Sandboxes come with Enterprise, Unlimited and Performance Edition production orgs. Developer Edition and trial orgs don’t get them.{pick}
+          {!prods.length && add}
+        </Empty>
+      );
+  } else if (!prod) {
     body = (
       <Empty title={s.orgs.length ? 'Connect a production org to see its sandboxes' : 'Add a production org to see its sandboxes'}>
         Sandboxes belong to a production org. Add yours as a connection, and sfDesk lists its sandboxes here and follows each copy while Salesforce makes it.
@@ -457,7 +513,7 @@ export function SandboxesView({ visible }: { visible: boolean }) {
     );
   }
 
-  const others = (sb: Sandbox | null) => (all ?? []).filter((x) => x !== sb && x.current && !x.deleting);
+  const others = (sb: Sandbox | null) => (all ?? []).filter((x) => x !== sb && x.current && x.phase !== 'deleting');
   return (
     <div ref={pageRef} style={{ flex: '1 1 auto', minHeight: 0, display: visible ? 'flex' : 'none', flexDirection: 'column' }}>
       {header}
@@ -578,14 +634,14 @@ function SandboxRow({
           { label: `Open ${linked.org.name}`, onPick: () => act.openOrg(linked.org) },
           ...(linked.org.username !== active ? [{ label: 'Make it the active connection', onPick: () => act.setActive(linked.org.username) }] : []),
         ]
-      : ready && !sb.deleting
+      : ready && sb.phase !== 'deleting'
         ? [{ label: linked ? 'Sign in again' : 'Sign in…', onPick: onSignIn }]
         : []),
     { label: busy ? 'Refresh… (once this copy ends)' : 'Refresh…', onPick: () => onDialog({ kind: 'refresh', prod, sb }), disabled: busy || sb.phase === 'activate' || !sb.latest },
-    { label: 'Clone…', onPick: () => onDialog({ kind: 'create', prod, source: sb }), disabled: !ready || sb.deleting },
+    { label: 'Clone…', onPick: () => onDialog({ kind: 'create', prod, source: sb }), disabled: !ready || sb.phase === 'deleting' },
     { label: 'Copy name', onPick: () => copy(sb.name, 'the name') },
     ...(sb.current?.orgId ? [{ label: 'Copy org ID', onPick: () => copy(sb.current?.orgId ?? '', `${sb.name}’s org ID`) }] : []),
-    { label: 'Delete…', onPick: () => onDialog({ kind: 'delete', prod, sb, linked }), disabled: sb.deleting || sb.id.startsWith('new:') },
+    { label: 'Delete…', onPick: () => onDialog({ kind: 'delete', prod, sb, linked }), disabled: sb.phase === 'deleting' || sb.id.startsWith('new:') },
   ];
   return (
     <tr>
@@ -705,7 +761,7 @@ function ConnectionCell({ sb, linked, signing, onSignIn }: { sb: Sandbox; linked
             </IconButton>
           )}
         </span>
-        {linked.outdated && sb.current && !sb.deleting && (
+        {linked.outdated && sb.current && sb.phase !== 'deleting' && (
           <>
             <span style={{ fontSize: 12, color: t.text2 }}>Signed in to the copy before the last refresh</span>
             <SecondaryButton onClick={onSignIn} style={{ height: 24, padding: '0 9px', fontSize: 12 }}>
@@ -716,7 +772,7 @@ function ConnectionCell({ sb, linked, signing, onSignIn }: { sb: Sandbox; linked
       </div>
     );
   }
-  if (sb.current && !sb.deleting) {
+  if (sb.current && sb.phase !== 'deleting') {
     return (
       <SecondaryButton onClick={onSignIn} title={`Add ${sb.name} to your connections`} style={{ height: 26, padding: '0 10px', fontSize: 12.5 }}>
         Sign in
@@ -784,6 +840,7 @@ function CreateDialog({ prod, source: from, sandboxes, sources, onClose, onStart
   const [more, setMore] = useState(false);
   const [apexClass, setApexClass] = useState('');
   const [template, setTemplate] = useState('');
+  const [typing, setTyping] = useState(false);
   const [history, setHistory] = useState(0);
   const [chatter, setChatter] = useState(false);
   const [tried, setTried] = useState(false);
@@ -794,12 +851,27 @@ function CreateDialog({ prod, source: from, sandboxes, sources, onClose, onStart
   const full = kind === 'FULL';
   const needsTemplate = !source && kind === 'PARTIAL';
   const canTemplate = !source && (kind === 'PARTIAL' || kind === 'FULL');
+  // The org's templates, read the first time Partial Copy or Full is picked.
+  const [tpl, setTpl] = useState<{ result: unknown } | null>(null);
+  const asked = useRef(false);
+  const loadTemplates = useCallback(() => {
+    asked.current = true;
+    setTpl(null);
+    act
+      .tool(prod, sandboxCmd.templates(prod.target), (b, target) => b.sandboxTemplates(target), true)
+      .then((r) => setTpl({ result: r.result }))
+      .catch(() => setTpl({ result: null }));
+  }, [act, prod]);
+  useEffect(() => {
+    if (canTemplate && !asked.current) loadTemplates();
+  }, [canTemplate, loadTemplates]);
+  const choices = useMemo(() => (tpl ? templateChoices(tpl.result, sandboxes) : null), [tpl, sandboxes]);
   const connection = alias ?? suggestAlias(prod, name, s.orgs);
   const problems = {
     name: nameProblem(name, sandboxes),
     alias: aliasProblem(connection, s.orgs),
     apexClass: classProblem(apexClass),
-    template: needsTemplate && !template.trim() ? 'A Partial Copy sandbox needs a sandbox template, which picks the records it copies.' : null,
+    template: !canTemplate ? null : needsTemplate && !template.trim() ? 'Pick a template. A Partial Copy sandbox copies the records its template picks.' : templateIdProblem(template),
   };
   const hasDef = !!(description.trim() || apexClass.trim() || (canTemplate && template.trim()) || (full && (history !== 0 || chatter)));
   const line = sandboxCmd.create(prod.target, { name: name.trim(), type: kind, source: source?.name ?? null, alias: connection.trim() || null, definition: hasDef });
@@ -885,10 +957,20 @@ function CreateDialog({ prod, source: from, sandboxes, sources, onClose, onStart
             <span style={{ fontSize: 12, color: t.text2 }}>Each type uses one of the org’s sandbox licenses. Salesforce says so if none are left.</span>
           </div>
         )}
-        {needsTemplate && (
-          <Labeled id="od-sb-template" label="Sandbox template ID" hint="Templates pick which objects’ records go into the copy. Find their IDs under Sandboxes → Sandbox Templates in Setup." problem={show(problems.template)}>
-            <input id="od-sb-template" type="text" value={template} spellCheck={false} autoComplete="off" placeholder="e.g. 1ps5j000000AbCd" onChange={(e) => setTemplate(e.target.value)} style={{ ...fieldStyle(t), fontFamily: t.mono }} />
-          </Labeled>
+        {canTemplate && (
+          <TemplateField
+            prod={prod}
+            choices={choices}
+            required={needsTemplate}
+            value={template}
+            typing={typing}
+            problem={show(problems.template)}
+            onPick={(v, manual) => {
+              setTyping(manual);
+              setTemplate(v);
+            }}
+            onReload={loadTemplates}
+          />
         )}
         <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: 12 }}>
           <Labeled id="od-sb-desc" label="Description" hint="Optional. Shows in Setup and here.">
@@ -908,11 +990,6 @@ function CreateDialog({ prod, source: from, sandboxes, sources, onClose, onStart
             <Labeled id="od-sb-class" label="Apex class to run after each copy" hint="Optional. A class that implements SandboxPostCopy, to set the sandbox up: mask data, change settings, make test users." problem={show(problems.apexClass)}>
               <input id="od-sb-class" type="text" value={apexClass} spellCheck={false} autoComplete="off" onChange={(e) => setApexClass(e.target.value)} placeholder="e.g. PrepareSandbox" style={fieldStyle(t)} />
             </Labeled>
-            {canTemplate && !needsTemplate && (
-              <Labeled id="od-sb-template" label="Sandbox template ID" hint="Optional. Copies only the objects the template picks, instead of all of them.">
-                <input id="od-sb-template" type="text" value={template} spellCheck={false} autoComplete="off" placeholder="e.g. 1ps5j000000AbCd" onChange={(e) => setTemplate(e.target.value)} style={{ ...fieldStyle(t), fontFamily: t.mono }} />
-              </Labeled>
-            )}
             {full && (
               <>
                 <Labeled id="od-sb-history" label="Field history to copy">
@@ -941,6 +1018,79 @@ function CreateDialog({ prod, source: from, sandboxes, sources, onClose, onStart
         </PrimaryButton>
       </Footer>
     </Modal>
+  );
+}
+
+/** Picks the sandbox template for a Partial Copy (required) or Full sandbox (optional). */
+function TemplateField({ prod, choices, required, value, typing, problem, onPick, onReload }: { prod: Org; choices: { listed: boolean; templates: Template[] } | null; required: boolean; value: string; typing: boolean; problem: string | null; onPick: (id: string, typed: boolean) => void; onReload: () => void }) {
+  const { t } = useUi();
+  const { act } = useStore();
+  const id = 'od-sb-template';
+  const label = required ? 'Sandbox template' : 'Sandbox template (optional)';
+  const where = 'Sandboxes → Sandbox Templates in Setup';
+  const link = { padding: 0, border: 0, background: 'transparent', color: t.accentText, fontSize: 12, fontWeight: 600 } as const;
+  const setup = (
+    <button type="button" onClick={() => act.openOrg(prod, 'sandboxes')} style={link}>
+      Open Setup
+    </button>
+  );
+  const listed = !!choices?.templates.length;
+  const pasted = (
+    <input id={listed ? `${id}-id` : id} aria-label={listed ? 'Template ID' : undefined} type="text" value={value} spellCheck={false} autoComplete="off" placeholder="e.g. 1ps5j000000AbCd" onChange={(e) => onPick(e.target.value, true)} style={{ ...fieldStyle(t), fontFamily: t.mono }} />
+  );
+  if (!choices) {
+    return (
+      <Labeled id={id} label={label}>
+        <select id={id} disabled style={{ ...fieldStyle(t), opacity: 0.7 }}>
+          <option>Reading {prod.name}’s templates…</option>
+        </select>
+      </Labeled>
+    );
+  }
+  if (!listed) {
+    // Nothing to pick: the org has none, or Salesforce wouldn't list them.
+    const hint = choices.listed ? (
+      <>
+        {prod.name} has no sandbox templates yet.{required ? ' A Partial Copy needs one to know which records to copy.' : ''} Make one under {where}, then{' '}
+        <button type="button" onClick={onReload} style={link}>
+          check again
+        </button>
+        . {setup}
+      </>
+    ) : (
+      <>
+        Salesforce didn’t list {prod.name}’s templates, so paste the ID of one from {where}. {setup}
+      </>
+    );
+    return (
+      <Labeled id={id} label={label} hint={hint} problem={problem}>
+        {pasted}
+      </Labeled>
+    );
+  }
+  const picked = typing ? null : (choices.templates.find((x) => x.id === value) ?? null);
+  const hint = typing
+    ? `Paste the ID of a template from ${where}.`
+    : picked
+      ? picked.description || (picked.usedBy.length ? `Used by ${picked.usedBy.join(', ')}.` : 'Copies the records of the objects it picks.')
+      : required
+        ? 'Templates pick which objects’ records go into the copy.'
+        : 'Without one, the copy has every object’s records.';
+  return (
+    <Labeled id={id} label={label} hint={hint} problem={problem}>
+      <select id={id} value={typing ? '__id' : value} onChange={(e) => (e.target.value === '__id' ? onPick('', true) : onPick(e.target.value, false))} style={{ ...fieldStyle(t), cursor: 'pointer' }}>
+        <option value="" disabled={required}>
+          {required ? 'Pick a template' : 'None: copy every object'}
+        </option>
+        {choices.templates.map((x) => (
+          <option key={x.id} value={x.id}>
+            {templateLabel(x)}
+          </option>
+        ))}
+        <option value="__id">Paste a template ID…</option>
+      </select>
+      {typing && pasted}
+    </Labeled>
   );
 }
 

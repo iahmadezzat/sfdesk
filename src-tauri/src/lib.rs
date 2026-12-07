@@ -157,6 +157,7 @@ pub fn run() {
             packages::package_install_report,
             packages::package_project,
             sandboxes::sandbox_list,
+            sandboxes::sandbox_templates,
             sandboxes::sandbox_create,
             sandboxes::sandbox_refresh,
             sandboxes::sandbox_sign_in,

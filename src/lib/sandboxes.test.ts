@@ -20,6 +20,9 @@ import {
   sectionOf,
   statusLabel,
   suggestAlias,
+  templateChoices,
+  templateIdProblem,
+  templateLabel,
   typeLabel,
   withStarted,
   type Sandbox,
@@ -60,7 +63,7 @@ const info = (id: string, name: string, type: string, extra: Record<string, unkn
 const copy = (id: string, sandboxId: string, name: string, status: string, extra: Record<string, unknown> = {}) => ({ id, sandboxId, name, type: null, status, progress: status === 'Completed' ? 100 : 0, orgId: null, started: '2026-10-01T10:00:00.000+0000', ended: null, activated: null, created: '2026-10-01T10:00:00.000+0000', sourceId: null, ...extra });
 
 const sample = {
-  sandboxes: [info('0GQ1', 'UAT', 'PARTIAL', { description: 'User testing' }), info('0GQ2', 'dev1', 'DEVELOPER'), info('0GQ3', 'QA', 'DEVELOPER_PRO'), info('0GQ4', 'training', 'DEVELOPER_PRO', { autoActivate: false }), info('0GQ5', 'hotfix', 'DEVELOPER', { sourceId: '0GQ2' })],
+  sandboxes: [info('0GQ1', 'UAT', 'PARTIAL', { description: 'User testing', templateId: '1ps5j0000000AbCAAK' }), info('0GQ2', 'dev1', 'DEVELOPER'), info('0GQ3', 'QA', 'DEVELOPER_PRO'), info('0GQ4', 'training', 'DEVELOPER_PRO', { autoActivate: false }), info('0GQ5', 'hotfix', 'DEVELOPER', { sourceId: '0GQ2' }), info('0GQ9', 'old', 'DEVELOPER')],
   copies: [
     copy('0GR1', '0GQ1', 'UAT', 'Completed', { orgId: '00D7a00000UatXY', ended: '2026-11-20T12:00:00.000+0000', activated: '2026-11-20T12:00:00.000+0000', started: '2026-11-20T09:00:00.000+0000', created: '2026-11-20T09:00:00.000+0000' }),
     copy('0GR2', '0GQ2', 'dev1', 'Completed', { orgId: '00D7a00000Dev1Q', ended: '2026-11-01T11:00:00.000+0000' }),
@@ -69,10 +72,11 @@ const sample = {
     copy('0GR4', '0GQ3', 'QA', 'Processing', { progress: 46, started: '2026-12-07T08:00:00.000+0000', created: '2026-12-07T08:00:00.000+0000' }),
     copy('0GR5', '0GQ4', 'training', 'Pending Activation', { progress: 100, orgId: '00D7a00000TrnNw' }),
     copy('0GR6', '0GQ5', 'hotfix', 'Pending'),
-    // A sandbox being deleted: its settings are gone already.
+    // A sandbox Salesforce is deleting, still in Setup.
     copy('0GR7', '0GQ9', 'old', 'Deleting', { orgId: '00D7a00000OldSb' }),
-    // One that's gone.
+    // Ones that are gone from Setup: deleted, and deleted long ago yet still marked Deleting.
     copy('0GR8', '0GQ8', 'gone', 'Deleted'),
+    copy('0GRB', '0GQA', 'ghost', 'Deleting', { orgId: '00D7a00000Ghost' }),
   ],
 };
 
@@ -92,10 +96,12 @@ describe('reading sandboxes', () => {
     expect(byName('hotfix').refresh).toBe(false);
   });
 
-  it('keeps sandboxes being deleted and leaves deleted ones out', () => {
-    expect(byName('old').deleting).toBe(true);
+  it('lists the sandboxes Setup lists, and none that are gone', () => {
     expect(byName('old').phase).toBe('deleting');
     expect(list.some((x) => x.name === 'gone')).toBe(false);
+    // Salesforce can leave a copy of a long-deleted sandbox marked Deleting for good.
+    expect(list.some((x) => x.name === 'ghost')).toBe(false);
+    expect(byName('UAT').templateId).toBe('1ps5j0000000AbCAAK');
   });
 
   it('reads odd values safely', () => {
@@ -258,7 +264,7 @@ describe('what a real org returns', () => {
 describe('following copies', () => {
   it('tells which copies ended and how', () => {
     const after = normalizeSandboxes({
-      sandboxes: sample.sandboxes,
+      sandboxes: sample.sandboxes.filter((i) => i.id !== '0GQ9'),
       copies: sample.copies.map((c) => (c.id === '0GR4' ? { ...c, status: 'Completed', progress: 100, orgId: '00D7a00000QaNew', ended: '2026-12-07T10:00:00.000+0000' } : c.id === '0GR6' ? { ...c, status: 'Stopped' } : c)).filter((c) => c.id !== '0GR7'),
     });
     expect(endedCopies(list, after).map((e) => [e.sandbox.name, e.outcome])).toEqual([
@@ -282,5 +288,47 @@ describe('following copies', () => {
     expect(uat.refresh).toBe(true);
     expect(uat.current?.id).toBe('0GR1');
     expect(statusLabel(uat).label).toBe('Refresh queued');
+  });
+});
+
+describe('sandbox templates', () => {
+  it('lists the org’s templates with the sandboxes made from them', () => {
+    const r = templateChoices(
+      {
+        listed: true,
+        templates: [
+          { id: '1ps5j0000000AbDAAK', name: 'Service sample', description: null },
+          { id: '1ps5j0000000AbCAAK', name: 'Sales sample', description: 'Accounts and opportunities' },
+        ],
+      },
+      list,
+    );
+    expect(r.listed).toBe(true);
+    expect(r.templates.map((x) => [x.name, x.usedBy])).toEqual([
+      ['Sales sample', ['UAT']],
+      ['Service sample', []],
+    ]);
+  });
+
+  it('still knows the templates sandboxes use when Salesforce won’t list them', () => {
+    const r = templateChoices({ listed: false, templates: [] }, list);
+    expect(r.listed).toBe(false);
+    expect(r.templates).toEqual([{ id: '1ps5j0000000AbCAAK', name: null, description: null, usedBy: ['UAT'] }]);
+    expect(templateLabel(r.templates[0])).toBe('The template UAT uses');
+    expect(templateLabel({ id: 'x', name: null, description: null, usedBy: ['a', 'b', 'c'] })).toBe('The template a, b and others use');
+    expect(templateChoices(null, []).templates).toEqual([]);
+  });
+
+  it('matches a 15-character template ID to its 18-character one', () => {
+    const r = templateChoices({ listed: true, templates: [{ id: '1ps5j0000000AbC', name: 'Sales sample' }] }, list);
+    expect(r.templates).toHaveLength(1);
+    expect(r.templates[0].usedBy).toEqual(['UAT']);
+  });
+
+  it('checks a pasted template ID', () => {
+    expect(templateIdProblem('')).toBeNull();
+    expect(templateIdProblem('1ps5j0000000AbC')).toBeNull();
+    expect(templateIdProblem('1ps5j0000000AbCAAK')).toBeNull();
+    expect(templateIdProblem('1ps 5j')).toMatch(/15 or 18/);
   });
 });
