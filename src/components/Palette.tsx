@@ -68,9 +68,9 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
     const kbd = (keys: string) => <Keys keys={keys} />;
     const checkMark = <Check size={15} strokeWidth={2.4} aria-label="Current" />;
 
-    shownPages(s.settings).forEach(({ view, label, Icon }, i) => {
+    shownPages(s.settings).forEach(({ view, label, Icon, keywords }, i) => {
       const keys = pageShortcut(mac, i);
-      out.push({ id: `page:${view}`, group: 'Pages', title: label, keywords: 'page go to open', icon: icon(Icon), meta: keys ? kbd(keys) : undefined, run: () => act.showView(view) });
+      out.push({ id: `page:${view}`, group: 'Pages', title: label, keywords: keywords ? `page go to open ${keywords}` : 'page go to open', icon: icon(Icon), meta: keys ? kbd(keys) : undefined, run: () => act.showView(view) });
     });
 
     const live = s.orgs.filter((o) => o.status !== 'expired');

@@ -8,6 +8,7 @@ mod guard;
 mod health;
 mod icon;
 mod install;
+mod jobs;
 mod login_port;
 mod net;
 mod orginfo;
@@ -115,6 +116,8 @@ pub fn run() {
             devtools::test_runs,
             devtools::coverage_list,
             devtools::coverage_detail,
+            jobs::jobs_list,
+            jobs::jobs_abort,
             records::records_delete,
             records::records_delete_stop,
             records::record_get,

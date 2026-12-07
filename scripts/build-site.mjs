@@ -121,6 +121,7 @@ export function structuredData(values, faq) {
       'Import CSV and Excel files with the Bulk API, and export records',
       'Anonymous Apex, Apex tests and code coverage',
       'Debug logs with insights and trace flags',
+      'Scheduled, batch, queueable and future Apex jobs: progress, errors and abort',
       'Deploy and retrieve metadata, compare with the org, follow deployment status',
       'Salesforce Code Analyzer scans and reports',
       'Unlocked and managed package versions',
