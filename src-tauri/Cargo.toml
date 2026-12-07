@@ -1,6 +1,6 @@
 [package]
 name = "sfdesk"
-version = "0.2.8"
+version = "0.2.9"
 description = "A friendly desktop app for the Salesforce CLI"
 authors = ["sfDesk contributors"]
 license = "Apache-2.0"

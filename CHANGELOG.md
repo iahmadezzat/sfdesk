@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.2.9](https://github.com/iahmadezzat/sfdesk/compare/v0.2.8...v0.2.9) (2026-12-07)
+
+
+### Features
+
+* show user counts and edit any user field on the Users page ([#42](https://github.com/iahmadezzat/sfdesk/issues/42)) ([7c60c51](https://github.com/iahmadezzat/sfdesk/commit/7c60c51fc0c235d327188e4bc67022431a8dbefb))
+
+
+### Bug Fixes
+
+* list sandboxes the way Setup does, and pick a template from a list ([#40](https://github.com/iahmadezzat/sfdesk/issues/40)) ([6cff229](https://github.com/iahmadezzat/sfdesk/commit/6cff229042df614428e95602f1f6a4859a0ea281))
+
 ## [0.2.8](https://github.com/iahmadezzat/sfdesk/compare/v0.2.7...v0.2.8) (2026-12-07)
 
 
