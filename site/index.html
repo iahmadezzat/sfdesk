@@ -1,0 +1,494 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>sfDesk: Salesforce CLI GUI for macOS and Windows</title>
+<meta name="description" content="sfDesk is a free, open-source desktop app for the Salesforce CLI. Run SOQL, load data, run Apex and tests, read debug logs and deploy, on Mac and Windows.">
+<meta name="author" content="Ahmad Ezzat">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://iahmadezzat.github.io/sfdesk/">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<meta name="theme-color" content="#120f33">
+<meta name="color-scheme" content="light dark">
+
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="sfDesk">
+<meta property="og:title" content="sfDesk: a desktop app for the Salesforce CLI">
+<meta property="og:description" content="Orgs, SOQL, data, Apex, debug logs, deployments and packages. Buttons instead of commands, on macOS and Windows. Free and open source.">
+<meta property="og:url" content="https://iahmadezzat.github.io/sfdesk/">
+<meta property="og:image" content="https://iahmadezzat.github.io/sfdesk/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="sfDesk, a desktop app for the Salesforce CLI, showing its Connections and Query pages.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="sfDesk: a desktop app for the Salesforce CLI">
+<meta name="twitter:description" content="Orgs, SOQL, data, Apex, debug logs, deployments and packages. Buttons instead of commands, on macOS and Windows. Free and open source.">
+<meta name="twitter:image" content="https://iahmadezzat.github.io/sfdesk/og.jpg">
+
+<script type="application/ld+json">
+{{structured_data}}
+</script>
+
+<style>
+:root {
+  --bg: #ffffff;
+  --bg-alt: #f6f5fb;
+  --card: #ffffff;
+  --text: #16142e;
+  --muted: #595873;
+  --line: #e5e3f0;
+  --accent: #6232d0;
+  --accent-soft: #efeafd;
+  --night: #0f0c2b;
+  --shadow: 0 1px 2px rgba(22, 20, 46, .06), 0 12px 32px rgba(22, 20, 46, .08);
+  --shot-shadow: 0 2px 6px rgba(22, 20, 46, .08), 0 24px 60px rgba(22, 20, 46, .16);
+  --radius: 16px;
+  --font: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0d0c1b;
+    --bg-alt: #13122a;
+    --card: #191834;
+    --text: #edecf7;
+    --muted: #a9a7c2;
+    --line: #2a2849;
+    --accent: #b9a2ff;
+    --accent-soft: #2a2356;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 12px 32px rgba(0, 0, 0, .35);
+    --shot-shadow: 0 2px 6px rgba(0, 0, 0, .3), 0 24px 60px rgba(0, 0, 0, .5);
+  }
+}
+*, *::before, *::after { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 72px; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.6 var(--font); -webkit-font-smoothing: antialiased; }
+img { max-width: 100%; height: auto; display: block; }
+a { color: var(--accent); text-underline-offset: 3px; }
+a:focus-visible, button:focus-visible, summary:focus-visible { outline: 3px solid #8f6bff; outline-offset: 3px; border-radius: 6px; }
+code { font-family: var(--mono); font-size: .88em; background: var(--accent-soft); padding: .1em .4em; border-radius: 6px; }
+h1, h2, h3 { line-height: 1.15; letter-spacing: -.02em; margin: 0; }
+h2 { font-size: clamp(1.9rem, 3.6vw, 2.6rem); font-weight: 750; }
+h3 { font-size: 1.25rem; font-weight: 700; }
+p { margin: 0; }
+.wrap { width: min(1120px, 100% - 48px); margin-inline: auto; }
+.section { padding: 104px 0; }
+.section-alt { background: var(--bg-alt); }
+.section-head { max-width: 680px; margin-bottom: 48px; }
+.section-head p { margin-top: 14px; color: var(--muted); font-size: 1.1rem; }
+.eyebrow { display: inline-block; font-size: .8rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); margin-bottom: 12px; }
+.skip { position: absolute; left: -999px; top: 8px; background: #fff; color: #000; padding: 8px 12px; border-radius: 8px; z-index: 10; }
+.skip:focus { left: 8px; }
+.icon { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+/* Top bar and hero */
+.topbar { position: sticky; top: 0; z-index: 5; background: rgba(18, 15, 51, .9); backdrop-filter: saturate(160%) blur(14px); -webkit-backdrop-filter: saturate(160%) blur(14px); border-bottom: 1px solid rgba(255, 255, 255, .08); }
+.topbar .wrap { display: flex; align-items: center; gap: 28px; height: 60px; }
+.brand { display: flex; align-items: center; gap: 10px; color: #fff; text-decoration: none; font-weight: 750; font-size: 1.15rem; letter-spacing: -.01em; }
+.brand img { width: 30px; height: 30px; }
+.topbar nav { display: flex; gap: 22px; margin-left: auto; align-items: center; }
+.topbar nav a { color: rgba(255, 255, 255, .78); text-decoration: none; font-size: .95rem; font-weight: 550; }
+.topbar nav a:hover { color: #fff; }
+.topbar nav .gh { display: inline-flex; align-items: center; gap: 7px; color: #fff; border: 1px solid rgba(255, 255, 255, .22); padding: 6px 12px; border-radius: 999px; }
+.topbar nav .gh svg { width: 17px; height: 17px; fill: currentColor; }
+@media (max-width: 760px) { .topbar nav .opt { display: none; } }
+
+.hero { position: relative; color: #fff; background:
+  radial-gradient(900px 520px at 85% -10%, rgba(109, 50, 216, .55), transparent 65%),
+  radial-gradient(700px 480px at 0% 30%, rgba(43, 95, 217, .35), transparent 65%),
+  linear-gradient(180deg, #120f33 0%, #0f0c2b 100%);
+  padding: 88px 0 0; }
+.hero::before { content: ""; position: absolute; inset: 0; background-image:
+  linear-gradient(rgba(255, 255, 255, .045) 1px, transparent 1px),
+  linear-gradient(90deg, rgba(255, 255, 255, .045) 1px, transparent 1px);
+  background-size: 48px 48px; mask-image: linear-gradient(180deg, #000 0%, transparent 75%); -webkit-mask-image: linear-gradient(180deg, #000 0%, transparent 75%); pointer-events: none; }
+.hero .wrap { position: relative; text-align: center; }
+.pill { display: inline-flex; gap: 8px; align-items: center; font-size: .88rem; font-weight: 600; color: rgba(255, 255, 255, .88); background: rgba(255, 255, 255, .08); border: 1px solid rgba(255, 255, 255, .16); padding: 6px 14px; border-radius: 999px; }
+.pill b { color: #c9b8ff; font-weight: 700; }
+.hero h1 { font-size: clamp(2.5rem, 6.2vw, 4.4rem); font-weight: 800; letter-spacing: -.035em; margin: 26px auto 0; max-width: 900px; }
+.hero h1 span { background: linear-gradient(90deg, #c4b2ff, #8fb4ff); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.lead { font-size: clamp(1.08rem, 1.8vw, 1.28rem); color: rgba(255, 255, 255, .78); max-width: 720px; margin: 22px auto 0; }
+.cta { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; margin-top: 36px; }
+.btn { display: inline-flex; align-items: center; gap: 10px; padding: 14px 24px; border-radius: 12px; font-weight: 650; font-size: 1.02rem; text-decoration: none; transition: transform .15s ease, background .15s ease; }
+.btn:hover { transform: translateY(-1px); }
+.btn-primary { background: #fff; color: #17133a; box-shadow: 0 8px 24px rgba(0, 0, 0, .3); }
+.btn-secondary { background: rgba(255, 255, 255, .1); color: #fff; border: 1px solid rgba(255, 255, 255, .24); }
+.btn-secondary:hover { background: rgba(255, 255, 255, .16); }
+.cta-note { margin-top: 16px; font-size: .92rem; color: rgba(255, 255, 255, .62); }
+.cta-note a { color: rgba(255, 255, 255, .88); }
+.brew { display: inline-flex; align-items: center; gap: 4px; margin-top: 18px; background: rgba(0, 0, 0, .28); border: 1px solid rgba(255, 255, 255, .12); border-radius: 10px; padding: 4px 4px 4px 14px; max-width: 100%; }
+.brew code { background: none; color: rgba(255, 255, 255, .86); padding: 0; font-size: .9rem; white-space: nowrap; overflow-x: auto; min-width: 0; }
+.brew code::before { content: "$ "; color: rgba(255, 255, 255, .4); }
+.copy { font: 600 .82rem var(--font); color: #fff; background: rgba(255, 255, 255, .1); border: 0; border-radius: 7px; padding: 7px 11px; cursor: pointer; }
+.copy:hover { background: rgba(255, 255, 255, .18); }
+.hero-shot { position: relative; margin: 64px auto -150px; max-width: 1060px; }
+.hero-shot img { border-radius: 18px; box-shadow: 0 30px 90px rgba(0, 0, 0, .55), 0 0 0 1px rgba(255, 255, 255, .1); }
+.after-hero { padding-top: 196px; }
+.disclaimer { text-align: center; font-size: .88rem; color: var(--muted); margin-bottom: 72px; }
+@media (max-width: 760px) {
+  .pill { font-size: .78rem; padding: 5px 12px; white-space: nowrap; }
+  .hero { padding-top: 56px; }
+  .hero-shot { margin: 44px auto -64px; }
+  .hero-shot img { border-radius: 10px; }
+  .after-hero { padding-top: 96px; }
+  .section { padding: 72px 0; }
+  .disclaimer { margin-bottom: 48px; }
+  .card { padding: 22px; }
+}
+
+/* Who it's for */
+.cards3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 28px; box-shadow: var(--shadow); }
+.card .badge { width: 44px; height: 44px; border-radius: 12px; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; margin-bottom: 18px; }
+.card p { color: var(--muted); margin-top: 10px; font-size: 1rem; }
+@media (max-width: 900px) { .cards3 { grid-template-columns: minmax(0, 1fr); } }
+
+/* Pages */
+.pages { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.page { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 20px; }
+.page-name { display: flex; align-items: center; gap: 10px; font-weight: 700; }
+.page-name .icon { color: var(--accent); width: 20px; height: 20px; }
+.page p { color: var(--muted); font-size: .95rem; margin-top: 8px; line-height: 1.5; }
+.pages-more { margin-top: 28px; color: var(--muted); font-size: 1rem; }
+@media (max-width: 1000px) { .pages { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .pages { grid-template-columns: minmax(0, 1fr); } }
+
+/* Tour */
+.tour { display: grid; gap: 96px; }
+.stop { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); gap: 56px; align-items: center; }
+.stop:nth-child(even) { grid-template-columns: minmax(0, 7fr) minmax(0, 4fr); }
+.stop:nth-child(even) .stop-text { order: 2; }
+.stop-text p { color: var(--muted); margin-top: 14px; }
+.stop-text ul { margin: 16px 0 0; padding: 0; list-style: none; display: grid; gap: 8px; color: var(--muted); font-size: .98rem; }
+.stop-text li { padding-left: 26px; position: relative; }
+.stop-text li::before { content: ""; position: absolute; left: 4px; top: .55em; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); opacity: .75; }
+.shot img { border-radius: 14px; box-shadow: var(--shot-shadow); }
+.more { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; margin-top: 112px; }
+.more .card { padding: 0; overflow: hidden; }
+.more .card img { border-bottom: 1px solid var(--line); }
+.more .card div { padding: 24px 26px 28px; }
+@media (max-width: 900px) {
+  .stop, .stop:nth-child(even) { grid-template-columns: minmax(0, 1fr); gap: 28px; }
+  .stop:nth-child(even) .stop-text { order: 0; }
+  .more { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* How it works */
+.night { background: radial-gradient(800px 400px at 100% 0%, rgba(109, 50, 216, .35), transparent 70%), var(--night); color: #fff; }
+.night .section-head p { color: rgba(255, 255, 255, .72); }
+.night .eyebrow { color: #c4b2ff; }
+.night a { color: #c9b8ff; }
+.promises { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 18px; }
+.promise { display: flex; gap: 16px; padding: 24px; border-radius: var(--radius); background: rgba(255, 255, 255, .05); border: 1px solid rgba(255, 255, 255, .1); }
+.promise .icon { color: #c4b2ff; margin-top: 2px; }
+.promise h3 { font-size: 1.08rem; }
+.promise p { color: rgba(255, 255, 255, .72); font-size: .98rem; margin-top: 6px; }
+
+/* Download */
+.downloads { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
+.dl-card h3 { font-size: 1.4rem; }
+.dl-card .sub { color: var(--muted); margin-top: 6px; font-size: .98rem; }
+.dl-list { list-style: none; margin: 22px 0 0; padding: 0; display: grid; gap: 10px; }
+.dl-list a { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--line); text-decoration: none; color: var(--text); font-weight: 600; transition: border-color .15s ease, background .15s ease; }
+.dl-list a:hover { border-color: var(--accent); background: var(--accent-soft); }
+.dl-list a .icon { color: var(--accent); width: 20px; height: 20px; }
+.dl-list small { margin-left: auto; color: var(--muted); font-weight: 500; font-size: .88rem; }
+.dl-card .note { margin-top: 18px; font-size: .92rem; color: var(--muted); }
+.dl-card .brew { background: var(--bg-alt); border-color: var(--line); margin-top: 14px; }
+.dl-card .brew code { color: var(--text); }
+.dl-card .brew code::before { color: var(--muted); }
+.dl-card .copy { color: var(--text); background: var(--accent-soft); }
+.dl-meta { margin-top: 28px; color: var(--muted); font-size: .98rem; }
+@media (max-width: 900px) { .downloads { grid-template-columns: minmax(0, 1fr); } }
+
+/* FAQ */
+.faq { max-width: 820px; }
+.faq-item { border-bottom: 1px solid var(--line); }
+.faq-item summary { list-style: none; cursor: pointer; padding: 22px 44px 22px 0; font-weight: 650; font-size: 1.1rem; position: relative; }
+.faq-item summary::-webkit-details-marker { display: none; }
+.faq-item summary::after { content: ""; position: absolute; right: 6px; top: 50%; width: 12px; height: 12px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: translateY(-70%) rotate(45deg); transition: transform .2s ease; }
+.faq-item[open] summary::after { transform: translateY(-30%) rotate(-135deg); }
+.faq-answer { padding: 0 0 24px; color: var(--muted); }
+.faq-answer p + p { margin-top: 10px; }
+
+/* Footer */
+footer { background: var(--night); color: rgba(255, 255, 255, .7); padding: 56px 0; font-size: .94rem; }
+footer .wrap { display: grid; grid-template-columns: 1fr auto; gap: 24px 48px; align-items: start; }
+footer .brand { margin-bottom: 12px; }
+footer nav { display: flex; flex-wrap: wrap; gap: 10px 22px; }
+footer a { color: rgba(255, 255, 255, .86); }
+footer .legal { grid-column: 1 / -1; font-size: .85rem; color: rgba(255, 255, 255, .5); border-top: 1px solid rgba(255, 255, 255, .1); padding-top: 22px; }
+@media (max-width: 760px) { footer .wrap { grid-template-columns: minmax(0, 1fr); } }
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="topbar">
+  <div class="wrap">
+    <a class="brand" href="./"><img src="icon.png" width="30" height="30" alt="">sfDesk</a>
+    <nav aria-label="Main">
+      <a class="opt" href="#features">Features</a>
+      <a class="opt" href="#tour">Tour</a>
+      <a class="opt" href="#faq">FAQ</a>
+      <a href="#download">Download</a>
+      <a class="gh" href="https://github.com/iahmadezzat/sfdesk"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg>GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+<section class="hero">
+  <div class="wrap">
+    <span class="pill"><b>Free and open source</b><span aria-hidden="true">·</span>macOS and Windows</span>
+    <h1>A desktop app for the <span>Salesforce&nbsp;CLI</span></h1>
+    <p class="lead">sfDesk gives every everyday <code style="background:rgba(255,255,255,.12);color:#fff">sf</code> job a page with buttons: your orgs, SOQL queries, data loads, Apex, debug logs, deployments, Code Analyzer and packages. No commands to remember.</p>
+    <div class="cta">
+      <a class="btn btn-primary" id="get-mac" href="{{dl_mac_arm}}"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>Download for Mac</a>
+      <a class="btn btn-secondary" id="get-win" href="{{dl_win_x64}}"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>Download for Windows</a>
+    </div>
+    <p class="cta-note">Version {{version}}, released {{released}}. <a href="#download">Intel Macs, Windows on ARM and other downloads</a></p>
+    <div class="brew"><code>brew install --cask iahmadezzat/tap/sfdesk</code><button class="copy" type="button" data-copy="brew install --cask iahmadezzat/tap/sfdesk">Copy</button></div>
+    <div class="hero-shot">
+      <img src="screenshots/connections-macos.webp" width="1920" height="1200" fetchpriority="high" alt="sfDesk on macOS: the Connections page lists production orgs, developer orgs and sandboxes with their status and when each was last used.">
+    </div>
+  </div>
+</section>
+
+<section class="section after-hero" id="who">
+  <div class="wrap">
+    <p class="disclaimer">The screenshots show made-up sample data. sfDesk is a community project, not made by or affiliated with Salesforce.</p>
+    <div class="section-head">
+      <span class="eyebrow">Who it's for</span>
+      <h2>For anyone who works in more than one Salesforce org</h2>
+      <p>sfDesk runs the official Salesforce CLI for you, so you get its power without keeping a cheat sheet of <code>sf</code> commands and flags.</p>
+    </div>
+    <div class="cards3">
+      <div class="card">
+        <div class="badge"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 15H6a4 4 0 0 0-4 4v2"/><path d="m14.305 16.53.923-.382"/><path d="m15.228 13.852-.923-.383"/><path d="m16.852 12.228-.383-.923"/><path d="m16.852 17.772-.383.924"/><path d="m19.148 12.228.383-.923"/><path d="m19.53 18.696-.382-.924"/><path d="m20.772 13.852.924-.383"/><path d="m20.772 16.148.924.383"/><circle cx="18" cy="15" r="3"/><circle cx="9" cy="7" r="4"/></svg></div>
+        <h3>Admins</h3>
+        <p>Query and fix records, load a spreadsheet, check security health, limits and licenses, and find users who haven't signed in for months. No terminal needed.</p>
+      </div>
+      <div class="card">
+        <div class="badge"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m18 16 4-4-4-4"/><path d="m6 8-4 4 4 4"/><path d="m14.5 4-5 16"/></svg></div>
+        <h3>Developers</h3>
+        <p>Run anonymous Apex and tests, read debug logs with the exception and slow code picked out, edit a class and deploy just that file, and scan code before review.</p>
+      </div>
+      <div class="card">
+        <div class="badge"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5"/><path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09"/><path d="M9 12a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.4 22.4 0 0 1-4 2z"/><path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 .05 5 .05"/></svg></div>
+        <h3>Release managers</h3>
+        <p>Compare a project with the org before a deploy, follow every deployment in the queue, quick deploy validations, keep scratch orgs ready and build package versions.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="section section-alt" id="features">
+  <div class="wrap">
+    <div class="section-head">
+      <span class="eyebrow">Features</span>
+      <h2>A page for every everyday job</h2>
+      <p>Pick an org at the top of the sidebar and every page works on it. Press <code>⌘K</code> (<code>Ctrl+K</code> on Windows) to jump to any page, org or saved query.</p>
+    </div>
+    <div class="pages">
+      <div class="page"><div class="page-name"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg><h3>Connections</h3></div><p>Every org you're signed in to, with its status. Add orgs, group sandboxes with production, create scratch orgs and keep pools of them ready.</p></div>
+      <div class="page"><div class="page-name"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/><path d="M12 12V8"/></svg><h3>Schema</h3></div><p>Objects, fields, relationships, picklist values and record types, with readable types like <code>Lookup(Account)</code>.</p></div>
+      <div class="page"><div class="page-name"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h18"/><path d="M9 3v18"/><rect x="3" y="3" width="18" height="18" rx="2"/></svg><h3>Query</h3></div><p>SOQL with autocomplete and mistakes underlined as you type. Sort, search, copy for Excel or save results. Tooling API too.</p></div>
+      <div class="page"><div class="page-name"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.75 20 7.4v9.2l-8 4.65-8-4.65V7.4Z"/><path d="M12 2.75 20 16.6H4Z"/></svg><h3>GraphQL</h3></div><p>Read-only GraphQL queries against the UI API, with results in a table and the full JSON a click away.</p></div>
+      <div class="page"><div class="page-name"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m3 16 4 4 4-4"/><path d="M7 20V4"/><path d="m21 8-4-4-4 4"/><path d="M17 4v16"/></svg><h3>Import &amp; Export</h3></div><p>Load CSV or Excel files with the Bulk API. Every row is checked before anything is sent. Export to CSV, Excel or JSON.</p></div>
+      <div class="page"><div class="page-name"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m10 9-3 3 3 3"/><path d="m14 15 3-3-3-3"/><rect x="3" y="3" width="18" height="18" rx="2"/></svg><h3>Anonymous Apex</h3></div><p>Scripts in tabs with autocomplete. See compile errors, exceptions with their line, and just your debug lines.</p></div>
+      <div class="page"><div class="page-name"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 2v17.5A2.5 2.5 0 0 1 6.5 22A2.5 2.5 0 0 1 4 19.5V2"/><path d="M20 2v17.5a2.5 2.5 0 0 1-2.5 2.5a2.5 2.5 0 0 1-2.5-2.5V2"/><path d="M3 2h7"/><path d="M14 2h7"/><path d="M9 16H4"/><path d="M20 16h-5"/></svg><h3>Apex Tests</h3></div><p>Run tests and follow them live, rerun failures, and check code coverage against the 75% production deploys need.</p></div>
+      <div class="page"><div class="page-name"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 12h-5"/><path d="M15 8h-5"/><path d="M19 17V5a2 2 0 0 0-2-2H4"/><path d="M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3"/></svg><h3>Debug Logs</h3></div><p>Find the log you need, see the exception, queries in loops and slow code first, and turn logging on for any user.</p></div>
+      <div class="page"><div class="page-name"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 13v8"/><path d="M5 16.75A7 7 0 1115.71 9h1.79a4.5 4.5 0 011.5 8.742"/><path d="m9 16 3-3 3 3"/></svg><h3>Deploy &amp; Retrieve</h3></div><p>Compare your project with the org line by line, deploy or validate with the tests you need, and follow every deployment.</p></div>
+      <div class="page"><div class="page-name"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/><path d="m16 16-1.9-1.9"/></svg><h3>Code Analyzer</h3></div><p>Scan a project with PMD, ESLint, RetireJS, Flow Scanner and more. Save reports as HTML, SARIF or CSV.</p></div>
+      <div class="page"><div class="page-name"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"/><path d="M12 22V12"/><polyline points="3.29 7 12 12 20.71 7"/><path d="m7.5 4.27 9 5.15"/></svg><h3>Packages</h3></div><p>Your Dev Hub's unlocked and managed packages. Build versions, watch builds, promote betas and install by 04t ID.</p></div>
+      <div class="page"><div class="page-name"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg><h3>Org Info</h3></div><p>Security Health Check and more, limits, storage, licenses and installed packages. Compare two orgs side by side.</p></div>
+    </div>
+    <p class="pages-more">Also: saved queries and scripts, code colors from ten editor themes, IntelliJ-style editor shortcuts, light, dark and colorful themes, and a setting that shows the <code>sf</code> command behind every button.</p>
+  </div>
+</section>
+
+<section class="section" id="tour">
+  <div class="wrap">
+    <div class="section-head">
+      <span class="eyebrow">Tour</span>
+      <h2>A quick look around</h2>
+      <p>Each everyday job, start to finish, without opening a terminal.</p>
+    </div>
+    <div class="tour">
+      <article class="stop">
+        <div class="stop-text">
+          <h3>Connect an org</h3>
+          <p>Choose production, sandbox or your own My Domain, name the connection and continue in your browser. You sign in on Salesforce's own page, so your password never touches sfDesk.</p>
+          <ul><li>Orgs you already use with <code>sf</code> show up straight away</li><li>Statuses for expired, expiring and unused orgs</li><li>Export the list for your team, or move it with sign-ins locked by a password</li></ul>
+        </div>
+        <div class="shot"><img src="screenshots/add-connection.webp" width="1920" height="1200" loading="lazy" alt="The Add a connection dialog: choose Production or Developer Edition, Sandbox or a My Domain URL, then name the connection."></div>
+      </article>
+      <article class="stop">
+        <div class="stop-text">
+          <h3>Run a SOQL query</h3>
+          <p>Click an object or start typing. Autocomplete knows the org's objects, fields, relationships and picklist values, and mistakes are underlined with one-click fixes.</p>
+          <ul><li>Sort and search results, then copy them for Excel or save as a workbook, CSV or JSON</li><li>Reading is the default: anything other than <code>SELECT</code> is refused</li><li>Click any Id to see the whole record and edit it</li></ul>
+        </div>
+        <div class="shot"><img src="screenshots/query-macos.webp" width="1920" height="1200" loading="lazy" alt="The Query page in dark mode on macOS: a colored SOQL query on Account and 50 rows of results with name, industry, annual revenue and owner."></div>
+      </article>
+      <article class="stop">
+        <div class="stop-text">
+          <h3>Import a spreadsheet</h3>
+          <p>Drop a CSV or Excel file on the window. sfDesk matches columns to fields, finds related records by external ID and checks every row before anything is sent.</p>
+          <ul><li>Insert, update, upsert or delete with the Bulk API</li><li>Rows with a bad date, number, email or picklist value are left out, and you can save them to fix</li><li>See which rows Salesforce refused, and why</li></ul>
+        </div>
+        <div class="shot"><img src="screenshots/import-macos.webp" width="1920" height="1200" loading="lazy" alt="The Import tab on macOS: the columns of a Contacts file matched to Contact fields, accounts found by their ERP ID, and a check that leaves out 2 of 2,480 rows, one with a bad email and one with a bad date."></div>
+      </article>
+      <article class="stop">
+        <div class="stop-text">
+          <h3>See what a deploy changes, before it runs</h3>
+          <p>Tick components from your project or open a <code>package.xml</code>, then compare with the org. Every new, changed or missing file gets a line-by-line diff, and nothing changes until you deploy.</p>
+          <ul><li>Validate first, with no tests, the ones you name, local tests or all of them</li><li>Follow components and tests as they run</li><li>Errors point to their file and line</li></ul>
+        </div>
+        <div class="shot"><img src="screenshots/deploy-macos.webp" width="1920" height="1200" loading="lazy" alt="The Deploy tab on macOS: seven picked components compared with a production org, with 3 changed files, 8 new to the org and 3 the same, and a line-by-line diff of PropertyController.cls."></div>
+      </article>
+      <article class="stop">
+        <div class="stop-text">
+          <h3>Follow every deployment in the org</h3>
+          <p>Deployment status lists recent deployments from sfDesk, the CLI, change sets or CI, with who started each one and what failed. The running one comes first, then the queue.</p>
+          <ul><li>Watch components and tests fill their rings</li><li>Cancel a deployment that's running</li><li>Quick deploy a validation that passed in the last 10 days</li></ul>
+        </div>
+        <div class="shot"><img src="screenshots/deploy-status-macos.webp" width="1920" height="1200" loading="lazy" alt="The Deployment status tab in dark mode on macOS: a running change set deploy at the top, two deployments waiting to start, then the finished ones, with rings for components and Apex tests."></div>
+      </article>
+      <article class="stop">
+        <div class="stop-text">
+          <h3>Scan your code</h3>
+          <p>Pick a project folder and the Code Analyzer engines to run. Problems are grouped by file and colored by severity, with the code around each one and how to fix it.</p>
+          <ul><li>PMD, Copy/Paste Detector, ESLint, RetireJS, Regex, Flow Scanner and more</li><li>Uses your project's <code>code-analyzer.yml</code></li><li>Reports as HTML, SARIF, CSV, JSON or XML</li></ul>
+        </div>
+        <div class="shot"><img src="screenshots/code-analyzer-macos.webp" width="1920" height="1200" loading="lazy" alt="The Code Analyzer page on macOS: a project with PMD, ESLint, RetireJS, Regex and Flow Scanner turned on, and 34 violations grouped by file under severity counts."></div>
+      </article>
+      <article class="stop">
+        <div class="stop-text">
+          <h3>Check an org's health</h3>
+          <p>Salesforce's Security Health Check score and settings, plus what it leaves out, worst first. Each finding lists the people, code or jobs behind it.</p>
+          <ul><li>Admins who haven't signed in for 90 days</li><li>Limits over 80% and Apex coverage under 75%</li><li>Old API versions, Process Builder still running, failed Apex jobs</li></ul>
+        </div>
+        <div class="shot"><img src="screenshots/health-macos.webp" width="1920" height="1200" loading="lazy" alt="The Health Check tab of Org Info on macOS: a score of 64% (Poor), 3 high-risk and 4 medium-risk settings, and findings worst first."></div>
+      </article>
+    </div>
+
+    <div class="more">
+      <div class="card"><img src="screenshots/apex-editor-macos.webp" width="1920" height="1200" loading="lazy" alt="The Apex editor on the Deploy tab on macOS: PropertyController.cls open with colored code, completion offering a field of Account, and Save and Save and deploy buttons."><div><h3>Edit a class and deploy just that file</h3><p>The editor completes your org's objects and fields. Save writes to your project; Save and deploy sends that one class with the tests you choose.</p></div></div>
+      <div class="card"><img src="screenshots/packages-macos.webp" width="1920" height="1200" loading="lazy" alt="The Packages page in dark mode on macOS: three packages from a Dev Hub and the versions of one of them, with a new version building at the top."><div><h3>Build and ship packages</h3><p>See every version's status and coverage, follow builds from sfDesk, the CLI or CI, promote a beta and copy install links.</p></div></div>
+      <div class="card"><img src="screenshots/compare-macos.webp" width="1920" height="1200" loading="lazy" alt="The Compare tab of Org Info on macOS: a production org next to its sandbox, with org-wide coverage, the details that differ and Apex classes whose coverage changed."><div><h3>Compare two orgs</h3><p>Put a sandbox next to production and see only what differs: release, Apex coverage by class, limits, licenses and installed packages.</p></div></div>
+      <div class="card"><img src="screenshots/connections-windows.webp" width="1920" height="1200" loading="lazy" alt="sfDesk on Windows 11: the Connections page with the Windows title bar and window buttons."><div><h3>At home on Windows, too</h3><p>Mica and Fluent controls on Windows 11, Liquid Glass on macOS. Light, dark and colorful themes with six accent colors.</p></div></div>
+    </div>
+  </div>
+</section>
+
+<section class="section night" id="how">
+  <div class="wrap">
+    <div class="section-head">
+      <span class="eyebrow">How it works</span>
+      <h2>A thin layer over the official Salesforce CLI</h2>
+      <p>Every button runs a real <code style="background:rgba(255,255,255,.12);color:#fff">sf</code> command on your computer. Here's what sfDesk never does. <a href="https://github.com/iahmadezzat/sfdesk/blob/main/SECURITY.md">Read SECURITY.md</a></p>
+    </div>
+    <div class="promises">
+      <div class="promise"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"/><circle cx="16.5" cy="7.5" r=".5" fill="currentColor"/></svg><div><h3>No passwords or tokens stored</h3><p>The Salesforce CLI keeps your sign-ins, encrypted, as it does in a terminal. sfDesk strips tokens before the window ever sees them.</p></div></div>
+      <div class="promise"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 5h8"/><path d="M13 12h8"/><path d="M13 19h8"/><path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/></svg><div><h3>Only a fixed list of commands</h3><p>Every button maps to one named action, every value is checked first, and commands run directly, never through a shell.</p></div></div>
+      <div class="promise"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.686 15A14.5 14.5 0 0 1 12 22a14.5 14.5 0 0 1 0-20 10 10 0 1 0 9.542 13"/><path d="M2 12h8.5"/><path d="M20 6V4a2 2 0 1 0-4 0v2"/><rect width="8" height="5" x="14" y="6" rx="1"/></svg><div><h3>Sign-in happens in your browser</h3><p>On Salesforce's own page, with whatever multi-factor or single sign-on your org uses. sfDesk never sees your password.</p></div></div>
+      <div class="promise"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg><div><h3>Production orgs ask first</h3><p>Before the first Apex run, a record edit or a deploy. Validating changes nothing, so it doesn't ask.</p></div></div>
+      <div class="promise"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/></svg><div><h3>Nothing sent anywhere else</h3><p>The only requests sfDesk makes itself are update checks, and the CLI installer download when you ask for it.</p></div></div>
+      <div class="promise"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m18 16 4-4-4-4"/><path d="m6 8-4 4 4 4"/><path d="m14.5 4-5 16"/></svg><div><h3>See the commands if you want</h3><p>Turn on <em>Show sf commands</em> to see the command behind every button, and copy the last one that ran.</p></div></div>
+    </div>
+  </div>
+</section>
+
+<section class="section section-alt" id="download">
+  <div class="wrap">
+    <div class="section-head">
+      <span class="eyebrow">Download</span>
+      <h2>Get sfDesk</h2>
+      <p>Version {{version}}, released {{released}}. Free, and it updates itself. <a href="{{release_url}}">Release notes</a></p>
+    </div>
+    <div class="downloads">
+      <div class="card dl-card">
+        <h3>macOS</h3>
+        <p class="sub">macOS 12 or later. Signed and notarized, so it opens without a warning.</p>
+        <ul class="dl-list">
+          <li><a href="{{dl_mac_arm}}"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>Apple silicon<small>M1 and later, .dmg</small></a></li>
+          <li><a href="{{dl_mac_intel}}"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>Intel<small>.dmg</small></a></li>
+        </ul>
+        <p class="note">Or install it with <a href="https://brew.sh">Homebrew</a>:</p>
+        <div class="brew"><code>brew install --cask iahmadezzat/tap/sfdesk</code><button class="copy" type="button" data-copy="brew install --cask iahmadezzat/tap/sfdesk">Copy</button></div>
+        <p class="note">Not sure which Mac you have? Apple menu, then About This Mac: "Apple M…" means Apple silicon.</p>
+      </div>
+      <div class="card dl-card">
+        <h3>Windows</h3>
+        <p class="sub">Windows 10 or 11.</p>
+        <ul class="dl-list">
+          <li><a href="{{dl_win_x64}}"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>Windows x64<small>Installer, .exe</small></a></li>
+          <li><a href="{{dl_win_msi}}"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>Windows x64, MSI<small>For managed installs, .msi</small></a></li>
+          <li><a href="{{dl_win_arm}}"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>Windows on ARM<small>Installer, .exe</small></a></li>
+        </ul>
+        <p class="note">The Windows installers aren't code-signed yet, so the first time Windows may show a SmartScreen notice: choose <strong>More info</strong>, then <strong>Run anyway</strong>.</p>
+      </div>
+    </div>
+    <p class="dl-meta">sfDesk needs the Salesforce CLI (<code>sf</code>). If it isn't installed, sfDesk offers to install it with Salesforce's official installer. Older versions are on the <a href="https://github.com/iahmadezzat/sfdesk/releases">releases page</a>.</p>
+  </div>
+</section>
+
+<section class="section" id="faq">
+  <div class="wrap">
+    <div class="section-head">
+      <span class="eyebrow">FAQ</span>
+      <h2>Frequently asked questions</h2>
+    </div>
+    <div class="faq">
+{{faq}}
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div>
+      <a class="brand" href="./"><img src="icon.png" width="30" height="30" alt="">sfDesk</a>
+      <p>Made by <a href="https://ahmadezzat.me">Ahmad Ezzat</a>. Free and open source under the <a href="https://github.com/iahmadezzat/sfdesk/blob/main/LICENSE">Apache 2.0 license</a>.</p>
+    </div>
+    <nav aria-label="Project">
+      <a href="https://github.com/iahmadezzat/sfdesk">GitHub</a>
+      <a href="https://github.com/iahmadezzat/sfdesk/releases">Releases</a>
+      <a href="https://github.com/iahmadezzat/sfdesk/blob/main/CHANGELOG.md">Changelog</a>
+      <a href="https://github.com/iahmadezzat/sfdesk/blob/main/SECURITY.md">Security</a>
+      <a href="https://github.com/iahmadezzat/sfdesk/issues">Report a problem</a>
+      <a href="llms.txt">llms.txt</a>
+    </nav>
+    <p class="legal">Salesforce and Salesforce CLI are trademarks of Salesforce, Inc. sfDesk is a community project and is not made by, endorsed by or affiliated with Salesforce.</p>
+  </div>
+</footer>
+
+<script>
+(() => {
+  // Lead with the Windows download on Windows.
+  if (/Windows/.test(navigator.userAgent)) {
+    const mac = document.getElementById('get-mac');
+    const win = document.getElementById('get-win');
+    mac.classList.replace('btn-primary', 'btn-secondary');
+    win.classList.replace('btn-secondary', 'btn-primary');
+    mac.before(win);
+  }
+  for (const button of document.querySelectorAll('[data-copy]')) {
+    button.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(button.dataset.copy);
+        button.textContent = 'Copied';
+        setTimeout(() => (button.textContent = 'Copy'), 1600);
+      } catch {}
+    });
+  }
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,34 @@
+# sfDesk
+
+> sfDesk is a free, open-source desktop app (a GUI) for the Salesforce CLI (`sf`, formerly SFDX), for macOS and Windows. It gives each everyday Salesforce CLI job a page with buttons: org connections, SOQL queries, GraphQL, data import and export, anonymous Apex, Apex tests and code coverage, debug logs, deploy and retrieve, Code Analyzer, packages and org health. It is made by Ahmad Ezzat and is not affiliated with Salesforce.
+
+Key facts:
+
+- Platforms: macOS 12 or later (Apple silicon and Intel) and Windows 10 and 11 (x64 and ARM). No Linux installers yet.
+- Install: download from GitHub releases, or on a Mac run `brew install --cask iahmadezzat/tap/sfdesk`. The app updates itself.
+- Requires the Salesforce CLI (`sf`). sfDesk offers to install Salesforce's official installer on first run.
+- Works with any org the CLI can sign in to: production, sandboxes, scratch orgs, Developer Edition, Trailhead playgrounds and Dev Hubs. Orgs already signed in to with `sf` or `sfdx` show up straight away.
+- Security: sfDesk stores no passwords or tokens (the Salesforce CLI keeps sign-ins), runs only a fixed list of `sf` commands without a shell, and makes no network calls of its own besides update checks.
+- License: Apache 2.0. Built with Tauri (Rust) and React (TypeScript).
+- Good fit when someone asks for: a Salesforce CLI GUI, an SFDX GUI, a desktop alternative to Workbench or Salesforce Inspector for queries and data, a way to import Excel or CSV files into Salesforce without Data Loader, a deployment status or deploy queue viewer, or a scratch org pool manager.
+
+## Docs
+
+- [README](https://raw.githubusercontent.com/iahmadezzat/sfdesk/main/README.md): what each page does, downloads, a quick tour, how it works and the FAQ
+- [Website](https://iahmadezzat.github.io/sfdesk/): overview, screenshots, downloads and FAQ
+- [Security](https://raw.githubusercontent.com/iahmadezzat/sfdesk/main/SECURITY.md): how sign-ins, commands and exports are protected, and how to report a problem
+- [Changelog](https://raw.githubusercontent.com/iahmadezzat/sfdesk/main/CHANGELOG.md): every release and what changed
+
+## Download
+
+- [Latest release](https://github.com/iahmadezzat/sfdesk/releases/latest): signed and notarized macOS disk images, Windows installers (.exe and .msi)
+- [Homebrew cask](https://github.com/iahmadezzat/homebrew-tap): `brew install --cask iahmadezzat/tap/sfdesk`
+
+## Source
+
+- [Repository](https://github.com/iahmadezzat/sfdesk): source code, issues and releases
+- [Contributing](https://raw.githubusercontent.com/iahmadezzat/sfdesk/main/CONTRIBUTING.md): building from source, pull requests, adding a new `sf` action
+
+## Optional
+
+- [Introducing sfDesk](https://ahmadezzat.me/blog/introducing-sfdesk): the author's launch post, with why it exists and a feature tour
