@@ -11,6 +11,7 @@ import type { Pool, PoolInput } from './pools';
 import type { ConfigInput, Project, ReportKind } from './analyzer';
 import type { CheckResult, ExportInput, FileInfo, Plan, SaveWhich } from './dataio';
 import type { Direction, Item } from './deploy';
+import type { UserShow } from './users';
 
 export type SaveKind = 'csv' | 'json' | 'log';
 
@@ -77,6 +78,22 @@ export interface Backend {
   usersFind(target: string, search: string): Promise<Ran>;
   traceSpecial(target: string): Promise<Ran>;
   codeFind(target: string, kind: 'class' | 'trigger', search: string): Promise<Ran>;
+  /** The Users page (src-tauri/src/users.rs). Users by name, username or email: `{users, more}`. */
+  usersSearch(target: string, search: string, show: UserShow): Promise<Ran>;
+  /** One user with their permission sets and recent logins: `{user, login, permsets, logins, errors}`. */
+  userDetail(target: string, userId: string): Promise<Ran>;
+  /** Permission sets and groups that can be assigned: `{items, errors}`. */
+  permsetsList(target: string): Promise<Ran>;
+  /** Assigns permission sets (0PS) and groups (0PG): `{done, failed}`. Production needs `confirmed` (see apexRun). */
+  permsetsAssign(target: string, userId: string, ids: string[], confirmed: string | null): Promise<Ran>;
+  /** Removes assignments (0Pa): `{done, failed}`. Production needs `confirmed`. */
+  permsetsRemove(target: string, ids: string[], confirmed: string | null): Promise<Ran>;
+  /** Freezes, unfreezes or unlocks a user. Production needs `confirmed`. */
+  userLoginSet(target: string, userId: string, change: 'freeze' | 'unfreeze' | 'unlock', confirmed: string | null): Promise<Ran>;
+  /** Resets a password: Salesforce emails a link, and returns a temporary password: `{password}`. Production needs `confirmed`. */
+  userPasswordReset(target: string, userId: string, confirmed: string | null): Promise<Ran>;
+  /** Opens the user's page in Setup, or logs in as them, in the browser. */
+  userOpen(target: string, userId: string, page: 'setup' | 'loginAs', privateWindow: boolean): Promise<Ran>;
   testClasses(target: string): Promise<Ran>;
   /** Starts a test run in the org; the result is its id. */
   testRun(target: string, classes: string[], all: boolean): Promise<Ran>;
@@ -495,6 +512,14 @@ async function tauriBackend(): Promise<Backend> {
     usersFind: (target, search) => invoke('users_find', { target, search }),
     traceSpecial: (target) => invoke('trace_special', { target }),
     codeFind: (target, kind, search) => invoke('code_find', { target, kind, search }),
+    usersSearch: (target, search, show) => invoke('users_search', { target, search, show }),
+    userDetail: (target, userId) => invoke('user_detail', { target, id: userId }),
+    permsetsList: (target) => invoke('permsets_list', { target }),
+    permsetsAssign: (target, userId, ids, confirmed) => invoke('permsets_assign', { target, user: userId, ids, confirmed }),
+    permsetsRemove: (target, ids, confirmed) => invoke('permsets_remove', { target, ids, confirmed }),
+    userLoginSet: (target, userId, change, confirmed) => invoke('user_login_set', { target, user: userId, change, confirmed }),
+    userPasswordReset: (target, userId, confirmed) => invoke('user_password_reset', { target, user: userId, confirmed }),
+    userOpen: (target, userId, page, privateWindow) => invoke('user_open', { target, user: userId, page, private: privateWindow }),
     testClasses: (target) => invoke('test_classes', { target }),
     testRun: (target, classes, all) => invoke('test_run', { target, classes, all }),
     testProgress: (target, runId) => invoke('test_progress', { target, runId }),

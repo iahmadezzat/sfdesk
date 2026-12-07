@@ -21,6 +21,7 @@ import { mockJobs, type MockJobs } from './mock-jobs';
 import { mockCoverageShift, mockLicenses, mockLimits, mockOverview, mockPackages, mockWallet } from './mock-orginfo';
 import { mockPools, poolSeedOrgs } from './mock-pools';
 import { mockSandboxes } from './mock-sandboxes';
+import { mockUsersCalls } from './mock-users';
 import { runLine } from './analyzer';
 import { shellArg } from './shell';
 import { mockBuildList, mockBuildReport, mockInstallReport, mockPackageList, mockPromote, mockStartBuild, mockStartInstall, mockVersions } from './mock-packages';
@@ -848,6 +849,15 @@ export function mockBackend(): Backend {
     ...mockSnippets(),
     ...pools.calls,
     ...sandboxes,
+    ...mockUsersCalls({
+      signedIn: (target) => {
+        needCli();
+        return signedIn(target);
+      },
+      productionCheck: (o, confirmed, message) => productionCheck(o as MockOrg, confirmed, message),
+      ran,
+      fail,
+    }),
 
     homeDir: async () => MOCK_HOME,
     async pickFolder() {
