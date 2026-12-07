@@ -254,6 +254,16 @@ export function mockBackend(): Backend {
     return { other: [], sandboxes: non.filter((o) => o.isSandbox), nonScratchOrgs: non, devHubs: non.filter((o) => o.isDevHub), scratchOrgs: scr };
   };
 
+  const { userRecord, userSave, ...userCalls } = mockUsersCalls({
+    signedIn: (target) => {
+      needCli();
+      return signedIn(target);
+    },
+    productionCheck: (o, confirmed, message) => productionCheck(o as MockOrg, confirmed, message),
+    ran,
+    fail,
+  });
+
   return {
     native: false,
     appVersion: async () => appVersion,
@@ -548,7 +558,9 @@ export function mockBackend(): Backend {
       const ms = 350 + Math.round(Math.random() * 400);
       await wait(ms);
       touch(o);
-      return { command: cmd, ms, result: mockGetRecord(object, id, tooling, deletedOf(o), editsOf(o)) };
+      // The Users page's people are User records too.
+      const user = !tooling && object.toLowerCase() === 'user' ? userRecord(target, id) : null;
+      return { command: cmd, ms, result: user ?? mockGetRecord(object, id, tooling, deletedOf(o), editsOf(o)) };
     },
     async recordUpdate(target, object, id, values, lookups, confirmed) {
       needCli();
@@ -556,7 +568,7 @@ export function mockBackend(): Backend {
       await productionCheck(o, confirmed, 'This is a production org. Changes are saved for real there.');
       const ms = 500 + Math.round(Math.random() * 500);
       await wait(ms);
-      const result = mockUpdateRecord(object, id, values, lookups, deletedOf(o), editsOf(o));
+      const result = (object.toLowerCase() === 'user' ? userSave(target, id, values) : null) ?? mockUpdateRecord(object, id, values, lookups, deletedOf(o), editsOf(o));
       touch(o);
       return { command: `sf api request rest services/data/v68.0/sobjects/${object}/${id} --method PATCH --body @record.json --target-org ${target} --json`, ms, result };
     },
@@ -850,15 +862,7 @@ export function mockBackend(): Backend {
     ...mockSnippets(),
     ...pools.calls,
     ...sandboxes,
-    ...mockUsersCalls({
-      signedIn: (target) => {
-        needCli();
-        return signedIn(target);
-      },
-      productionCheck: (o, confirmed, message) => productionCheck(o as MockOrg, confirmed, message),
-      ran,
-      fail,
-    }),
+    ...userCalls,
 
     homeDir: async () => MOCK_HOME,
     async pickFolder() {

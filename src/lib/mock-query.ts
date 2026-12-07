@@ -43,7 +43,8 @@ const DATA_FIELDS: Record<string, F[]> = {
   User: [
     ['Name', 'string'], ['Username', 'string'], ['FirstName', 'string'], ['LastName', 'string'], ['Email', 'email'], ['Alias', 'string'], ['IsActive', 'boolean'],
     ['ProfileId', 'reference', 'Profile', 'Profile'], ['UserRoleId', 'reference', 'UserRole', 'UserRole'], ['ManagerId', 'reference', 'User', 'Manager'],
-    ['TimeZoneSidKey', 'picklist'], ['LastLoginDate', 'datetime'], ...AUDIT,
+    ['Title', 'string'], ['Department', 'string'], ['Phone', 'phone'], ['FederationIdentifier', 'string'],
+    ['TimeZoneSidKey', 'picklist'], ['LocaleSidKey', 'picklist'], ['LanguageLocaleKey', 'picklist'], ['LastLoginDate', 'datetime'], ...AUDIT,
   ],
   Task: [
     ['Subject', 'string'], ['Status', 'picklist'], ['Priority', 'picklist'], ['ActivityDate', 'date'], ['WhoId', 'reference', 'Contact', 'Who'], ['WhatId', 'reference', 'Account', 'What'],
@@ -63,6 +64,9 @@ const DATA_FIELDS: Record<string, F[]> = {
 
 /** Describe details beyond the defaults, for the Schema page: formulas, help text, external IDs… */
 const EXTRA: Record<string, Partial<FieldInfo>> = {
+  // A user's name comes from their first and last names.
+  'User.Name': { createable: false, updateable: false },
+  'User.LastLoginDate': { createable: false, updateable: false },
   'Account.ERP_Id__c': { label: 'ERP ID', length: 40, externalId: true, unique: true, inlineHelpText: 'The customer number in the ERP. Integrations upsert accounts on it.' },
   'Account.CustomerPriority__c': { label: 'Customer Priority', inlineHelpText: 'How quickly support answers this customer. High means within an hour.' },
   'Account.SLA__c': { label: 'SLA', inlineHelpText: 'The support plan the customer pays for.', picklistDefault: 'Silver' },
@@ -167,7 +171,9 @@ const PICK: Record<string, string[]> = {
   Region__c: ['EMEA', 'APAC', 'AMER'],
   Sub_Region__c: ['Western Europe', 'Middle East', 'Africa', 'East Asia', 'Oceania', 'North America', 'Latin America'],
   Status__c: ['Draft', 'Sent', 'Paid', 'Overdue'],
-  TimeZoneSidKey: ['Europe/Paris', 'America/Los_Angeles', 'Asia/Tokyo', 'Africa/Cairo'],
+  TimeZoneSidKey: ['Africa/Cairo', 'Africa/Casablanca', 'America/Los_Angeles', 'America/Sao_Paulo', 'Asia/Tokyo', 'Europe/Berlin', 'Europe/Paris'],
+  LocaleSidKey: ['de_DE', 'en_GB', 'en_US', 'fr_FR', 'ja_JP'],
+  LanguageLocaleKey: ['de', 'en_US', 'fr', 'ja'],
   ManageableState: ['unmanaged', 'installed'],
   Location: ['Monitoring', 'SystemLog'],
   TableEnumOrId: ['Account', 'Opportunity', 'Case', 'Lead'],

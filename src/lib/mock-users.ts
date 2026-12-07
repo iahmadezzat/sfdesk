@@ -5,6 +5,7 @@
 // Edition orgs get a handful. Changes made on the page last until reload.
 
 import type { Backend } from './backend';
+import { sfId } from './mock-query';
 import type { Ran } from './types';
 import type { UserShow } from './users';
 
@@ -203,9 +204,21 @@ const DEVICES: Record<string, { app: string; browser: string; platform: string; 
   api: { app: 'Salesforce CLI', browser: 'Unknown', platform: 'Unknown', type: 'Remote Access 2.0', ip: '198.51.100.12' },
 };
 
-type UserCalls = Pick<Backend, 'usersSearch' | 'userDetail' | 'permsetsList' | 'permsetsAssign' | 'permsetsRemove' | 'userLoginSet' | 'userPasswordReset' | 'userOpen'>;
+type UserCalls = Pick<Backend, 'usersSearch' | 'usersCounts' | 'userDetail' | 'permsetsList' | 'permsetsAssign' | 'permsetsRemove' | 'userLoginSet' | 'userPasswordReset' | 'userOpen'>;
 
-export function mockUsersCalls(host: Host): UserCalls {
+/** A Users-page user as a User record, for the record panel, and saving changes to it. */
+interface UserRecords {
+  /** The user's record, or null when the id isn't one of the Users page's people. */
+  userRecord(target: string, id: string): Record<string, unknown> | null;
+  /** Saves changed fields, as `recordUpdate` returns it, or null when the id isn't one of them. */
+  userSave(target: string, id: string, values: Record<string, unknown>): { saved: boolean; errors: { message: string; code: string; fields: string[] }[] } | null;
+}
+
+const PROFILES = ['System Administrator', 'Standard User', 'Sales User', 'Sales Manager', 'Marketing User', 'Read Only', 'Integration', 'Partner Community User', 'Analytics Cloud Integration User'];
+const ROLES = ['CEO', 'VP Sales', 'Sales Manager, West', 'Sales Rep, West', 'Marketing', 'Finance', 'Support'];
+const refId = (object: string, list: string[], name: string | null) => (name === null ? null : sfId(object, Math.max(0, list.indexOf(name)) + 1));
+
+export function mockUsersCalls(host: Host): UserCalls & UserRecords {
   const byOrg = new Map<string, MockUser[]>();
   const usersOf = (o: ReturnType<Host['signedIn']>) => {
     if (!byOrg.has(o.username)) byOrg.set(o.username, seedFor(o));
@@ -241,6 +254,83 @@ export function mockUsersCalls(host: Host): UserCalls {
         .sort((a, b) => a.name.localeCompare(b.name))
         .map(row);
       return host.ran(`sf data query --query "SELECT Id, Name, Username, Email, IsActive, UserType, Profile.Name, UserRole.Name, LastLoginDate FROM User …" --target-org ${target} --json`, 650, { users, more: false });
+    },
+
+    async usersCounts(target) {
+      const o = host.signedIn(target);
+      const all = usersOf(o);
+      const active = all.filter((u) => u.active).length;
+      return host.ran(`sf data query --query "SELECT IsActive, COUNT(Id) n FROM User GROUP BY IsActive" --target-org ${target} --json`, 500, {
+        active,
+        inactive: all.length - active,
+        all: all.length,
+        frozen: all.filter((u) => u.frozen).length,
+      });
+    },
+
+    userRecord(target, id) {
+      const o = host.signedIn(target);
+      const u = usersOf(o).find((x) => x.id.slice(0, 15) === id.slice(0, 15));
+      if (!u) return null;
+      const space = u.name.lastIndexOf(' ');
+      const manager = u.manager ? (usersOf(o).find((x) => x.name === u.manager)?.id ?? null) : null;
+      return {
+        attributes: { type: 'User', url: `/services/data/v68.0/sobjects/User/${u.id}` },
+        Id: u.id,
+        Name: u.name,
+        Username: u.username,
+        FirstName: space > 0 ? u.name.slice(0, space) : null,
+        LastName: space > 0 ? u.name.slice(space + 1) : u.name,
+        Email: u.email,
+        Alias: u.alias,
+        IsActive: u.active,
+        ProfileId: refId('Profile', PROFILES, u.profile),
+        UserRoleId: refId('UserRole', ROLES, u.role),
+        ManagerId: manager,
+        Title: u.title,
+        Department: u.department,
+        Phone: null,
+        FederationIdentifier: u.federationId,
+        TimeZoneSidKey: u.timeZone,
+        LocaleSidKey: u.locale,
+        LanguageLocaleKey: u.locale.startsWith('fr') ? 'fr' : u.locale.startsWith('de') ? 'de' : u.locale.startsWith('ja') ? 'ja' : 'en_US',
+        LastLoginDate: u.lastLogin === null ? null : at(u.lastLogin),
+        CreatedDate: at(u.created),
+        CreatedById: usersOf(o)[0].id,
+        LastModifiedDate: at(Math.min(u.created, 30 * DAY_H)),
+        LastModifiedById: usersOf(o)[0].id,
+        SystemModstamp: at(Math.min(u.created, 30 * DAY_H)),
+      };
+    },
+
+    userSave(target, id, values) {
+      const o = host.signedIn(target);
+      const u = usersOf(o).find((x) => x.id.slice(0, 15) === id.slice(0, 15));
+      if (!u) return null;
+      const str = (k: string) => (typeof values[k] === 'string' ? (values[k] as string).trim() : values[k] === null ? '' : undefined);
+      const errors: { message: string; code: string; fields: string[] }[] = [];
+      const username = str('Username');
+      if (username !== undefined && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(username)) errors.push({ message: 'Username must be in the form of an email address (for example, john@acme.com)', code: 'INVALID_NEW_VALUE', fields: ['Username'] });
+      else if (username !== undefined && usersOf(o).some((x) => x !== u && x.username.toLowerCase() === username.toLowerCase())) errors.push({ message: 'Duplicate Username.<br>The username already exists in this or another Salesforce organization. Usernames must be unique across all Salesforce organizations.', code: 'DUPLICATE_USERNAME', fields: ['Username'] });
+      const email = str('Email');
+      if (email !== undefined && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) errors.push({ message: 'Email: invalid email address: ' + email, code: 'INVALID_EMAIL_ADDRESS', fields: ['Email'] });
+      if (str('LastName') === '') errors.push({ message: 'Required fields are missing: [LastName]', code: 'REQUIRED_FIELD_MISSING', fields: ['LastName'] });
+      if (values.IsActive === false && u.username === o.username) errors.push({ message: 'You cannot deactivate yourself.', code: 'FIELD_INTEGRITY_EXCEPTION', fields: ['IsActive'] });
+      if (errors.length) return { saved: false, errors };
+      const space = u.name.lastIndexOf(' ');
+      const first = str('FirstName') ?? (space > 0 ? u.name.slice(0, space) : '');
+      const last = str('LastName') ?? (space > 0 ? u.name.slice(space + 1) : u.name);
+      if ('FirstName' in values || 'LastName' in values) u.name = [first, last].filter(Boolean).join(' ');
+      if (username !== undefined) u.username = username;
+      if (email !== undefined) u.email = email;
+      if (str('Alias') !== undefined) u.alias = str('Alias') as string;
+      if (typeof values.IsActive === 'boolean') u.active = values.IsActive;
+      if ('Title' in values) u.title = str('Title') || null;
+      if ('Department' in values) u.department = str('Department') || null;
+      if ('FederationIdentifier' in values) u.federationId = str('FederationIdentifier') || null;
+      if (str('TimeZoneSidKey')) u.timeZone = str('TimeZoneSidKey') as string;
+      if (str('LocaleSidKey')) u.locale = str('LocaleSidKey') as string;
+      return { saved: true, errors: [] };
     },
 
     async userDetail(target, id) {

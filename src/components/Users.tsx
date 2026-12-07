@@ -4,7 +4,7 @@
 // unfreeze or unlock them, and log in as them. Changes on production ask first,
 // once per session, as record saves do. The core is src-tauri/src/users.rs.
 
-import { ArrowLeft, Check, Copy, Ellipsis, KeyRound, LockOpen, LogIn, Plus, RefreshCw, Snowflake, Sun, Users as UsersIcon, X } from 'lucide-react';
+import { ArrowLeft, Check, Copy, Ellipsis, KeyRound, LockOpen, LogIn, Pencil, Plus, RefreshCw, Snowflake, Sun, Users as UsersIcon, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import {
   STATE_LABEL,
@@ -21,6 +21,7 @@ import {
   kindLabel,
   lastLoginText,
   loginOk,
+  normalizeCounts,
   normalizeDetail,
   normalizeGrantable,
   normalizeUserList,
@@ -31,6 +32,7 @@ import {
   type Assignment,
   type GrantKind,
   type Grantable,
+  type UserCounts,
   type UserDetail,
   type UserList,
   type UserRow,
@@ -43,6 +45,7 @@ import { useWidth } from './AnalyzerResults';
 import { Footer, Modal, Note } from './Dialogs';
 import { ErrorAlert, MenuButton, NoConnection, PageShell, RunError, needsSignIn, useCopy, useRemembered } from './Page';
 import { Badge, SearchField, Tabs } from './Panels';
+import { PANEL_WIDTH, RecordViewer, useRoomFor, type Viewing } from './RecordViewer';
 import { CloseButton, CmdLine, IconButton, PrimaryButton, SecondaryButton, Spinner } from './ui';
 
 type Tab = 'permsets' | 'logins' | 'details';
@@ -58,6 +61,18 @@ function loadPrefs(raw: unknown): Prefs {
     show: USER_SHOWS.includes(r.show as UserShow) ? (r.show as UserShow) : 'active',
     tab: r.tab === 'logins' || r.tab === 'details' ? r.tab : 'permsets',
   };
+}
+
+/** Room for the list, a user and the record panel side by side; with less, the panel covers the page. */
+const VIEWER_ROOM = 900 + PANEL_WIDTH;
+
+/** The lists kept for tabs and searches, newest last, at most 12; `keep` always stays. */
+function keepLists(byKey: Record<string, UserList>, keep: string): Record<string, UserList> {
+  const keys = Object.keys(byKey).filter((k) => k !== keep);
+  const out: Record<string, UserList> = {};
+  for (const k of keys.slice(-11)) out[k] = byKey[k];
+  out[keep] = byKey[keep];
+  return out;
 }
 
 const SHOW_LABEL: Record<UserShow, string> = { active: 'Active', frozen: 'Frozen', inactive: 'Inactive', all: 'All' };
@@ -76,16 +91,24 @@ export function UsersView({ visible }: { visible: boolean }) {
   whoRef.current = who;
   const [prefs, savePrefs] = useRemembered<Prefs>('sfdesk.users', loadPrefs);
   const [search, setSearch] = useState('');
-  const [list, setList] = useState<{ org: string; key: string; data: UserList } | null>(null);
-  const [listError, setListError] = useState<{ org: string; error: unknown } | null>(null);
-  const [listBusy, setListBusy] = useState(false);
+  // Each tab and search keeps its own list, so a tab never shows another tab's users while it loads.
+  const [lists, setLists] = useState<{ org: string; byKey: Record<string, UserList> } | null>(null);
+  const [listError, setListError] = useState<{ org: string; key: string; error: unknown } | null>(null);
+  const [listBusy, setListBusy] = useState<string | null>(null);
+  const loadedFor = useRef<string | null>(null);
   const [picked, setPicked] = useState<{ org: string; id: string } | null>(null);
   const [detail, setDetail] = useState<{ org: string; id: string; data: UserDetail } | null>(null);
   const [detailError, setDetailError] = useState<{ org: string; id: string; error: unknown } | null>(null);
   const [detailBusy, setDetailBusy] = useState<string | null>(null);
   const [detailOnly, setDetailOnly] = useState(false);
+  const [counts, setCounts] = useState<{ org: string; data: UserCounts } | null>(null);
+  const countsFailed = useRef<string | null>(null);
+  const [viewing, setViewing] = useState<Viewing | null>(null);
+  const viewSeq = useRef(0);
   const [pageRef, width] = useWidth();
   const wide = width >= 860;
+  const shell = useRef<HTMLSpanElement | null>(null);
+  const viewBeside = useRoomFor(shell, VIEWER_ROOM, !!viewing);
 
   const key = `${prefs.show}\u0000${search.trim()}`;
   const loadList = useCallback(
@@ -93,16 +116,17 @@ export function UsersView({ visible }: { visible: boolean }) {
       if (!org) return;
       const me = org.username;
       const k = `${prefs.show}\u0000${search.trim()}`;
-      setListBusy(true);
+      setListBusy(k);
       try {
         const r = await act.tool(org, usersCmd.search(org.target), (b, target) => b.usersSearch(target, search.trim(), prefs.show), quiet);
         if (whoRef.current !== me) return;
-        setList({ org: me, key: k, data: normalizeUserList(r.result) });
-        setListError(null);
+        const data = normalizeUserList(r.result);
+        setLists((l) => ({ org: me, byKey: keepLists({ ...(l && l.org === me ? l.byKey : {}), [k]: data }, k) }));
+        setListError((e) => (e && e.key === k ? null : e));
       } catch (e) {
-        if (whoRef.current === me) setListError({ org: me, error: e });
+        if (whoRef.current === me) setListError({ org: me, key: k, error: e });
       } finally {
-        setListBusy(false);
+        setListBusy((b) => (b === k ? null : b));
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -110,13 +134,41 @@ export function UsersView({ visible }: { visible: boolean }) {
   );
 
   // The list follows the search as it's typed, a moment after the last key.
+  // A tab already read shows at once and is read again behind it; coming back to the page reads nothing.
   useEffect(() => {
     if (!visible || !org) return;
-    if (list && list.org === who && list.key === key) return;
-    const timer = setTimeout(() => loadList(list?.org === who), search ? 350 : 0);
+    const at = `${who}\u0000${key}`;
+    if (loadedFor.current === at && lists?.org === who && lists.byKey[key]) return;
+    const timer = setTimeout(() => {
+      loadedFor.current = at;
+      loadList(lists?.org === who);
+    }, search ? 350 : 0);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible, who, key]);
+
+  // How many users each tab holds, in the whole org. Read in the background; the tabs just go without when it fails.
+  const loadCounts = useCallback(
+    async () => {
+      if (!org) return;
+      const me = org.username;
+      try {
+        const r = await act.tool(org, usersCmd.counts(org.target), (b, target) => b.usersCounts(target), true);
+        if (whoRef.current === me) setCounts({ org: me, data: normalizeCounts(r.result) });
+        if (countsFailed.current === me) countsFailed.current = null;
+      } catch {
+        // Nothing to show: the list itself says what's wrong. They're read again once the sign-in works.
+        countsFailed.current = me;
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [who],
+  );
+  useEffect(() => {
+    if (!visible || !org || counts?.org === who) return;
+    loadCounts();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible, who]);
 
   const loadDetail = useCallback(
     async (id: string, quiet = false) => {
@@ -129,10 +181,15 @@ export function UsersView({ visible }: { visible: boolean }) {
         const data = normalizeDetail(r.result);
         setDetail({ org: me, id, data });
         setDetailError(null);
-        // The list shows the same user's state: keep it in step.
-        setList((l) =>
+        // The lists show the same user's state: keep them in step.
+        setLists((l) =>
           l && l.org === me
-            ? { ...l, data: { ...l.data, users: l.data.users.map((u) => (sameId(u.id, id) ? { ...u, active: data.user.active, frozen: data.login?.frozen ?? u.frozen, locked: data.login?.locked ?? u.locked, lastLogin: data.user.lastLogin } : u)) } }
+            ? {
+                ...l,
+                byKey: Object.fromEntries(
+                  Object.entries(l.byKey).map(([k, list]) => [k, { ...list, users: list.users.map((u) => (sameId(u.id, id) ? { ...u, active: data.user.active, frozen: data.login?.frozen ?? u.frozen, locked: data.login?.locked ?? u.locked, lastLogin: data.user.lastLogin } : u)) }]),
+                ),
+              }
             : l,
         );
       } catch (e) {
@@ -145,7 +202,16 @@ export function UsersView({ visible }: { visible: boolean }) {
     [who],
   );
 
-  const users = list && list.org === who ? list.data.users : null;
+  // This tab's list. While a new search loads, the tab's last list stays, faded; another tab's never shows.
+  const own = lists && lists.org === who ? lists.byKey : null;
+  const exact = own?.[key] ?? null;
+  const lastShown = useRef<{ org: string; show: UserShow; data: UserList } | null>(null);
+  if (exact && who) lastShown.current = { org: who, show: prefs.show, data: exact };
+  const fallback = !exact && lastShown.current && lastShown.current.org === who && lastShown.current.show === prefs.show ? lastShown.current.data : null;
+  const shownList = exact ?? fallback;
+  const users = shownList?.users ?? null;
+  const fading = !exact && !!fallback;
+  const shownError = listError && listError.org === who && listError.key === key ? listError.error : null;
   const pickedId = picked && picked.org === who ? picked.id : null;
   const current = detail && detail.org === who && pickedId && sameId(detail.id, pickedId) ? detail.data : null;
   const currentError = detailError && detailError.org === who && pickedId && sameId(detailError.id, pickedId) ? detailError.error : null;
@@ -168,19 +234,34 @@ export function UsersView({ visible }: { visible: boolean }) {
   const status = org?.status;
   useEffect(() => {
     if (!visible || status !== 'connected') return;
-    if (listError && listError.org === who) loadList();
+    if (shownError) loadList();
+    if (countsFailed.current === who) loadCounts();
     if (pickedId && currentError) loadDetail(pickedId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status]);
 
+  // After a change, other tabs and searches may hold the user in the wrong place: they're read again when opened.
+  const forgetOtherLists = () => setLists((l) => (l && l.org === who ? { ...l, byKey: l.byKey[key] ? { [key]: l.byKey[key] } : {} } : l));
+
   const refresh = () => {
+    forgetOtherLists();
     loadList(true);
     if (pickedId) loadDetail(pickedId, true);
+    loadCounts();
   };
 
+  // The record panel edits every field of the picked user, as in Query. It closes with the connection, and follows the picked user.
+  useEffect(() => setViewing(null), [who]);
+  const editUser = (id: string) => setViewing({ id, object: 'User', tooling: false, username: who ?? '', seq: ++viewSeq.current, edit: true });
+  useEffect(() => {
+    if (viewing && pickedId && !sameId(viewing.id, pickedId)) setViewing({ ...viewing, id: pickedId, seq: ++viewSeq.current });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pickedId]);
+  const shownCounts = counts && counts.org === who ? counts.data : null;
+
   const right = (
-    <IconButton label="Refresh" onClick={refresh} disabled={listBusy} style={{ width: 32, height: 32, border: t.btnBorder, background: t.btnBg }}>
-      {listBusy ? <Spinner size={14} /> : <RefreshCw size={15} strokeWidth={2} />}
+    <IconButton label="Refresh" onClick={refresh} disabled={listBusy !== null} style={{ width: 32, height: 32, border: t.btnBorder, background: t.btnBg }}>
+      {listBusy !== null ? <Spinner size={14} /> : <RefreshCw size={15} strokeWidth={2} />}
     </IconButton>
   );
 
@@ -193,20 +274,20 @@ export function UsersView({ visible }: { visible: boolean }) {
   }
 
   const listPane = (
-    <div style={{ flex: wide ? '0 0 320px' : '1 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column', borderRadius: t.cardRadius, border: `1px solid ${t.divider}`, overflow: 'hidden' }}>
+    <div style={{ flex: wide ? '0 0 360px' : '1 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column', borderRadius: t.cardRadius, border: `1px solid ${t.divider}`, overflow: 'hidden' }}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: 8, borderBottom: `1px solid ${t.divider}`, background: t.dlgFootSticky }}>
         <SearchField value={search} onChange={setSearch} placeholder="Search name, username or email" width="100%" />
-        <Tabs label="Show users" value={prefs.show} onChange={(show) => savePrefs({ show })} items={USER_SHOWS.map((k) => ({ key: k, label: SHOW_LABEL[k] }))} style={{ alignSelf: 'flex-start' }} />
+        <Tabs label="Show users" value={prefs.show} onChange={(show) => savePrefs({ show })} items={USER_SHOWS.map((k) => ({ key: k, label: SHOW_LABEL[k], count: shownCounts?.[k] ?? undefined }))} style={{ alignSelf: 'flex-start' }} />
       </div>
-      <div role="listbox" aria-label="Users" style={{ flex: '1 1 auto', minHeight: 0, overflow: 'auto' }}>
-        {listError && listError.org === who ? (
+      <div role="listbox" aria-label="Users" aria-busy={!exact || undefined} style={{ flex: '1 1 auto', minHeight: 0, overflow: 'auto', opacity: fading ? 0.5 : 1, transition: 'opacity 120ms' }}>
+        {shownError ? (
           <div style={{ padding: 10 }}>
-            <RunError error={listError.error} org={org} />
+            <RunError error={shownError} org={org} />
           </div>
         ) : !users ? (
           <span role="status" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: 14, fontSize: 12.5, color: t.text2 }}>
             <Spinner size={12} />
-            Reading {org.name}’s users…
+            {prefs.show === 'all' ? `Reading ${org.name}’s users…` : `Reading ${SHOW_LABEL[prefs.show].toLowerCase()} users…`}
           </span>
         ) : !users.length ? (
           <div style={{ padding: '28px 16px', textAlign: 'center', fontSize: 13, lineHeight: 1.5, color: t.text2 }}>{search.trim() ? 'No users match.' : prefs.show === 'frozen' ? 'Nobody is frozen.' : prefs.show === 'inactive' ? 'No inactive users.' : 'No users here.'}</div>
@@ -224,7 +305,7 @@ export function UsersView({ visible }: { visible: boolean }) {
           ))
         )}
       </div>
-      {users && list?.data.more && <div style={{ padding: '8px 12px', borderTop: `1px solid ${t.divider}`, fontSize: 12, color: t.text2 }}>The first {users.length} by name. Search to find others.</div>}
+      {users && shownList?.more && <div style={{ padding: '8px 12px', borderTop: `1px solid ${t.divider}`, fontSize: 12, color: t.text2 }}>The first {users.length} by name. Search to find others.</div>}
     </div>
   );
 
@@ -238,7 +319,12 @@ export function UsersView({ visible }: { visible: boolean }) {
         onBack={wide ? null : () => setDetailOnly(false)}
         tab={prefs.tab}
         onTab={(tab) => savePrefs({ tab })}
-        reload={() => loadDetail(pickedId, true)}
+        reload={() => {
+          forgetOtherLists();
+          loadDetail(pickedId, true);
+          loadCounts();
+        }}
+        onEdit={() => editUser(current.user.id)}
       />
     ) : (
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 10, padding: 16, borderRadius: t.cardRadius, border: `1px solid ${t.divider}` }}>
@@ -262,11 +348,26 @@ export function UsersView({ visible }: { visible: boolean }) {
   );
 
   return (
-    <PageShell visible={visible} title="Users" org={org} right={right}>
+    <PageShell visible={visible} title="Users" org={org} right={right} inset={viewing && viewBeside ? PANEL_WIDTH : 0}>
+      <span ref={shell} hidden />
       <div ref={pageRef} style={{ flex: '1 1 auto', minHeight: 0, display: 'flex', gap: 12, padding: '0 18px 14px' }}>
         {(wide || !detailOnly || !pickedId) && listPane}
         {(wide || (detailOnly && pickedId)) && <div style={{ flex: '1 1 0', minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column' }}>{detailPane}</div>}
       </div>
+      {viewing && (
+        <RecordViewer
+          org={org}
+          start={viewing}
+          overlay={!viewBeside}
+          onClose={() => setViewing(null)}
+          onSaved={() => {
+            forgetOtherLists();
+            loadList(true);
+            if (pickedId) loadDetail(pickedId, true);
+            loadCounts();
+          }}
+        />
+      )}
     </PageShell>
   );
 }
@@ -364,7 +465,7 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function UserPanel({ org, d, loading, onBack, tab, onTab, reload }: { org: Org; d: UserDetail; loading: boolean; onBack: (() => void) | null; tab: Tab; onTab: (t: Tab) => void; reload: () => void }) {
+function UserPanel({ org, d, loading, onBack, tab, onTab, reload, onEdit }: { org: Org; d: UserDetail; loading: boolean; onBack: (() => void) | null; tab: Tab; onTab: (t: Tab) => void; reload: () => void; /** Opens every field of the user in the record panel, to edit. */ onEdit: () => void }) {
   const { act } = useStore();
   const { t } = useUi();
   const copy = useCopy();
@@ -419,6 +520,10 @@ function UserPanel({ org, d, loading, onBack, tab, onTab, reload }: { org: Org; 
             </div>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+            <SecondaryButton onClick={onEdit} title="See and change every field of this user, as when you open a record in Query" style={{ height: 30 }}>
+              <Pencil size={14} strokeWidth={2} aria-hidden />
+              Edit
+            </SecondaryButton>
             <SecondaryButton onClick={() => open('loginAs', false)} disabled={!!can.loginAs || opening} title={loginTitle} style={{ height: 30 }}>
               {opening ? <Spinner size={13} /> : <LogIn size={14} strokeWidth={2} aria-hidden />}
               Log in as
@@ -478,6 +583,12 @@ function UserPanel({ org, d, loading, onBack, tab, onTab, reload }: { org: Org; 
           <PrimaryButton onClick={() => setDialog({ kind: 'assign' })} disabled={!d.permsets} style={{ height: 30 }}>
             <Plus size={15} strokeWidth={2.4} aria-hidden />
             Assign
+          </PrimaryButton>
+        )}
+        {tab === 'details' && (
+          <PrimaryButton onClick={onEdit} title="See and change every field of this user, as when you open a record in Query" style={{ height: 30 }}>
+            <Pencil size={14} strokeWidth={2.2} aria-hidden />
+            Edit fields
           </PrimaryButton>
         )}
       </div>

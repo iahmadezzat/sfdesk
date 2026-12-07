@@ -14,6 +14,7 @@ import {
   lastLoginText,
   loginOk,
   normalizeDetail,
+  normalizeCounts,
   normalizeGrantable,
   normalizeUserList,
   sameId,
@@ -53,6 +54,13 @@ const assignment = (o: Partial<Assignment>): Assignment => ({ id: '0Pa0000000000
 const grantable = (o: Partial<Grantable>): Grantable => ({ id: '0PS000000000001AAA', group: false, name: 'Sales', label: 'Sales', description: null, status: null, ...o });
 
 describe('normalizing what the core returns', () => {
+  it('reads the tab counts and leaves out the ones that could not be read', () => {
+    expect(normalizeCounts({ active: 42, inactive: 7, all: 49, frozen: 2 })).toEqual({ active: 42, inactive: 7, all: 49, frozen: 2 });
+    expect(normalizeCounts({ active: 3, inactive: 0, all: 3, frozen: null })).toEqual({ active: 3, inactive: 0, all: 3, frozen: null });
+    expect(normalizeCounts({ active: '3', inactive: -1, all: Number.NaN })).toEqual({ active: null, inactive: null, all: null, frozen: null });
+    expect(normalizeCounts(null)).toEqual({ active: null, inactive: null, all: null, frozen: null });
+  });
+
   it('keeps users with an id and reads the flags strictly', () => {
     const list = normalizeUserList({
       users: [
@@ -274,5 +282,10 @@ describe('shown commands', () => {
   it('shows the REST calls with the connection’s API path', () => {
     expect(usersCmd.reset('acme', 'services/data/v66.0', '005A')).toContain('services/data/v66.0/sobjects/User/005A/password --method DELETE');
     expect(usersCmd.remove('acme', 'services/data/v66.0', ['0PaA', '0PaB'])).toContain('ids=0PaA,0PaB&allOrNone=false');
+  });
+
+  it('shows the count query', () => {
+    expect(usersCmd.counts('acme')).toContain('GROUP BY IsActive');
+    expect(usersCmd.counts('acme')).toMatch(/--target-org acme --json$/);
   });
 });

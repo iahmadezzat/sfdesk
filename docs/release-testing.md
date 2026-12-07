@@ -199,7 +199,11 @@ Needs two published releases, N and N+1.
   match each org's own tabs and Setup. An org whose sign-in expired shows one
   message with Sign in again, and the comparison fills in after signing in.
 - [ ] Users: in a sandbox, search by name, username and email, and check the
-  Active, Frozen and Inactive lists against Setup → Users. Assign two
+  Active, Frozen and Inactive lists against Setup → Users, and the count on
+  each tab (All is active plus inactive). Edit a test user: the panel opens
+  ready to change every field; change the title and time zone, review and
+  save, and the list, details and counts update. Deactivating a user moves
+  them from Active to Inactive in the counts. Assign two
   permission sets and a group at once, then one the user's license doesn't
   allow: the rest still go on and the refused one says why. Remove one. Freeze
   and unfreeze a user and check Setup. Lock a test user out with wrong

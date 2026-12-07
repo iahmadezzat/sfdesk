@@ -32,6 +32,8 @@ export interface Viewing extends RecordRef {
   /** The connection the results came from. */
   username: string;
   seq: number;
+  /** Start editing as soon as the record is in, when it can be edited. */
+  edit?: boolean;
 }
 
 // Kept for the session, per connection and API: which object each key prefix
@@ -126,7 +128,7 @@ function orgLabel(p: ProductionOrg): string {
 
 const plural = (n: number, one: string, many: string) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 
-export function RecordViewer({ org, start, overlay, onClose }: { org: Org; start: Viewing; overlay: boolean; onClose: () => void }) {
+export function RecordViewer({ org, start, overlay, onClose, onSaved }: { org: Org; start: Viewing; overlay: boolean; onClose: () => void; /** After a save, so the page that opened it can read the record again. */ onSaved?: () => void }) {
   const { s, act } = useStore();
   const { t, mac, tone, switchStyle } = useUi();
   const copy = useCopy();
@@ -175,9 +177,12 @@ export function RecordViewer({ org, start, overlay, onClose }: { org: Org; start
 
   // A new click in the results shows that record, unless there are changes to keep.
   const lastSeq = useRef(start.seq);
+  /** Set while the panel was opened to edit and the record isn't in yet. */
+  const editWhenReady = useRef(!!start.edit);
   useEffect(() => {
     if (start.seq === lastSeq.current) return;
     lastSeq.current = start.seq;
+    editWhenReady.current = !!start.edit && !dirty;
     if (dirty) setPending(start);
     else go(start);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -234,6 +239,12 @@ export function RecordViewer({ org, start, overlay, onClose }: { org: Org; start
   const editable = !!ready && !ready.tooling && ready.object.updateable !== false && ready.object.fields.some((f) => editKind(f));
   const editHint = !ready ? undefined : ready.tooling ? 'Tooling API records are read-only here' : ready.object.updateable === false ? `You can’t edit ${objectLabel ?? ready.object.name} records` : !editable ? 'None of these fields can be changed' : undefined;
   const changed = useMemo(() => new Set(changes.map((c) => c.field.name)), [changes]);
+  useEffect(() => {
+    if (!ready || !editWhenReady.current) return;
+    editWhenReady.current = false;
+    if (editable && stack.length === 1) setEditing(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready]);
 
   const onDraft = useCallback((name: string, value: Draft) => {
     setDrafts((d) => ({ ...d, [name]: value }));
@@ -258,7 +269,11 @@ export function RecordViewer({ org, start, overlay, onClose }: { org: Org; start
     setPending(null);
     stopEditing();
     if (next === 'close') onClose();
-    else if (next) go(next);
+    else if (next) {
+      // The record waiting for the discard opens the way it was asked for.
+      editWhenReady.current = !!next.edit;
+      go(next);
+    }
   };
   const onKeyDown = (e: ReactKeyboardEvent) => {
     if (e.key !== 'Escape' || review || e.defaultPrevented) return;
@@ -304,6 +319,7 @@ export function RecordViewer({ org, start, overlay, onClose }: { org: Org; start
         stopEditing();
         act.toast(`Saved ${n === 1 ? 'the change' : `${n} changes`} to ${recordTitle(ready.object.fields, { ...ready.record, ...values }, id)}`);
         setReloads((x) => x + 1);
+        onSaved?.();
       } else {
         const placed = placeErrors(out.errors.length ? out.errors : [{ message: 'Salesforce didn’t save the record.', code: null, fields: [] }], ready.object.fields);
         setServer(placed);
