@@ -89,7 +89,7 @@ pub fn check_class_name(n: &str) -> R<String> {
 /// Every sandbox of the production org, with its settings.
 const INFO: &str =
     "SELECT Id, SandboxName, LicenseType, Description, AutoActivate, ApexClassId, SourceId, \
-                    HistoryDays, CopyChatter, CreatedDate FROM SandboxInfo LIMIT 2000";
+                    HistoryDays, CopyChatter, TemplateId, CreatedDate FROM SandboxInfo LIMIT 2000";
 /// The bare minimum, for an org that refuses a field above.
 const INFO_MIN: &str =
     "SELECT Id, SandboxName, LicenseType, Description FROM SandboxInfo LIMIT 2000";
@@ -134,6 +134,7 @@ pub fn info_row(r: &Value) -> Value {
         "sourceId": text(r, "SourceId"),
         "historyDays": num(r, "HistoryDays"),
         "copyChatter": flag(r, "CopyChatter"),
+        "templateId": text(r, "TemplateId"),
         "created": text(r, "CreatedDate"),
     })
 }
@@ -173,6 +174,66 @@ pub async fn sandbox_list(state: State<'_, AppState>, target: String) -> R<Ran> 
             "sandboxes": infos.iter().map(info_row).collect::<Vec<_>>(),
             "copies": copies.iter().map(copy_row).collect::<Vec<_>>(),
         }),
+    ))
+}
+
+/// Sandbox templates (Setup → Sandboxes → Sandbox Templates) are PartitionLevelScheme
+/// records, which SandboxInfo.TemplateId points to. Salesforce doesn't document
+/// reading them, so `sandbox_templates` tries the Tooling API, then the data API.
+const TEMPLATES: &str =
+    "SELECT Id, Name, Description FROM PartitionLevelScheme ORDER BY Name LIMIT 500";
+const TEMPLATES_MIN: &str = "SELECT Id, Name FROM PartitionLevelScheme ORDER BY Name LIMIT 500";
+
+pub fn template_row(r: &Value) -> Value {
+    json!({
+        "id": text(r, "Id"),
+        "name": text(r, "Name"),
+        "description": text(r, "Description"),
+    })
+}
+
+/// Reads templates with one API: with their descriptions, or without when
+/// Salesforce refuses that field.
+async fn templates_with(s: &Sf, target: &str, tooling: bool) -> R<(Vec<Value>, &'static str)> {
+    match query(s, target, TEMPLATES, tooling, QUICK).await {
+        Err(SfError::Command { message, .. })
+            if message.to_ascii_lowercase().contains("description") =>
+        {
+            Ok((
+                query(s, target, TEMPLATES_MIN, tooling, QUICK).await?,
+                TEMPLATES_MIN,
+            ))
+        }
+        other => Ok((other?, TEMPLATES)),
+    }
+}
+
+/// The production org's sandbox templates, for Partial Copy and Full sandboxes.
+/// Only reads. When Salesforce won't list them, the result says so
+/// (`listed: false`) instead of failing, and the page asks for an ID.
+#[tauri::command]
+pub async fn sandbox_templates(state: State<'_, AppState>, target: String) -> R<Ran> {
+    let t = sf::check_target(&target)?;
+    let s = get_sf(&state).await?;
+    let started = Instant::now();
+    let mut refused = String::new();
+    for tooling in [true, false] {
+        match templates_with(&s, &t, tooling).await {
+            Ok((rows, soql)) => {
+                return Ok(ran(
+                    shown_query(&t, soql, tooling),
+                    started,
+                    json!({ "listed": true, "templates": rows.iter().map(template_row).collect::<Vec<_>>() }),
+                ))
+            }
+            Err(SfError::Command { message, .. }) => refused = message,
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(ran(
+        shown_query(&t, TEMPLATES, true),
+        started,
+        json!({ "listed": false, "templates": [], "message": refused }),
     ))
 }
 
@@ -756,10 +817,11 @@ mod tests {
             "attributes": {"type": "SandboxInfo"},
             "Id": "0GQ5j000000AbCdGAK", "SandboxName": "UAT", "LicenseType": "PARTIAL",
             "Description": "Testing", "AutoActivate": true, "HistoryDays": 0, "CopyChatter": false,
-            "CreatedDate": "2026-01-02T03:04:05.000+0000"
+            "TemplateId": "1ps5j000000AbCdAAK", "CreatedDate": "2026-01-02T03:04:05.000+0000"
         });
         let row = info_row(&info);
         assert_eq!(row["name"], "UAT");
+        assert_eq!(row["templateId"], "1ps5j000000AbCdAAK");
         assert_eq!(row["type"], "PARTIAL");
         assert_eq!(row["autoActivate"], true);
         assert_eq!(row["apexClassId"], Value::Null);
@@ -773,6 +835,20 @@ mod tests {
         assert_eq!(row["progress"], 45);
         assert_eq!(row["status"], "Processing");
         assert_eq!(row["orgId"], Value::Null);
+    }
+
+    #[test]
+    fn reads_templates() {
+        let row = template_row(&json!({
+            "attributes": {"type": "PartitionLevelScheme"},
+            "Id": "1ps5j000000AbCdAAK", "Name": "Sales data", "Description": "Accounts and opportunities"
+        }));
+        assert_eq!(
+            row,
+            json!({ "id": "1ps5j000000AbCdAAK", "name": "Sales data", "description": "Accounts and opportunities" })
+        );
+        let bare = template_row(&json!({ "Id": "1ps5j000000AbCeAAK", "Name": "Cases" }));
+        assert_eq!(bare["description"], Value::Null);
     }
 
     #[test]

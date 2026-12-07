@@ -107,7 +107,8 @@ export function mockBackend(): Backend {
   let orgs: MockOrg[] = p.get('empty') ? [] : seed();
   let settings: Settings = {
     ...DEFAULT_SETTINGS,
-    activeUsername: orgs.length ? 'admin@acme.example' : null,
+    // ?active=acme-full starts with that connection active (by alias or username).
+    activeUsername: orgs.length ? (orgs.find((o) => o.alias === p.get('active') || o.username === p.get('active'))?.username ?? 'admin@acme.example') : null,
     theme: (p.get('theme') as Settings['theme']) || DEFAULT_SETTINGS.theme,
     accent: (p.get('accent') as Settings['accent']) || DEFAULT_SETTINGS.accent,
     showCommands: p.get('cmds') === '1',

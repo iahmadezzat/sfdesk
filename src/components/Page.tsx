@@ -2,7 +2,9 @@
 // Query, GraphQL and Anonymous Apex.
 
 import { ArrowDown, ArrowUp, ChevronDown, ExternalLink, FolderOpen, Play, Search, Square, TriangleAlert, X, type LucideIcon } from 'lucide-react';
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
+import { dropSpot } from '../lib/menu';
 import { KINDS } from '../lib/orgs';
 import { isRecordId, jsonText, keyRange, recordsJson, rowsJson } from '../lib/records';
 import { cellText, resultName, sortRows, toCsv, toTsv, type Cell } from '../lib/soql';
@@ -205,6 +207,8 @@ export interface MenuItem {
   label: string;
   onPick: () => void;
   disabled?: boolean;
+  /** Deletes or removes something: shown in red, after a line. */
+  danger?: boolean;
 }
 
 /** Items under a small heading, like "37 matching rows" and "All 1,240 rows". */
@@ -223,20 +227,45 @@ export function MenuButton({ Icon, label, items, groups, iconOnly }: { Icon: Luc
   const sections: MenuGroup[] = groups ?? [{ label: '', items: items ?? [] }];
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLSpanElement | null>(null);
+  const menu = useRef<HTMLDivElement | null>(null);
+  const [spot, setSpot] = useState<{ left: number; top: number } | null>(null);
   const id = useId();
   const close = (refocus: boolean) => {
     setOpen(false);
     if (refocus) box.current?.querySelector<HTMLButtonElement>('button')?.focus();
   };
+  // The menu sits on top of the page, so a scrolling list can't cut it off, and it
+  // opens above the button when there's no room under it.
+  useLayoutEffect(() => {
+    if (!open) return setSpot(null);
+    const button = box.current?.querySelector('button')?.getBoundingClientRect();
+    const el = menu.current;
+    if (button && el) setSpot(dropSpot(button, el.offsetWidth, el.offsetHeight, window.innerWidth, window.innerHeight));
+  }, [open]);
+  const placed = spot !== null;
   useEffect(() => {
     if (!open) return;
-    box.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
+    if (placed) menu.current?.querySelector<HTMLButtonElement>('[role="menuitem"]:not(:disabled)')?.focus();
     const away = (e: MouseEvent) => {
-      if (!box.current?.contains(e.target as Node)) setOpen(false);
+      const at = e.target as Node;
+      if (!box.current?.contains(at) && !menu.current?.contains(at)) setOpen(false);
     };
+    // Scrolling what's under it, or resizing the window, would leave it behind.
+    const moved = (e: Event) => {
+      if (!menu.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const gone = () => setOpen(false);
     document.addEventListener('mousedown', away);
-    return () => document.removeEventListener('mousedown', away);
-  }, [open]);
+    window.addEventListener('scroll', moved, true);
+    window.addEventListener('resize', gone);
+    window.addEventListener('blur', gone);
+    return () => {
+      document.removeEventListener('mousedown', away);
+      window.removeEventListener('scroll', moved, true);
+      window.removeEventListener('resize', gone);
+      window.removeEventListener('blur', gone);
+    };
+  }, [open, placed]);
   return (
     <span ref={box} style={{ position: 'relative', flex: '0 0 auto' }}>
       <SecondaryButton
@@ -264,55 +293,60 @@ export function MenuButton({ Icon, label, items, groups, iconOnly }: { Icon: Luc
           </>
         )}
       </SecondaryButton>
-      {open && (
-        <div
-          id={id}
-          role="menu"
-          aria-label={label}
-          onKeyDown={(e) => {
-            const list = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
-            const i = list.indexOf(document.activeElement as HTMLButtonElement);
-            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-              e.preventDefault();
-              list[(i + (e.key === 'ArrowDown' ? 1 : list.length - 1)) % list.length]?.focus();
-            }
-            if (e.key === 'Escape') {
-              e.stopPropagation();
-              close(true);
-            }
-            if (e.key === 'Tab') close(false);
-          }}
-          style={{ position: 'absolute', zIndex: 9, right: 0, top: 32, minWidth: 190, padding: 4, borderRadius: t.fieldRadius, background: t.glassBgStrong, border: t.glassBorder, boxShadow: t.glassShadow, backdropFilter: t.glassBlur, WebkitBackdropFilter: t.glassBlur, animation: 'od-in 0.12s ease-out' }}
-        >
-          {sections.map((g, gi) => {
-            const list = g.items.map((it, i) => (
-              <button
-                key={i}
-                type="button"
-                role="menuitem"
-                className="od-act"
-                disabled={it.disabled}
-                onClick={() => {
-                  close(true);
-                  it.onPick();
-                }}
-                style={{ display: 'block', width: '100%', height: 28, padding: '0 10px', border: 0, borderRadius: 6, background: 'transparent', color: t.text, fontSize: 13, textAlign: 'left', whiteSpace: 'nowrap', opacity: it.disabled ? 0.45 : 1 }}
-              >
-                {it.label}
-              </button>
-            ));
-            if (!g.label) return <span key={gi} style={{ display: 'contents' }}>{list}</span>;
-            return (
-              <div key={gi} role="group" aria-label={g.label} style={gi ? { marginTop: 4, paddingTop: 4, borderTop: `1px solid ${t.divider}` } : undefined}>
-                <div aria-hidden style={{ padding: '5px 10px 3px', fontSize: 11.5, fontWeight: 600, color: t.text2, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
-                  {g.label}
+      {open &&
+        createPortal(
+          <div
+            ref={menu}
+            id={id}
+            role="menu"
+            aria-label={label}
+            onKeyDown={(e) => {
+              const list = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
+              const i = list.indexOf(document.activeElement as HTMLButtonElement);
+              if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                e.preventDefault();
+                list[(i + (e.key === 'ArrowDown' ? 1 : list.length - 1)) % list.length]?.focus();
+              }
+              if (e.key === 'Escape') {
+                e.stopPropagation();
+                close(true);
+              }
+              if (e.key === 'Tab') close(false);
+            }}
+            style={{ position: 'fixed', zIndex: 20, left: spot?.left ?? 0, top: spot?.top ?? 0, visibility: spot ? 'visible' : 'hidden', minWidth: 190, padding: 4, borderRadius: t.fieldRadius, background: t.glassBgStrong, border: t.glassBorder, boxShadow: t.glassShadow, backdropFilter: t.glassBlur, WebkitBackdropFilter: t.glassBlur, animation: 'od-in 0.12s ease-out' }}
+          >
+            {sections.map((g, gi) => {
+              const list = g.items.map((it, i) => (
+                <span key={i} style={{ display: 'contents' }}>
+                  {it.danger && i > 0 && !g.items[i - 1].danger && <div role="separator" style={{ height: 1, margin: '4px 6px', background: t.divider }} />}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="od-act"
+                    disabled={it.disabled}
+                    onClick={() => {
+                      close(true);
+                      it.onPick();
+                    }}
+                    style={{ display: 'block', width: '100%', height: 28, padding: '0 10px', border: 0, borderRadius: 6, background: 'transparent', color: it.danger ? t.danger : t.text, fontSize: 13, textAlign: 'left', whiteSpace: 'nowrap', opacity: it.disabled ? 0.45 : 1 }}
+                  >
+                    {it.label}
+                  </button>
+                </span>
+              ));
+              if (!g.label) return <span key={gi} style={{ display: 'contents' }}>{list}</span>;
+              return (
+                <div key={gi} role="group" aria-label={g.label} style={gi ? { marginTop: 4, paddingTop: 4, borderTop: `1px solid ${t.divider}` } : undefined}>
+                  <div aria-hidden style={{ padding: '5px 10px 3px', fontSize: 11.5, fontWeight: 600, color: t.text2, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+                    {g.label}
+                  </div>
+                  {list}
                 </div>
-                {list}
-              </div>
-            );
-          })}
-        </div>
-      )}
+              );
+            })}
+          </div>,
+          document.body,
+        )}
     </span>
   );
 }

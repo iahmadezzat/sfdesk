@@ -31,6 +31,7 @@ interface Info {
   historyDays: number;
   copyChatter: boolean;
   created: string;
+  templateId: string | null;
   /** The connection name sf gives it when it signs in (from --alias). */
   alias: string | null;
 }
@@ -59,7 +60,7 @@ interface Proc {
   then?: 'activated' | 'discarded' | 'deleted';
 }
 
-type SandboxCalls = Pick<Backend, 'sandboxList' | 'sandboxCreate' | 'sandboxRefresh' | 'sandboxSignIn' | 'sandboxActivate' | 'sandboxDelete' | 'sandboxNotify'>;
+type SandboxCalls = Pick<Backend, 'sandboxList' | 'sandboxTemplates' | 'sandboxCreate' | 'sandboxRefresh' | 'sandboxSignIn' | 'sandboxActivate' | 'sandboxDelete' | 'sandboxNotify'>;
 
 const PROD = 'admin@acme.example';
 const iso = (ms: number) => new Date(ms).toISOString().replace('Z', '+0000');
@@ -71,7 +72,15 @@ const orgIdFor = (name: string) => `00D7a00000${name.slice(0, 4).padEnd(4, 'X')}
 
 export function mockSandboxes(host: Host): SandboxCalls {
   const now = Date.now();
-  const stoppedOne = new URLSearchParams(window.location.search).get('sandboxes') === 'stopped';
+  const params = new URLSearchParams(window.location.search);
+  const stoppedOne = params.get('sandboxes') === 'stopped';
+  // ?templates=unlisted: Salesforce won't list the org's sandbox templates.
+  const unlisted = params.get('templates') === 'unlisted';
+  const templates = [
+    { id: '1ps5j0000000AbCAAK', name: 'Sales sample', description: 'Accounts, contacts, opportunities and quotes' },
+    { id: '1ps5j0000000AbDAAK', name: 'Service sample', description: 'Cases, entitlements and knowledge' },
+    { id: '1ps5j0000000AbEAAK', name: 'Config only', description: null },
+  ];
   const info = (name: string, type: string, daysOld: number, extra: Partial<Info> = {}): Info => ({
     id: id('0GQ'),
     name,
@@ -82,6 +91,7 @@ export function mockSandboxes(host: Host): SandboxCalls {
     historyDays: 0,
     copyChatter: false,
     created: iso(now - daysOld * DAY),
+    templateId: null,
     alias: null,
     ...extra,
   });
@@ -108,7 +118,7 @@ export function mockSandboxes(host: Host): SandboxCalls {
     ...extra,
   });
 
-  const uat = info('UAT', 'PARTIAL', 210, { description: 'User acceptance testing with sample data' });
+  const uat = info('UAT', 'PARTIAL', 210, { description: 'User acceptance testing with sample data', templateId: templates[0].id });
   const dev1 = info('dev1', 'DEVELOPER', 41, { description: 'Checkout redesign' });
   const full = info('full', 'FULL', 400, { description: 'Release rehearsal and performance tests', historyDays: 30 });
   const qa = info('QA', 'DEVELOPER_PRO', 95, { description: 'Integration tests for the ERP sync' });
@@ -129,6 +139,8 @@ export function mockSandboxes(host: Host): SandboxCalls {
     done(training, 300, 0.9, '00D7a00000TrnOldE1'),
     done(training, 0.08, 0.8, '00D7a00000TrnNewE2', { status: 'Pending Activation', autoActivate: false }),
     ...(stoppedOne ? [done(perf, 0.2, 3, '', { status: 'Stopped', ended: null, orgId: null })] : []),
+    // Deleted long ago, yet Salesforce still marks its copy Deleting. Setup doesn't list it.
+    done(info('oldpoc', 'DEVELOPER', 500), 480, 0.7, '00D7a00000OldPEA1', { status: 'Deleting' }),
   ];
 
   /** Moves the pretend copies along to now. */
@@ -199,6 +211,13 @@ export function mockSandboxes(host: Host): SandboxCalls {
         copies: live.map(copyOf),
       });
     },
+    async sandboxTemplates(target) {
+      await wait(500);
+      const ok = mine(target);
+      const line = (tooling: boolean) => `sf data query --query "SELECT Id, Name, Description FROM PartitionLevelScheme ORDER BY Name LIMIT 500" --target-org ${target}${tooling ? ' --use-tooling-api' : ''} --json`;
+      if (!ok || unlisted) return ran(line(false), 500, { listed: false, templates: [], message: "sObject type 'PartitionLevelScheme' is not supported." });
+      return ran(line(true), 500, { listed: true, templates });
+    },
     async sandboxCreate(input) {
       await wait(1600);
       if (!mine(input.target)) host.fail("You don't have any sandbox licenses left.", 'LIMIT_EXCEEDED');
@@ -207,7 +226,7 @@ export function mockSandboxes(host: Host): SandboxCalls {
       const type = source ? source.type : (input.licenseType ?? 'Developer').toUpperCase();
       if (type === 'PARTIAL' && !source && !input.templateId) host.fail('A Partial Copy sandbox needs a sandbox template, which picks the records it copies.');
       if (type === 'FULL' && infos.filter((i) => i.type === 'FULL').length >= 2) host.fail('LIMIT_EXCEEDED: There are no Full sandbox licenses left in this org.');
-      const i = info(input.name, type, 0, { description: input.description, sourceId: source?.id ?? null, alias: input.alias });
+      const i = info(input.name, type, 0, { description: input.description, sourceId: source?.id ?? null, alias: input.alias, templateId: source ? source.templateId : input.templateId });
       infos = [...infos, i];
       const p: Proc = { ...running(i, 0, 0, 2), begin: Date.now(), queued: 5, started: iso(Date.now()), sourceId: source?.id ?? null };
       procs = [p, ...procs];

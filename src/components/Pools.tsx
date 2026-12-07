@@ -168,7 +168,7 @@ function PoolCard({ pool, onView }: { pool: Pool; onView: (v: View) => void }) {
           label={`More for ${pool.name}`}
           items={[
             { label: 'Edit pool…', onPick: () => onView({ kind: 'edit', id: pool.id }), disabled: filling || deleting },
-            { label: 'Delete pool…', onPick: () => onView({ kind: 'delete', id: pool.id }), disabled: filling || deleting },
+            { label: 'Delete pool…', onPick: () => onView({ kind: 'delete', id: pool.id }), disabled: filling || deleting, danger: true },
           ]}
         />
       </div>

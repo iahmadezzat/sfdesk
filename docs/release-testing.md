@@ -154,7 +154,10 @@ Needs two published releases, N and N+1.
   connection appears. Refresh it with "Switch to the new copy" off, then
   Activate. The old connection says it's from before the refresh until Sign in
   again. Clone it, then delete the clone and its connection. A Developer
-  Edition org says it can't have sandboxes.
+  Edition org says it can't have sandboxes. The list matches Setup's (no old
+  deleted sandboxes). New sandbox → Partial Copy lists the org's templates. A
+  sandbox whose production org isn't connected says so. The ⋯ menu on the last
+  row opens above it.
 - [ ] Deploy & Retrieve: in a sandbox, with a real project, pick from the project,
   from the org and from a `package.xml`, and Compare: changed, new and org-only
   files match `sf project deploy preview`, and the diff matches the files.
