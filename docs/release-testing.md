@@ -177,7 +177,9 @@ Needs two published releases, N and N+1.
   match Setup's Apex Jobs and Scheduled Jobs pages, with the class names, batch
   progress and next run times. A failed job shows Salesforce's error. Abort a
   queued job and a running batch together, and unschedule the class; the lists
-  update and Setup agrees. A production org asks before aborting.
+  update and Setup agrees. Abort a job that finishes while the dialog is open:
+  it stays Completed. A schedule made by someone in another time zone names
+  that zone. A production org asks before aborting.
 - [ ] Org Info, Health Check: on a production org, a sandbox and a Developer
   Edition org, the score and settings match Setup's Health Check, and Open in
   Setup opens it. The admins, Process Builder and failed job lists match Setup.

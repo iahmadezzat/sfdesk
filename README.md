@@ -134,9 +134,9 @@ Production orgs ask before the first Apex run and before saving a record edit.
 ### Jobs
 
 - **Apex jobs** lists the batch, queueable and future jobs that are running, queued or waiting in the flex queue, then the ones that finished in the last 7 days. A batch job shows how many of its batches are done and how many had errors.
-- **Scheduled jobs** lists scheduled Apex, reports, dashboard refreshes, scheduled flows and data exports, with the schedule in plain words ("Weekdays at 6:00 AM"), when each runs next and who scheduled it.
+- **Scheduled jobs** lists scheduled Apex, reports, dashboard refreshes, scheduled flows and data exports, with the schedule in plain words ("Weekdays at 6:00 AM", plus the time zone when it isn't yours), when each runs next and who scheduled it.
 - **See why a job failed**: Salesforce's error for the job, the class behind it one click away, and a shortcut to its debug logs.
-- **Abort jobs** that are waiting or running, or unschedule scheduled jobs, one or many at a time. If Salesforce refuses one, sfDesk says which and why. Production orgs ask first.
+- **Abort jobs** that are waiting or running, or unschedule scheduled jobs, one or many at a time. A job that finished in the meantime is left as it was, and if Salesforce refuses one, sfDesk says which and why. Production orgs ask first.
 - **Auto refresh** checks again every 15 seconds while jobs run or wait. The page also shows how much of the org's daily async Apex allowance is used.
 
 ### Deploy and retrieve

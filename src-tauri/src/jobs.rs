@@ -48,6 +48,33 @@ fn recent_query(limit: u32) -> String {
     )
 }
 
+/// The jobs that failed, or finished with failed batches, read on their own: a
+/// queueable that runs every few minutes can fill the newest 500 in days and
+/// push older failures out of the week.
+fn problems_query(limit: u32) -> String {
+    format!(
+        "SELECT {FIELDS} FROM AsyncApexJob WHERE JobType IN {KINDS} \
+         AND (Status = 'Failed' OR (Status = 'Completed' AND NumberOfErrors > 0)) \
+         ORDER BY CreatedDate DESC LIMIT {limit}"
+    )
+}
+
+/// Waiting and running jobs, then the newest finished ones, then any failure
+/// the newest finished ones don't reach.
+fn merge_jobs(active: &[Value], recent: &[Value], problems: &[Value]) -> Vec<Value> {
+    let id = |r: &Value| r.get("Id").and_then(Value::as_str).map(str::to_owned);
+    let mut seen: HashSet<String> = active.iter().chain(recent).filter_map(id).collect();
+    let older = problems
+        .iter()
+        .filter(|r| id(r).is_some_and(|i| seen.insert(i)));
+    active
+        .iter()
+        .chain(recent)
+        .chain(older)
+        .map(job_row)
+        .collect()
+}
+
 /// Every scheduled job in the org, soonest first. Deleted ones linger for a
 /// while with the state DELETED.
 const SCHEDULED: &str =
@@ -168,23 +195,25 @@ pub async fn jobs_list(state: State<'_, AppState>, target: String) -> R<Ran> {
     let started = Instant::now();
     let active = active_query();
     let recent = recent_query(RECENT);
+    let problems = problems_query(RECENT);
     let limits_args = args(&["org", "list", "limits", "--target-org", &t, "--json"]);
-    let (active_rows, recent_rows, scheduled, classes, limits) = tokio::join!(
+    let (active_rows, recent_rows, problem_rows, scheduled, classes, limits) = tokio::join!(
         query(&s, &t, &active, false, QUICK),
         query(&s, &t, &recent, false, QUICK),
+        query(&s, &t, &problems, false, QUICK),
         query(&s, &t, SCHEDULED, false, QUICK),
         query(&s, &t, SCHEDULED_CLASSES, false, QUICK),
         s.run_data(&limits_args, QUICK),
     );
 
     let mut errors = Map::new();
+    // The failures are extra too: without them the newest finished jobs still show.
+    let failures_all = matches!(&problem_rows, Ok(p) if (p.len() as u32) < RECENT);
+    let problem_rows = problem_rows.unwrap_or_default();
     let jobs = match (active_rows, recent_rows) {
         (Ok(a), Ok(r)) => {
             let full = r.len() as u32 >= RECENT;
-            Ok((
-                a.iter().chain(r.iter()).map(job_row).collect::<Vec<_>>(),
-                full,
-            ))
+            Ok((merge_jobs(&a, &r, &problem_rows), full))
         }
         (Err(e), _) | (_, Err(e)) => Err(e),
     };
@@ -222,6 +251,7 @@ pub async fn jobs_list(state: State<'_, AppState>, target: String) -> R<Ran> {
         "scheduled": scheduled,
         "recentLimit": RECENT,
         "recentFull": recent_full,
+        "failuresAll": failures_all,
         "asyncDaily": daily,
         "errors": errors,
     });
@@ -246,20 +276,44 @@ const MARK: &str = "sfDesk abort: ";
 /// Stops each job, and writes the ones Salesforce refused, with why, to the
 /// debug log as JSON, so one refusal doesn't stop the rest.
 pub fn abort_script(ids: &[String]) -> String {
-    let list = ids
-        .iter()
-        .map(|id| format!("'{id}'"))
-        .collect::<Vec<_>>()
-        .join(", ");
+    let quoted = |keep: fn(&str) -> bool| {
+        ids.iter()
+            .filter(|id| keep(id))
+            .map(|id| format!("'{id}'"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let list = quoted(|_| true);
+    let apex = quoted(|id| id.starts_with("707"));
+    // `System.abortJob` doesn't refuse a job that already finished: it marks it
+    // Aborted, rewriting what happened. So finished Apex jobs are looked up
+    // first and left alone. If that lookup fails, the jobs are stopped as asked.
     format!(
-        "Map<String, String> sfdeskFailed = new Map<String, String>();\n\
-         for (String jobId : new List<String>{{ {list} }}) {{\n    \
+        "List<String> sfdeskIds = new List<String>{{ {list} }};\n\
+         List<String> sfdeskApexIds = new List<String>{{ {apex} }};\n\
+         Map<String, String> sfdeskFailed = new Map<String, String>();\n\
+         Set<String> sfdeskDone = new Set<String>();\n\
+         try {{\n    \
+             for (AsyncApexJob j : [SELECT Id FROM AsyncApexJob WHERE Id IN :sfdeskApexIds AND Status IN ('Completed', 'Failed', 'Aborted')]) {{\n        \
+                 sfdeskDone.add(String.valueOf(j.Id));\n        \
+                 sfdeskDone.add(String.valueOf(j.Id).left(15));\n    \
+             }}\n\
+         }} catch (Exception e) {{\n\
+         }}\n\
+         for (String jobId : sfdeskIds) {{\n    \
+             if (sfdeskDone.contains(jobId)) {{\n        \
+                 sfdeskFailed.put(jobId, '{FINISHED}');\n        \
+                 continue;\n    \
+             }}\n    \
              try {{\n        System.abortJob(jobId);\n    }} catch (Exception e) {{\n        \
                  sfdeskFailed.put(jobId, e.getMessage());\n    }}\n\
          }}\n\
          System.debug(LoggingLevel.ERROR, '{MARK}' + JSON.serialize(sfdeskFailed));\n"
     )
 }
+
+/// What the page says about a job that finished before the abort reached it.
+const FINISHED: &str = "It had already finished, so it was left as it was.";
 
 /// The jobs the script couldn't stop, by id, from its debug log. None when the
 /// log doesn't have the script's line (sf sent no log), so it isn't known.
@@ -471,10 +525,87 @@ mod tests {
             "08e5j00000AAAAAAAA".to_owned(),
         ];
         let code = abort_script(&ids);
-        assert!(code.contains("new List<String>{ '7075j00000AbCdEAAV', '08e5j00000AAAAAAAA' }"));
+        assert!(code.contains(
+            "sfdeskIds = new List<String>{ '7075j00000AbCdEAAV', '08e5j00000AAAAAAAA' }"
+        ));
         assert!(code.contains("System.abortJob(jobId);"));
         assert!(code.contains("catch (Exception e)"));
         assert!(code.contains("'sfDesk abort: ' + JSON.serialize(sfdeskFailed)"));
+        // Finished Apex jobs are looked up first, so they aren't marked Aborted.
+        assert!(code.contains("sfdeskApexIds = new List<String>{ '7075j00000AbCdEAAV' }"));
+        assert!(code.contains("Status IN ('Completed', 'Failed', 'Aborted')"));
+        assert!(code.contains(&format!("sfdeskFailed.put(jobId, '{FINISHED}');")));
+        assert!(!FINISHED.contains('\''));
+        let scheduled = abort_script(&["08e5j00000AAAAAAAA".to_owned()]);
+        assert!(scheduled.contains("sfdeskApexIds = new List<String>{  }"));
+    }
+
+    /// Rows as ApexphiDev returned them on 2026-12-07.
+    fn real_row(
+        id: &str,
+        class: Value,
+        kind: &str,
+        status: &str,
+        detail: Value,
+        errors: u32,
+        completed: Value,
+    ) -> Value {
+        json!({
+            "Id": id, "ApexClassId": "01pFV006OtHNYzgYIH", "ApexClass": class,
+            "JobType": kind, "Status": status, "ExtendedStatus": detail,
+            "JobItemsProcessed": 0, "TotalJobItems": 0, "NumberOfErrors": errors, "MethodName": null,
+            "CreatedDate": "2026-12-07T15:45:12.000+0000", "CompletedDate": completed,
+            "CreatedById": "005a3000000RXskAAG", "CreatedBy": {"Name": "Ahmad Ezzat"}
+        })
+    }
+
+    #[test]
+    fn real_rows_from_a_sandbox_read_cleanly() {
+        // A failed queueable has no CompletedDate and no "First error:" prefix.
+        let queueable = job_row(&real_row(
+            "707FV00sgbeukEuYAI",
+            json!({"Name": "SfdeskTestQueueable", "NamespacePrefix": null}),
+            "Queueable",
+            "Failed",
+            json!("sfDesk test: queueable failed on purpose"),
+            0,
+            Value::Null,
+        ));
+        assert_eq!(queueable["completed"], Value::Null);
+        assert_eq!(
+            queueable["detail"],
+            "sfDesk test: queueable failed on purpose"
+        );
+        // Once its class is deleted, a job keeps ApexClassId but ApexClass is null.
+        let orphan = job_row(&real_row(
+            "707FV00sgbeAadYYAS",
+            Value::Null,
+            "BatchApex",
+            "Completed",
+            json!("First error: sfDesk test: batch 2 failed on purpose"),
+            1,
+            json!("2026-12-07T15:45:24.000+0000"),
+        ));
+        assert_eq!(orphan["class"], Value::Null);
+        assert_eq!(orphan["classId"], "01pFV006OtHNYzgYIH");
+        assert_eq!(orphan["errors"], 1);
+    }
+
+    #[test]
+    fn failures_older_than_the_newest_jobs_are_added_once() {
+        let row =
+            |id: &str, status: &str| json!({"Id": id, "Status": status, "JobType": "Queueable"});
+        let active = [row("707A", "Processing")];
+        let recent = [row("707B", "Completed"), row("707C", "Failed")];
+        let problems = [row("707C", "Failed"), row("707D", "Failed")];
+        let ids: Vec<Value> = merge_jobs(&active, &recent, &problems)
+            .iter()
+            .map(|r| r["id"].clone())
+            .collect();
+        assert_eq!(
+            ids,
+            vec![json!("707A"), json!("707B"), json!("707C"), json!("707D")]
+        );
     }
 
     #[test]
@@ -503,6 +634,20 @@ mod tests {
         assert_eq!(none["aborted"].as_array().map(Vec::len), Some(2));
         assert_eq!(none["checked"], true);
 
+        // The line ApexphiDev wrote on 2026-12-07 for two finished jobs and a made-up one.
+        let real = "17:59:14.39 (173875032)|USER_DEBUG|[23]|ERROR|sfDesk abort: \
+            {\"707000000000000AAA\":\"Job does not exist or is already aborted.\",\
+            \"707FV00sgbeAadYYAS\":\"It had already finished, so it was left as it was.\"}";
+        let mixed = vec![
+            "707FV00sgLYDsPsYQL".to_owned(),
+            "707FV00sgbeAadYYAS".to_owned(),
+            "707000000000000AAA".to_owned(),
+        ];
+        let out = abort_outcome(&mixed, &json!({"success": true, "logs": real}));
+        assert_eq!(out["aborted"], json!(["707FV00sgLYDsPsYQL"]));
+        assert_eq!(out["failed"][0]["message"], FINISHED);
+        assert_eq!(out["failed"].as_array().map(Vec::len), Some(2));
+
         let unknown = abort_outcome(&ids, &json!({"success": true}));
         assert_eq!(unknown["aborted"].as_array().map(Vec::len), Some(2));
         assert_eq!(unknown["checked"], false);
@@ -512,6 +657,8 @@ mod tests {
     fn the_queries_leave_out_workers_tests_and_deleted_schedules() {
         assert!(active_query().contains("JobType IN ('BatchApex', 'Queueable', 'Future')"));
         assert!(recent_query(500).ends_with("LIMIT 500"));
+        assert!(problems_query(500)
+            .contains("Status = 'Failed' OR (Status = 'Completed' AND NumberOfErrors > 0)"));
         assert!(SCHEDULED.contains("State != 'DELETED'"));
         for s in ACTIVE {
             assert!(active_query().contains(&format!("'{s}'")));

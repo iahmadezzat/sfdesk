@@ -2,6 +2,8 @@
 // AsyncApexJob), scheduled jobs (CronTrigger), what each state means, which can
 // be stopped, filters, and Salesforce's cron expressions in plain words.
 
+import { parseSfTime } from './orginfo';
+
 /** One batch, queueable or future job. */
 export interface JobRow {
   id: string;
@@ -12,7 +14,7 @@ export interface JobRow {
   type: string;
   /** Holding, Queued, Preparing, Processing, Completed, Failed or Aborted. */
   status: string;
-  /** The first error, for a batch job that had one. */
+  /** Salesforce's error for a failed job, or the first error of a batch job that had some. */
   detail: string;
   processed: number;
   total: number;
@@ -55,6 +57,8 @@ export interface JobList {
   /** How many finished jobs were asked for, and whether there were that many. */
   recentLimit: number;
   recentFull: boolean;
+  /** Whether every failure of the last 7 days is in `jobs`, even when the newest finished jobs don't reach back that far. */
+  failuresAll: boolean;
   /** Today's async Apex runs allowed and left. */
   daily: { max: number; remaining: number } | null;
   errors: Partial<Record<'jobs' | 'scheduled', { message: string; name: string | null }>>;
@@ -63,6 +67,11 @@ export interface JobList {
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+/** Salesforce's `2026-12-07T15:45:12.000+0000` as `2026-12-07T15:45:12.000Z`, which every date parser reads. */
+const time = (v: unknown) => {
+  const ms = parseSfTime(str(v));
+  return ms === null ? '' : new Date(ms).toISOString();
+};
 
 export function normalizeJobs(result: unknown): JobList {
   const r = isObj(result) ? result : {};
@@ -80,8 +89,8 @@ export function normalizeJobs(result: unknown): JobList {
           total: num(x.total),
           errors: num(x.errors),
           method: str(x.method),
-          created: str(x.created),
-          completed: str(x.completed),
+          created: time(x.created),
+          completed: time(x.completed),
           userId: str(x.userId),
           user: str(x.user) || 'Unknown user',
         }))
@@ -95,15 +104,15 @@ export function normalizeJobs(result: unknown): JobList {
           kind: str(x.kind),
           cron: str(x.cron),
           state: str(x.state),
-          next: str(x.next),
-          previous: str(x.previous),
-          start: str(x.start),
-          end: str(x.end),
+          next: time(x.next),
+          previous: time(x.previous),
+          start: time(x.start),
+          end: time(x.end),
           runs: num(x.runs),
           timeZone: str(x.timeZone),
           userId: str(x.userId),
           user: str(x.user) || 'Unknown user',
-          created: str(x.created),
+          created: time(x.created),
           className: str(x.class),
           classId: str(x.classId),
         }))
@@ -117,7 +126,7 @@ export function normalizeJobs(result: unknown): JobList {
       if (isObj(e)) errors[k] = { message: str(e.message) || 'Salesforce didn’t say why.', name: typeof e.name === 'string' ? e.name : null };
     }
   }
-  return { jobs, scheduled, recentLimit: num(r.recentLimit) || 500, recentFull: r.recentFull === true, daily, errors };
+  return { jobs, scheduled, recentLimit: num(r.recentLimit) || 500, recentFull: r.recentFull === true, failuresAll: r.failuresAll === true, daily, errors };
 }
 
 // ---------------------------------------------------------------------------
@@ -166,9 +175,9 @@ export const JOB_STATES: Record<JobState, { label: string; tone: 'green' | 'ambe
 /** Jobs that haven't finished can be stopped. */
 export const canAbort = (j: Pick<JobRow, 'status'>) => j.status === 'Holding' || j.status === 'Queued' || j.status === 'Preparing' || j.status === 'Processing';
 
-/** What to call a job: its class, and a future job's method. */
-export function jobTitle(j: Pick<JobRow, 'className' | 'method' | 'type'>): string {
-  const cls = j.className || 'Unknown class';
+/** What to call a job: its class, and a future job's method. A job keeps its class's ID after the class is deleted. */
+export function jobTitle(j: Pick<JobRow, 'className' | 'classId' | 'method' | 'type'>): string {
+  const cls = j.className || (j.classId ? 'Deleted class' : 'Unknown class');
   return j.method && j.type === 'Future' ? `${cls}.${j.method}` : cls;
 }
 
@@ -492,7 +501,9 @@ export function describeCron(expr: string, fmt: TimeFormat = hhmm): string | nul
     day = weekText(dow);
     if (day && mon !== '*') {
       const months = listOf(mon, monthOf);
-      day = months ? `${day} in ${listText(months.map((m) => MONTH_SHORT[m]))}` : null;
+      const names = months && listText(months.map((m) => MONTH_SHORT[m]));
+      // "The third Friday of Feb, Jun and Oct", but "Every Tuesday in Feb".
+      day = !names ? null : day.endsWith(' of every month') ? `${day.slice(0, -' of every month'.length)} of ${names}` : `${day} in ${names}`;
     }
   } else if (!any(dom)) {
     const days = monthDays(dom);
@@ -514,6 +525,20 @@ export function describeCron(expr: string, fmt: TimeFormat = hhmm): string | nul
 
   const text = day === 'every day' && hourly ? time : hourly ? `${day}, ${time}` : `${day} ${time}`;
   return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** The computer's time zone, like `Africa/Cairo`. */
+export const localZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+
+/**
+ * A schedule's times are in the time zone of the person who scheduled it. When
+ * that isn't the computer's, the place to say after them: `America/Los_Angeles`
+ * is "Los Angeles time". Null when it's the same zone, or not known.
+ */
+export function zoneNote(zone: string, local = localZone()): string | null {
+  if (!zone || zone === local) return null;
+  const place = zone.split('/').pop()?.replace(/_/g, ' ') ?? zone;
+  return zone.includes('/') ? `${place} time` : zone;
 }
 
 /** The outcome of an abort: which jobs stopped and which Salesforce refused, with why. */

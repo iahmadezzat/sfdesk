@@ -14,6 +14,7 @@ import {
   abortOutcome,
   canAbort,
   describeCron,
+  zoneNote,
   filterJobs,
   filterScheduled,
   jobDuration,
@@ -95,6 +96,8 @@ export function JobsView({ visible }: { visible: boolean }) {
   const [sPicked, setSPicked] = useState<string | null>(null);
   const [sChecked, setSChecked] = useState<Set<string>>(new Set());
   const [asked, setAsked] = useState<Asked | null>(null);
+  /** Apex jobs this page asked Salesforce to abort, and when. Salesforce can say yes and keep a batch job running a while. */
+  const [stopping, setStopping] = useState<Map<string, number>>(new Map());
   const org = active?.username ?? null;
   const orgRef = useRef(org);
   orgRef.current = org;
@@ -126,6 +129,7 @@ export function JobsView({ visible }: { visible: boolean }) {
     setSPicked(null);
     setChecked(new Set());
     setSChecked(new Set());
+    setStopping(new Map());
     setError(null);
   }, [org]);
 
@@ -165,7 +169,7 @@ export function JobsView({ visible }: { visible: boolean }) {
   const apexScheduled = scheduledApexCount(scheduled);
   const daily = data?.daily ?? null;
   const used = daily ? daily.max - daily.remaining : 0;
-  const finishedText = data?.recentFull ? `in the newest ${data.recentLimit.toLocaleString()} jobs` : 'in the last 7 days';
+  const finishedText = data?.recentFull && !data.failuresAll ? `in the newest ${data.recentLimit.toLocaleString()} jobs` : 'in the last 7 days';
 
   const right = (
     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -218,7 +222,7 @@ export function JobsView({ visible }: { visible: boolean }) {
           <StatCard
             label="Scheduled"
             value={data?.scheduled ? scheduled.filter((r) => scheduledState(r.state) !== 'done').length.toLocaleString() : '–'}
-            sub={next ? `Next ${until(next.next)}: ${next.name}` : data?.scheduled ? 'Nothing scheduled' : ' '}
+            sub={next ? `${nextText(until(next.next))}: ${next.name}` : data?.scheduled ? 'Nothing scheduled' : ' '}
             title={`${apexScheduled.toLocaleString()} of these are scheduled Apex. Salesforce allows ${SCHEDULED_APEX_MAX} at a time.`}
           />
           <StatCard
@@ -363,7 +367,7 @@ export function JobsView({ visible }: { visible: boolean }) {
 
           <div style={{ flex: '1 1 0', minWidth: 280, display: 'flex', flexDirection: 'column', borderRadius: t.cardRadius, border: `1px solid ${t.divider}`, overflow: 'hidden' }}>
             {tab === 'apex' && job ? (
-              <JobDetail key={job.id} job={job} org={active} onAbort={() => setAsked({ kind: 'apex', ids: [job.id] })} />
+              <JobDetail key={job.id} job={job} org={active} askedAt={stopping.get(job.id) ?? null} onAbort={() => setAsked({ kind: 'apex', ids: [job.id] })} />
             ) : tab === 'scheduled' && sched ? (
               <ScheduledDetail key={sched.id} row={sched} org={active} onUnschedule={() => setAsked({ kind: 'scheduled', ids: [sched.id] })} />
             ) : (
@@ -385,12 +389,16 @@ export function JobsView({ visible }: { visible: boolean }) {
         <AbortDialog
           org={active}
           kind={asked.kind}
-          items={asked.kind === 'apex' ? jobs.filter((j) => asked.ids.includes(j.id)).map((j) => ({ id: j.id, title: jobTitle(j), running: jobState(j) === 'running' && j.type !== 'BatchApex' })) : scheduled.filter((r) => asked.ids.includes(r.id)).map((r) => ({ id: r.id, title: r.name, running: false }))}
+          items={asked.kind === 'apex' ? jobs.filter((j) => asked.ids.includes(j.id)).map((j) => ({ id: j.id, title: jobTitle(j), running: jobState(j) === 'running' && j.type !== 'BatchApex', batch: jobState(j) === 'running' && j.type === 'BatchApex' })) : scheduled.filter((r) => asked.ids.includes(r.id)).map((r) => ({ id: r.id, title: r.name, running: false, batch: false }))}
           onClose={() => setAsked(null)}
           onDone={(out) => {
             const gone = new Set(out.aborted);
-            if (asked.kind === 'apex') setChecked((p) => new Set([...p].filter((x) => !gone.has(x))));
-            else {
+            if (asked.kind === 'apex') {
+              setChecked((p) => new Set([...p].filter((x) => !gone.has(x))));
+              setStopping((p) => new Map([...p, ...out.aborted.map((id) => [id, Date.now()] as const)]));
+              // A running batch job stops after the batch it's on: look again shortly.
+              window.setTimeout(() => load(true), 6_000);
+            } else {
               setSChecked((p) => new Set([...p].filter((x) => !gone.has(x))));
               if (sPicked && gone.has(sPicked)) setSPicked(null);
             }
@@ -578,7 +586,7 @@ function Banner({ tone: key, children }: { tone: 'red' | 'amber'; children: Reac
   );
 }
 
-function JobDetail({ job, org, onAbort }: { job: JobRow; org: Org; onAbort: () => void }) {
+function JobDetail({ job, org, askedAt, onAbort }: { job: JobRow; org: Org; askedAt: number | null; onAbort: () => void }) {
   const { act } = useStore();
   const { t } = useUi();
   const copy = useCopy();
@@ -601,7 +609,7 @@ function JobDetail({ job, org, onAbort }: { job: JobRow; org: Org; onAbort: () =
         }
         actions={
           <>
-            {job.classId && (
+            {job.classId && job.className && (
               <ToolButton Icon={ExternalLink} onClick={() => openClass(job.classId, job.className)} title="Open the Apex class in Salesforce">
                 Open class
               </ToolButton>
@@ -619,6 +627,11 @@ function JobDetail({ job, org, onAbort }: { job: JobRow; org: Org; onAbort: () =
         }
       />
       {job.detail && (st === 'failed' || st === 'partial') && <Banner tone={st === 'failed' ? 'red' : 'amber'}>{job.detail}</Banner>}
+      {askedAt !== null && canAbort(job) && (
+        <Banner tone="amber">
+          You asked Salesforce to abort this job {ago(new Date(askedAt).toISOString())}. A running batch job stops after the batch it’s on. If it’s still running a minute from now, abort it again.
+        </Banner>
+      )}
       {info.hint && <p style={{ margin: 0, fontSize: 12.5, lineHeight: 1.5, color: t.text2 }}>{info.hint}</p>}
 
       {batch && job.total > 0 && progress !== null && (
@@ -677,7 +690,8 @@ function ScheduledList({ rows, picked, checked, onPick, onCheck, empty }: { rows
         const on = r.id === picked;
         const st = scheduledState(r.state);
         const Icon = KIND_ICONS[r.kind] ?? CalendarClock;
-        const when = describeCron(r.cron, localTime) ?? r.cron;
+        const zone = zoneNote(r.timeZone);
+        const when = `${describeCron(r.cron, localTime) ?? r.cron}${zone ? `, ${zone}` : ''}`;
         const sub = [when, r.className].filter(Boolean).join(' · ');
         return (
           <div
@@ -771,7 +785,7 @@ function ScheduledDetail({ row, org, onUnschedule }: { row: ScheduledRow; org: O
           <strong style={{ fontSize: 14 }}>{words ?? 'Custom schedule'}</strong>
           <span style={{ fontSize: 12, color: t.text2, overflowWrap: 'anywhere' }}>
             <code style={{ fontFamily: t.mono, fontSize: 11.5, userSelect: 'text', WebkitUserSelect: 'text' }}>{row.cron || '–'}</code>
-            {row.timeZone && ` · ${row.timeZone} time`}
+            {row.timeZone && ` · ${zoneNote(row.timeZone, '') ?? row.timeZone}`}
           </span>
         </span>
         <span style={{ flex: 1 }} />
@@ -808,7 +822,10 @@ function ScheduledDetail({ row, org, onUnschedule }: { row: ScheduledRow; org: O
   );
 }
 
-function AbortDialog({ org, kind, items, onClose, onDone }: { org: Org; kind: Tab; items: { id: string; title: string; running: boolean }[]; onClose: () => void; onDone: (out: AbortOutcome) => void }) {
+/** "Next in 5 min", or "Due now" when its time has come. */
+const nextText = (when: string) => (when === 'now' ? 'Due now' : when === 'overdue' ? 'Overdue' : `Next ${when}`);
+
+function AbortDialog({ org, kind, items, onClose, onDone }: { org: Org; kind: Tab; items: { id: string; title: string; running: boolean; batch: boolean }[]; onClose: () => void; onDone: (out: AbortOutcome) => void }) {
   const { s, act } = useStore();
   const { t } = useUi();
   const [busy, setBusy] = useState(false);
@@ -840,7 +857,8 @@ function AbortDialog({ org, kind, items, onClose, onDone }: { org: Org; kind: Ta
         return;
       }
       const done = out.aborted.length === 1 ? nameOf(out.aborted[0]) : `${out.aborted.length.toLocaleString()} ${apex ? 'jobs' : 'scheduled jobs'}`;
-      act.toast(out.checked ? `${apex ? 'Aborted' : 'Unscheduled'} ${done}` : `Asked Salesforce to ${verb.toLowerCase()} ${done}`);
+      const batches = apex && items.some((i) => i.batch && out.aborted.includes(i.id));
+      act.toast(!out.checked ? `Asked Salesforce to ${verb.toLowerCase()} ${done}` : batches ? `Aborting ${done}. A running batch job stops after the batch it’s on.` : `${apex ? 'Aborted' : 'Unscheduled'} ${done}`);
       onClose();
     } catch (e) {
       if (isSfError(e) && e.kind === 'production' && e.production) {
@@ -863,7 +881,7 @@ function AbortDialog({ org, kind, items, onClose, onDone }: { org: Org; kind: Ta
           <h2 id="od-jobs-abort" style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>
             {report.aborted.length ? `${apex ? 'Aborted' : 'Unscheduled'} ${report.aborted.length.toLocaleString()} of ${n.toLocaleString()}` : `Couldn’t ${verb.toLowerCase()} ${n === 1 ? 'this job' : 'these jobs'}`}
           </h2>
-          <p style={{ margin: 0, fontSize: 13, lineHeight: 1.5, color: t.text2 }}>Salesforce said no to {report.failed.length === 1 ? 'this one' : `these ${report.failed.length.toLocaleString()}`}:</p>
+          <p style={{ margin: 0, fontSize: 13, lineHeight: 1.5, color: t.text2 }}>{report.failed.length === 1 ? 'This one wasn’t' : `These ${report.failed.length.toLocaleString()} weren’t`} {apex ? 'aborted' : 'unscheduled'}:</p>
           <div style={box}>
             {report.failed.map((f, i) => (
               <div key={f.id} style={{ display: 'flex', flexDirection: 'column', gap: 3, padding: '8px 0', borderBottom: i < report.failed.length - 1 ? `1px solid ${t.divider}` : 0, fontSize: 12.5 }}>

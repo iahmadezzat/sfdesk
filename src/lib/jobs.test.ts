@@ -3,6 +3,7 @@ import {
   abortOutcome,
   canAbort,
   describeCron,
+  zoneNote,
   filterJobs,
   filterScheduled,
   jobDuration,
@@ -78,6 +79,17 @@ describe('normalizeJobs', () => {
     expect(r.errors.scheduled?.name).toBe('INVALID_TYPE');
   });
 
+  it('reads Salesforce times, which end in +0000', () => {
+    const r = normalizeJobs({
+      jobs: [{ id: '707FV00sgbeukEuYAI', status: 'Failed', created: '2026-12-07T15:45:12.000+0000', completed: null }],
+      scheduled: [{ id: '08eFV00SIcCSxF6YML', next: '2026-12-08T00:00:00.000+0000', previous: '2026-12-07T15:00:00.966+0000', start: 'garbage', end: null }],
+      failuresAll: true,
+    });
+    expect(r.jobs?.[0]).toMatchObject({ created: '2026-12-07T15:45:12.000Z', completed: '' });
+    expect(r.scheduled?.[0]).toMatchObject({ next: '2026-12-08T00:00:00.000Z', previous: '2026-12-07T15:00:00.966Z', start: '', end: '' });
+    expect(r.failuresAll).toBe(true);
+  });
+
   it('copes with nothing', () => {
     const r = normalizeJobs(null);
     expect(r.jobs).toBeNull();
@@ -106,7 +118,9 @@ describe('Apex jobs', () => {
 
   it('names a future job by its method', () => {
     expect(jobTitle(job({ type: 'Future', className: 'BillingCallout', method: 'sendInvoice' }))).toBe('BillingCallout.sendInvoice');
-    expect(jobTitle(job({ className: '' }))).toBe('Unknown class');
+    expect(jobTitle(job({ className: '', classId: '' }))).toBe('Unknown class');
+    // A job keeps its class's ID after the class is deleted, and Salesforce sends no name.
+    expect(jobTitle(job({ className: '', classId: '01pFV006OtHNYzgYIH' }))).toBe('Deleted class');
   });
 
   it('times a job, finished or still going', () => {
@@ -236,6 +250,12 @@ describe('describeCron', () => {
     ['0 0 1 1 1 ? 2027', 'Once, on Jan 1, 2027 at 01:00'],
     ['30 45 23 * * ?', 'Every day at 23:45:30'],
     ['0 0 13 ? * MON *', 'Every Monday at 13:00'],
+    // Seen on a real sandbox.
+    ['0 39 1 ? * 3', 'Every Tuesday at 01:39'],
+    ['0 34 4 ? * 1,2,3,4,5,6,7', 'Every day at 04:34'],
+    ['0 0 17 ? * * *', 'Every day at 17:00'],
+    ['6 5 9 ? FEB,JUN,OCT 6#3', 'The third Friday of Feb, Jun and Oct at 09:05:06'],
+    ['0 0 3 ? JAN MON', 'Every Monday in Jan at 03:00'],
   ])('%s', (expr, text) => {
     expect(describeCron(expr)).toBe(text);
   });
@@ -247,6 +267,15 @@ describe('describeCron', () => {
 
   it.each(['', 'not a cron', '0 0 25 * * ?', '0 */5 * * * ?', '0 0 2 1 * MON', '0 0 2 ? * FOO', '1 2 3 4 5 6 7 8'])('leaves %j as it is', (expr) => {
     expect(describeCron(expr)).toBeNull();
+  });
+});
+
+describe('zoneNote', () => {
+  it('names the zone only when it isn’t the computer’s', () => {
+    expect(zoneNote('Africa/Cairo', 'Africa/Cairo')).toBeNull();
+    expect(zoneNote('America/Los_Angeles', 'Africa/Cairo')).toBe('Los Angeles time');
+    expect(zoneNote('GMT', 'Africa/Cairo')).toBe('GMT');
+    expect(zoneNote('', 'Africa/Cairo')).toBeNull();
   });
 });
 

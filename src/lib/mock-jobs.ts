@@ -36,6 +36,8 @@ interface Scheduled {
   user: string;
   created: number;
   class: string | null;
+  /** When it isn't the computer's. */
+  timeZone?: string;
 }
 
 /** The next time after `now`, at hour:minute local time, on a day `ok` accepts. */
@@ -53,7 +55,7 @@ function nextAt(now: number, hour: number, minute: number, ok: (d: Date) => bool
 const lastDay = (d: Date) => new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate() === d.getDate();
 
 export interface MockJobs {
-  list(): { jobs: unknown[]; scheduled: unknown[]; recentLimit: number; recentFull: boolean; asyncDaily: { max: number; remaining: number }; errors: Record<string, never> };
+  list(): { jobs: unknown[]; scheduled: unknown[]; recentLimit: number; recentFull: boolean; failuresAll: boolean; asyncDaily: { max: number; remaining: number }; errors: Record<string, never> };
   abort(ids: string[]): { aborted: string[]; failed: { id: string; message: string }[]; checked: boolean };
 }
 
@@ -113,10 +115,11 @@ export function mockJobs(): MockJobs {
     s(8, { name: 'Weekly data export', kind: '1', cron: '0 0 3 ? * SUN', state: 'WAITING', next: nextAt(now, 3, 0, (d) => d.getDay() === 0), previous: null, end: null, runs: 52, user: meName, class: null, since: 370 * 24 * HOUR }),
     s(9, { name: 'Fix duplicate accounts (one-off)', kind: '7', cron: `0 0 23 ${twoDays.getDate()} ${twoDays.getMonth() + 1} ? ${twoDays.getFullYear()}`, state: 'WAITING', next: twoDays.getTime(), previous: null, end: twoDays.getTime(), runs: 0, user: 'Omar Haddad', class: 'DedupeAccountsSchedule', since: 3 * HOUR }),
     s(10, { name: 'Territory sync (legacy)', kind: '7', cron: '0 15 4 * * ?', state: 'ERROR', next: null, previous: ago(36 * HOUR), end: null, runs: 803, user: 'Omar Haddad', class: 'TerritorySyncSchedule', since: 900 * 24 * HOUR }),
-    s(11, { name: 'Quarterly archive', kind: '7', cron: '0 0 1 1 JAN,APR,JUL,OCT ?', state: 'PAUSED', next: null, previous: ago(67 * 24 * HOUR), end: null, runs: 6, user: meName, class: 'QuarterlyArchiveSchedule', since: 540 * 24 * HOUR }),
+    s(11, { name: 'Quarterly archive', kind: '7', cron: '0 0 1 1 JAN,APR,JUL,OCT ?', state: 'PAUSED', next: null, previous: ago(67 * 24 * HOUR), end: null, runs: 6, user: meName, class: 'QuarterlyArchiveSchedule', since: 540 * 24 * HOUR, timeZone: 'America/Los_Angeles' }),
   ];
 
-  const isoOf = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString());
+  // As Salesforce writes times: UTC, with +0000.
+  const isoOf = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString().replace('Z', '+0000'));
   const progress = (j: Job): Job => {
     if (j.class !== 'AccountRollupBatch' || j.status !== 'Processing') return j;
     const done = Math.min(j.total, j.processed + Math.floor((Date.now() - born) / 2500));
@@ -153,7 +156,7 @@ export function mockJobs(): MockJobs {
           start: isoOf(x.start),
           end: isoOf(x.end),
           runs: x.runs,
-          timeZone: tz,
+          timeZone: x.timeZone ?? tz,
           userId: id('005', x.user.length),
           user: x.user,
           created: isoOf(x.created),
@@ -162,6 +165,7 @@ export function mockJobs(): MockJobs {
         })),
         recentLimit: 500,
         recentFull: false,
+        failuresAll: true,
         asyncDaily: { max: 250_000, remaining: 250_000 - 1_284 - Math.floor((Date.now() - born) / 2500) },
         errors: {},
       };
