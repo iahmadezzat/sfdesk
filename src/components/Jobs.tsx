@@ -206,7 +206,7 @@ export function JobsView({ visible }: { visible: boolean }) {
   return (
     <PageShell visible={visible} title="Jobs" org={active} right={right}>
       <div style={{ flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column', gap: 10, padding: '0 18px 14px' }}>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 10 }}>
           <StatCard label="Running" value={data?.jobs ? stats.running.toLocaleString() : '–'} tone={stats.running ? 'green' : undefined} sub={data?.jobs ? stats.runningTypes || 'Nothing running now' : loadingText || ' '} />
           <StatCard
             label="Waiting"
@@ -254,7 +254,7 @@ export function JobsView({ visible }: { visible: boolean }) {
         </div>
 
         <div style={{ flex: '1 1 auto', minHeight: 0, display: 'flex', gap: 12 }}>
-          <div style={{ flex: '0 1 420px', minWidth: 300, display: 'flex', flexDirection: 'column', borderRadius: t.cardRadius, border: `1px solid ${t.divider}`, overflow: 'hidden' }}>
+          <div style={{ flex: '0 1 420px', minWidth: 260, display: 'flex', flexDirection: 'column', borderRadius: t.cardRadius, border: `1px solid ${t.divider}`, overflow: 'hidden' }}>
             {tab === 'apex' ? (
               <>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: 8, borderBottom: `1px solid ${t.divider}`, background: t.dlgFootSticky }}>
@@ -361,7 +361,7 @@ export function JobsView({ visible }: { visible: boolean }) {
             )}
           </div>
 
-          <div style={{ flex: '1 1 0', minWidth: 0, display: 'flex', flexDirection: 'column', borderRadius: t.cardRadius, border: `1px solid ${t.divider}`, overflow: 'hidden' }}>
+          <div style={{ flex: '1 1 0', minWidth: 280, display: 'flex', flexDirection: 'column', borderRadius: t.cardRadius, border: `1px solid ${t.divider}`, overflow: 'hidden' }}>
             {tab === 'apex' && job ? (
               <JobDetail key={job.id} job={job} org={active} onAbort={() => setAsked({ kind: 'apex', ids: [job.id] })} />
             ) : tab === 'scheduled' && sched ? (
