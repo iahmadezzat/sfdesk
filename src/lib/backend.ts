@@ -80,6 +80,8 @@ export interface Backend {
   codeFind(target: string, kind: 'class' | 'trigger', search: string): Promise<Ran>;
   /** The Users page (src-tauri/src/users.rs). Users by name, username or email: `{users, more}`. */
   usersSearch(target: string, search: string, show: UserShow): Promise<Ran>;
+  /** How many users are active, inactive, frozen and in all. */
+  usersCounts(target: string): Promise<Ran>;
   /** One user with their permission sets and recent logins: `{user, login, permsets, logins, errors}`. */
   userDetail(target: string, userId: string): Promise<Ran>;
   /** Permission sets and groups that can be assigned: `{items, errors}`. */
@@ -515,6 +517,7 @@ async function tauriBackend(): Promise<Backend> {
     traceSpecial: (target) => invoke('trace_special', { target }),
     codeFind: (target, kind, search) => invoke('code_find', { target, kind, search }),
     usersSearch: (target, search, show) => invoke('users_search', { target, search, show }),
+    usersCounts: (target) => invoke('users_counts', { target }),
     userDetail: (target, userId) => invoke('user_detail', { target, id: userId }),
     permsetsList: (target) => invoke('permsets_list', { target }),
     permsetsAssign: (target, userId, ids, confirmed) => invoke('permsets_assign', { target, user: userId, ids, confirmed }),

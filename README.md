@@ -81,7 +81,7 @@ sfDesk shows every Salesforce org your computer is signed in to, and gives you a
 | **Code Analyzer** | Scan a project with PMD, ESLint, RetireJS and more | |
 | **Packages** | Build, release and install package versions | |
 | **Sandboxes** | Create, clone, refresh and delete sandboxes, and follow each copy | |
-| **Users** | Find a user, reset their password, freeze them, log in as them and manage their permission sets | |
+| **Users** | Find a user, edit their fields, reset their password, freeze them, log in as them and manage their permission sets | |
 | **Org Info** | Check security health, limits, storage, licenses and installed packages, or compare two orgs | |
 
 Shortcuts are shown for macOS. On Windows, use Ctrl for ⌘, Alt for ⌥ and Enter for ↵. Page shortcuts follow the pages you show: ⌘1 to ⌘9, then ⌘0 for the tenth.
@@ -184,7 +184,8 @@ You need a production org with sandbox licenses, and the Manage Sandboxes permis
 
 ### Users
 
-- **Find anyone** by name, username or email, and show active, frozen or inactive users. Each has their profile, role, license and last login, with a badge when they're frozen, locked out, a partner or a system user.
+- **Find anyone** by name, username or email, and show active, frozen, inactive or all users. Each tab shows how many users the org has of that kind. Each user has their profile, role, license and last login, with a badge when they're frozen, locked out, a partner or a system user.
+- **Edit** opens every field of the user in the same panel Query uses for a record, ready to change: name, email, username, profile, role, manager, time zone, locale, active and the rest. You see each change before it's saved.
 - **Permission sets and groups:** see what someone has, assign several at once or remove one. If Salesforce refuses one, for example because their license doesn't allow it, sfDesk says which and why and still assigns the rest.
 - **Reset password** sends Salesforce's reset email, as Setup does, and shows a temporary password once in case the email doesn't arrive. **Unlock** lets in someone locked out after too many wrong passwords.
 - **Freeze** stops someone logging in without deactivating them. **Unfreeze** lets them back in.
@@ -333,10 +334,10 @@ Open **Sandboxes** to see your production org's sandboxes. **New sandbox** start
 
 ### Look after users
 
-Open **Users** and pick someone to see their permission sets, recent logins and details. **Assign** adds permission sets or groups, the **×** on a row removes one, and the buttons at the top reset their password, freeze them or log in as them.
+Open **Users** and pick someone to see their permission sets, recent logins and details. The tabs above the list show how many users are active, frozen, inactive and in all. **Edit** opens all their fields to change, **Assign** adds permission sets or groups, the **×** on a row removes one, and the other buttons at the top reset their password, freeze them or log in as them.
 
 <p align="center">
-  <img src="docs/screenshots/users-macos.webp" width="900" alt="The Users page in dark mode on macOS: a list of users with their last login, one locked out and one frozen, and Maya Chen picked, with her profile, role, license and five permission sets, one of them a group, and buttons to log in as her, reset her password or freeze her.">
+  <img src="docs/screenshots/users-macos.webp" width="900" alt="The Users page in dark mode on macOS: a list of users with their last login, one locked out and one frozen, and Maya Chen picked, with her profile, role, license and five permission sets, one of them a group, and buttons to edit her, log in as her, reset her password or freeze her. The tabs above the list show 18 active, 1 frozen, 1 inactive and 19 users in all.">
 </p>
 
 ### Check an org's health
@@ -512,7 +513,7 @@ cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings &
 | `src/lib/orgcompare.ts` | Matches two orgs' details, coverage, limits, licenses and packages for Compare |
 | `src-tauri/src/packages.rs` | Packages, versions, builds, releases and installs from a Dev Hub |
 | `src-tauri/src/sandboxes.rs` | A production org's sandboxes and their copies: creating, cloning, refreshing, activating, signing in and deleting |
-| `src-tauri/src/users.rs` | Users: finding them, permission set assignments, freezing, password resets and logging in as them |
+| `src-tauri/src/users.rs` | Users: finding and counting them, permission set assignments, freezing, password resets and logging in as them |
 | `src-tauri/src/orginfo.rs` | Org details, limits, licenses, installed packages and Digital Wallet |
 | `src-tauri/src/health.rs` | The Health Check: Salesforce's score and settings, and the checks sfDesk adds |
 | `src-tauri/src/records.rs` | Deleting the records picked in query results |

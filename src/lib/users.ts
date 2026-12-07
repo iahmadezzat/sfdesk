@@ -125,6 +125,15 @@ export function normalizeUser(raw: unknown): UserRow {
   };
 }
 
+/** How many users each list holds. A null count couldn't be read. */
+export type UserCounts = Record<UserShow, number | null>;
+
+export function normalizeCounts(raw: unknown): UserCounts {
+  const r = obj(raw);
+  const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.round(v) : null);
+  return { active: n(r.active), frozen: n(r.frozen), inactive: n(r.inactive), all: n(r.all) };
+}
+
 export function normalizeUserList(raw: unknown): UserList {
   const r = obj(raw);
   return { users: list(r.users).map(normalizeUser).filter((u) => u.id), more: r.more === true };
@@ -380,6 +389,7 @@ export function friendlyError(message: string): string {
  * is where the connection's REST requests go, like services/data/v68.0.
  */
 export const usersCmd = {
+  counts: (target: string) => `sf data query --query "SELECT IsActive, COUNT(Id) n FROM User GROUP BY IsActive" --target-org ${target} --json`,
   search: (target: string) => `sf data query --query "SELECT Id, Name, Username, Email, IsActive, Profile.Name, … FROM User WHERE … ORDER BY Name LIMIT 200" --target-org ${target} --json`,
   detail: (target: string, id: string) => `sf data query --query "SELECT Id, Name, Username, Email, Profile.Name, UserRole.Name, … FROM User WHERE Id = '${id}'" --target-org ${target} --json`,
   permsets: (target: string) => `sf data query --query "SELECT Id, Name, Label, NamespacePrefix, Description FROM PermissionSet WHERE IsOwnedByProfile = false AND PermissionSetGroupId = null ORDER BY Label LIMIT 2000" --target-org ${target} --json`,

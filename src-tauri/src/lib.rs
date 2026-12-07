@@ -207,6 +207,7 @@ pub fn run() {
             deploy::retrieve_cancel,
             relaunch::app_relaunch,
             users::users_search,
+            users::users_counts,
             users::user_detail,
             users::permsets_list,
             users::permsets_assign,

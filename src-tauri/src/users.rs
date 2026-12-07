@@ -201,6 +201,57 @@ pub async fn users_search(
     ))
 }
 
+/// How many users are active and inactive, in one grouped count.
+pub const COUNT_BY_ACTIVE: &str = "SELECT IsActive, COUNT(Id) n FROM User GROUP BY IsActive";
+/// How many users are frozen. UserLogin holds the flag.
+pub const COUNT_FROZEN: &str = "SELECT COUNT(Id) n FROM UserLogin WHERE IsFrozen = true";
+
+/// The `n` of a count row, whether Salesforce sends it as a whole number or not.
+fn count_n(row: &Value) -> u64 {
+    let n = row.get("n");
+    n.and_then(Value::as_u64)
+        .or_else(|| n.and_then(Value::as_f64).map(|f| f.max(0.0) as u64))
+        .unwrap_or(0)
+}
+
+/// `{active, inactive, all, frozen}` for the list's tabs. `frozen` is null when
+/// the frozen count couldn't be read.
+pub fn counts_json(by_active: &[Value], frozen: Option<&[Value]>) -> Value {
+    let (mut active, mut inactive) = (0u64, 0u64);
+    for r in by_active {
+        match r.get("IsActive").and_then(Value::as_bool) {
+            Some(true) => active += count_n(r),
+            Some(false) => inactive += count_n(r),
+            None => {}
+        }
+    }
+    json!({
+        "active": active,
+        "inactive": inactive,
+        "all": active + inactive,
+        "frozen": frozen.map(|rows| rows.first().map_or(0, count_n)),
+    })
+}
+
+/// How many users each tab of the list holds, in the whole org.
+#[tauri::command]
+pub async fn users_counts(state: State<'_, AppState>, target: String) -> R<Ran> {
+    let t = sf::check_target(&target)?;
+    let s = get_sf(&state).await?;
+    let started = Instant::now();
+    let (by_active, frozen) = tokio::join!(
+        query(&s, &t, COUNT_BY_ACTIVE, false, QUICK),
+        query(&s, &t, COUNT_FROZEN, false, QUICK),
+    );
+    let by_active = by_active?;
+    let frozen = frozen.ok();
+    Ok(ran(
+        shown_query(&t, COUNT_BY_ACTIVE, false),
+        started,
+        counts_json(&by_active, frozen.as_deref()),
+    ))
+}
+
 // ---------------------------------------------------------------------------
 // One user
 // ---------------------------------------------------------------------------
@@ -1006,5 +1057,26 @@ mod tests {
         ] {
             assert!(!p.contains('%'));
         }
+    }
+
+    #[test]
+    fn counts_users_by_tab() {
+        let rows = vec![
+            json!({ "attributes": { "type": "AggregateResult" }, "IsActive": true, "n": 9 }),
+            json!({ "attributes": { "type": "AggregateResult" }, "IsActive": false, "n": 2.0 }),
+        ];
+        let frozen = vec![json!({ "n": 4 })];
+        let c = counts_json(&rows, Some(&frozen));
+        assert_eq!(
+            c,
+            json!({ "active": 9, "inactive": 2, "all": 11, "frozen": 4 })
+        );
+        // No inactive users means no row for them; a failed frozen count is null.
+        let c = counts_json(&rows[..1], None);
+        assert_eq!(
+            c,
+            json!({ "active": 9, "inactive": 0, "all": 9, "frozen": null })
+        );
+        assert_eq!(counts_json(&[], Some(&[]))["frozen"], 0);
     }
 }
