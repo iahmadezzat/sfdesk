@@ -15,6 +15,7 @@ mod packages;
 mod pools;
 mod records;
 mod relaunch;
+mod sandboxes;
 mod settings;
 mod sf;
 mod snippets;
@@ -151,6 +152,13 @@ pub fn run() {
             packages::package_install,
             packages::package_install_report,
             packages::package_project,
+            sandboxes::sandbox_list,
+            sandboxes::sandbox_create,
+            sandboxes::sandbox_refresh,
+            sandboxes::sandbox_sign_in,
+            sandboxes::sandbox_activate,
+            sandboxes::sandbox_delete,
+            sandboxes::sandbox_notify,
             analyzer::analyzer_tools,
             analyzer::analyzer_install,
             analyzer::project_inspect,

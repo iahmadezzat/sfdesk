@@ -361,7 +361,7 @@ export function searchOrgs(orgs: readonly Org[], query: string): { org: Org; hit
 }
 
 /** Pages `sf org open` goes to for a connection. */
-export type OpenPage = 'home' | 'setup' | 'health' | 'deploys';
+export type OpenPage = 'home' | 'setup' | 'health' | 'deploys' | 'sandboxes';
 
 /**
  * The `--path` for each page, the same as `open_path` in the Rust core. "home"
@@ -373,6 +373,7 @@ export const OPEN_PATH: Record<OpenPage, string> = {
   setup: 'lightning/setup/SetupOneHome/home',
   health: 'lightning/setup/HealthCheck/home',
   deploys: 'lightning/setup/DeployStatus/home',
+  sandboxes: 'lightning/setup/DataManagementCreateTestInstance/home',
 };
 
 /** The `sf org open` command shown for opening a connection's page. */

@@ -15,8 +15,8 @@ import { SNIPPET_KINDS, withSnippet, type Snippet, type SnippetDraft } from '../
 export type FirstRun = 'checking' | 'missing' | 'locate' | 'installing' | 'done' | 'found';
 export type AddEnv = 'prod' | 'sandbox' | 'custom';
 export type Pop = 'picker' | 'upd' | 'settings' | 'recent' | 'saved' | null;
-export type View = 'connections' | 'schema' | 'query' | 'graphql' | 'data' | 'apex' | 'logs' | 'tests' | 'deploy' | 'analyzer' | 'packages' | 'org';
-const VIEWS: readonly View[] = ['connections', 'schema', 'query', 'graphql', 'data', 'apex', 'logs', 'tests', 'deploy', 'analyzer', 'packages', 'org'];
+export type View = 'connections' | 'schema' | 'query' | 'graphql' | 'data' | 'apex' | 'logs' | 'tests' | 'deploy' | 'analyzer' | 'packages' | 'sandboxes' | 'org';
+const VIEWS: readonly View[] = ['connections', 'schema', 'query', 'graphql', 'data', 'apex', 'logs', 'tests', 'deploy', 'analyzer', 'packages', 'sandboxes', 'org'];
 
 export interface AppUpdState {
   state: 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'restarting' | 'current' | 'error';
@@ -97,7 +97,8 @@ export type PageAsk =
   | { what: 'runAllTests'; view: 'tests' }
   | { what: 'turnOnLogs'; view: 'logs' }
   | { what: 'deployStatus'; view: 'deploy' }
-  | { what: 'compareOrgs'; view: 'org' };
+  | { what: 'compareOrgs'; view: 'org' }
+  | { what: 'newSandbox'; view: 'sandboxes' };
 export type PageRequest = PageAsk & { n: number };
 
 export interface State {
@@ -643,7 +644,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       async openOrg(o, page = 'home', priv = false) {
         const line = cmd.open(o, page, priv);
         started(line);
-        const where = { setup: 'Setup', health: 'Health Check', deploys: 'Deployment Status', home: null }[page];
+        const where = { setup: 'Setup', health: 'Health Check', deploys: 'Deployment Status', sandboxes: 'Sandboxes', home: null }[page];
         toast(where ? `Opening ${where} in ${o.name}` : priv ? `Opening ${o.name} in a private window` : `Opening ${o.name} in your browser`);
         try {
           record(await b().orgOpen(o.target, page, priv));

@@ -149,6 +149,12 @@ Needs two published releases, N and N+1.
   and without code coverage, with a key, and one that fails. Release a version
   that's ready. Install one in a scratch org, and in a production org (it asks
   once more). Create a package for a new folder and check `sfdx-project.json`.
+- [ ] Sandboxes: on a production org that's fine to change and has a free
+  Developer license, create a Developer sandbox with a connection name. It shows its progress, sfDesk signs in when it's done and the
+  connection appears. Refresh it with "Switch to the new copy" off, then
+  Activate. The old connection says it's from before the refresh until Sign in
+  again. Clone it, then delete the clone and its connection. A Developer
+  Edition org says it can't have sandboxes.
 - [ ] Deploy & Retrieve: in a sandbox, with a real project, pick from the project,
   from the org and from a `package.xml`, and Compare: changed, new and org-only
   files match `sf project deploy preview`, and the diff matches the files.
