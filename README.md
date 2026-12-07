@@ -39,15 +39,15 @@ https://github.com/user-attachments/assets/ce7468d3-2e1e-4372-8e1a-37ffcb58dee3
 ## Download
 
 <!-- download:start -->
-**[sfDesk v0.2.7](https://github.com/iahmadezzat/sfdesk/releases/tag/v0.2.7)**, released 2026-12-06
+**[sfDesk v0.2.8](https://github.com/iahmadezzat/sfdesk/releases/tag/v0.2.8)**, released 2026-12-07
 
 | Your computer | Download |
 | --- | --- |
-| macOS, Apple silicon | [sfDesk_0.2.7_aarch64.dmg](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.7/sfDesk_0.2.7_aarch64.dmg) |
-| macOS, Intel | [sfDesk_0.2.7_x64.dmg](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.7/sfDesk_0.2.7_x64.dmg) |
-| Windows, x64 | [sfDesk_0.2.7_x64-setup.exe](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.7/sfDesk_0.2.7_x64-setup.exe) |
-| Windows, x64 (MSI) | [sfDesk_0.2.7_x64_en-US.msi](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.7/sfDesk_0.2.7_x64_en-US.msi) |
-| Windows, ARM | [sfDesk_0.2.7_arm64-setup.exe](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.7/sfDesk_0.2.7_arm64-setup.exe) |
+| macOS, Apple silicon | [sfDesk_0.2.8_aarch64.dmg](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.8/sfDesk_0.2.8_aarch64.dmg) |
+| macOS, Intel | [sfDesk_0.2.8_x64.dmg](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.8/sfDesk_0.2.8_x64.dmg) |
+| Windows, x64 | [sfDesk_0.2.8_x64-setup.exe](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.8/sfDesk_0.2.8_x64-setup.exe) |
+| Windows, x64 (MSI) | [sfDesk_0.2.8_x64_en-US.msi](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.8/sfDesk_0.2.8_x64_en-US.msi) |
+| Windows, ARM | [sfDesk_0.2.8_arm64-setup.exe](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.8/sfDesk_0.2.8_arm64-setup.exe) |
 
 Not sure which Mac you have? Apple menu → About This Mac: "Apple M…" means Apple silicon.
 <!-- download:end -->
@@ -398,11 +398,18 @@ You don't have to. sfDesk checks for a new version once a day and shows a card i
 ## What's new
 
 <!-- whats-new:start -->
-**v0.2.7**
+**v0.2.8**
 
 #### Features
 
-* open connections in the browser from the sidebar ([#29](https://github.com/iahmadezzat/sfdesk/issues/29)) ([d7f2fd6](https://github.com/iahmadezzat/sfdesk/commit/d7f2fd65c968c8f0b8a61082fbec20929118332f))
+* add a Users page to manage permission sets, passwords and logins ([#37](https://github.com/iahmadezzat/sfdesk/issues/37)) ([6881b62](https://github.com/iahmadezzat/sfdesk/commit/6881b6267db128b696cb9067d3ee75d5159c10ea))
+* **jobs:** add a Jobs page for scheduled, batch, queueable and future Apex jobs ([#36](https://github.com/iahmadezzat/sfdesk/issues/36)) ([5234490](https://github.com/iahmadezzat/sfdesk/commit/5234490d4c0b04fe02eadc6fc3e9e0829a48923d))
+* manage sandboxes: create, clone, refresh and follow each copy ([#38](https://github.com/iahmadezzat/sfdesk/issues/38)) ([41a87cd](https://github.com/iahmadezzat/sfdesk/commit/41a87cd862c9a4e6fbcf803b54c0889400f871cf))
+
+
+#### Bug Fixes
+
+* **connections:** free port 1717 when a browser sign-in is cancelled ([#31](https://github.com/iahmadezzat/sfdesk/issues/31)) ([c8c6e02](https://github.com/iahmadezzat/sfdesk/commit/c8c6e02da600c2f081491836644da324d7b23fc3))
 <!-- whats-new:end -->
 
 The full history is in [CHANGELOG.md](CHANGELOG.md) and on the [releases page](https://github.com/iahmadezzat/sfdesk/releases).
