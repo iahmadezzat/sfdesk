@@ -235,6 +235,8 @@ export function SchemaDiagram({
   const anim = useRef<number | null>(null);
   /** The layout the cards last moved to, so a new one only moves them when it differs. */
   const laidOut = useRef<string>(saved ? 'restored' : '');
+  /** Someone zoomed or moved around since the cards were last shown whole: laying out again keeps their view. */
+  const viewMoved = useRef(false);
 
   useEffect(() => {
     memory.current[where] = { pos, manual, view };
@@ -284,8 +286,8 @@ export function SchemaDiagram({
   const rects = (p: Record<string, Point>): Rect[] => cards.filter((c) => p[c.name]).map((c) => ({ ...p[c.name], w: c.w, h: c.h }));
   const fitTo = (p: Record<string, Point>) => fitView(bounds(rects(p)), size.w, size.h);
 
-  /** Lays the cards out again and shows them all. */
-  const tidy = (smooth: boolean) => {
+  /** Lays the cards out again and shows them all, or keeps the view where someone moved it. */
+  const tidy = (smooth: boolean, keepView = false) => {
     const to = flatten(
       layout(
         cards.map((c) => ({ id: c.name, w: c.w, h: c.h })),
@@ -293,7 +295,8 @@ export function SchemaDiagram({
       ),
     );
     setManual(false);
-    moveTo(to, fitTo(to), smooth);
+    if (!keepView) viewMoved.current = false;
+    moveTo(to, keepView ? null : fitTo(to), smooth);
   };
 
   // A new card, a card that grew or a new line: lay out again, or, once someone has
@@ -304,13 +307,20 @@ export function SchemaDiagram({
     if (laidOut.current === shape) return;
     const first = laidOut.current === '';
     const restored = laidOut.current === 'restored';
-    laidOut.current = shape;
-    if (restored && cards.every((c) => posRef.current[c.name])) return;
+    if (restored && cards.every((c) => posRef.current[c.name])) {
+      laidOut.current = shape;
+      return;
+    }
     if (!manual) {
-      // Cards still being read settle into place after a short pause.
-      const id = setTimeout(() => tidy(!first), first ? 0 : 90);
+      // Cards still being read settle into place after a short pause. Until then the
+      // layout isn't done, so a card moved meanwhile still gets new cards placed.
+      const id = setTimeout(() => {
+        laidOut.current = shape;
+        tidy(!first, viewMoved.current);
+      }, first ? 0 : 90);
       return () => clearTimeout(id);
     }
+    laidOut.current = shape;
     const next: Record<string, Point> = {};
     const placed: Record<string, Rect> = {};
     // Lanes of lines whose cards are both still here stay.
@@ -377,12 +387,14 @@ export function SchemaDiagram({
         if (pinching) return;
         const [x, y] = at(e);
         const dy = Math.max(-30, Math.min(30, e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY));
+        viewMoved.current = true;
         setView((v) => zoomAround(v, v.k * Math.exp(-dy * 0.01), x, y));
         return;
       }
       const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? el.clientHeight : 1;
       const dx = e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX;
       const dy = e.shiftKey && !e.deltaX ? 0 : e.deltaY;
+      viewMoved.current = true;
       setView((v) => ({ ...v, x: v.x - dx * unit, y: v.y - dy * unit }));
     };
     // Safari's pinch.
@@ -397,6 +409,7 @@ export function SchemaDiagram({
       e.preventDefault();
       const g = e as Gesture;
       const [x, y] = at(g);
+      viewMoved.current = true;
       setView((v) => zoomAround(v, pinchFrom * g.scale, x, y));
     };
     const gEnd = (e: Event) => {
@@ -446,7 +459,10 @@ export function SchemaDiagram({
     const dy = e.clientY - d.sy;
     if (!d.moved && Math.hypot(dx, dy) < 3) return;
     d.moved = true;
-    if (d.kind === 'pan') setView({ ...d.from, x: d.from.x + dx, y: d.from.y + dy });
+    if (d.kind === 'pan') {
+      viewMoved.current = true;
+      setView({ ...d.from, x: d.from.x + dx, y: d.from.y + dy });
+    }
     else {
       const k = viewRef.current.k;
       setPos((p) => ({ ...dropLanes(p, d.id), [d.id]: { x: d.from.x + dx / k, y: d.from.y + dy / k } }));
@@ -462,9 +478,13 @@ export function SchemaDiagram({
 
   const zoomBy = (f: number) => {
     stop();
+    viewMoved.current = true;
     setView((v) => zoomAround(v, v.k * f, size.w / 2, size.h / 2));
   };
-  const showAll = () => moveTo(posRef.current, fitTo(posRef.current), true);
+  const showAll = () => {
+    viewMoved.current = false;
+    moveTo(posRef.current, fitTo(posRef.current), true);
+  };
 
   const remove = (name: string) => {
     onRemove(name);
@@ -484,7 +504,10 @@ export function SchemaDiagram({
         stop();
         setPos((p) => ({ ...dropLanes(p, selected), [selected]: { x: p[selected].x + ax * nudge, y: p[selected].y + ay * nudge } }));
         setManual(true);
-      } else setView((v) => ({ ...v, x: v.x - ax * nudge * 4, y: v.y - ay * nudge * 4 }));
+      } else {
+        viewMoved.current = true;
+        setView((v) => ({ ...v, x: v.x - ax * nudge * 4, y: v.y - ay * nudge * 4 }));
+      }
       return;
     }
     if (e.key === '+' || e.key === '=') zoomBy(1.2);
@@ -546,6 +569,8 @@ export function SchemaDiagram({
     // Focus scrolls even a box that hides its overflow; the view does the moving here.
     el.scrollTop = 0;
     el.scrollLeft = 0;
+    // A press on the card focuses it too, after the drag has started: don't move the view under it.
+    if (drag.current) return;
     const c = cardsRef.current.get(name);
     if (!p || !c) return;
     const v = viewRef.current;
@@ -760,6 +785,7 @@ export function SchemaDiagram({
                 aria-label={`${Math.round(view.k * 100)}%. Zoom to 100%`}
                 onClick={() => {
                   stop();
+                  viewMoved.current = true;
                   setView((v) => zoomAround(v, 1, size.w / 2, size.h / 2));
                 }}
                 style={{ minWidth: 46, height: 28, padding: '0 4px', border: 0, borderRadius: t.btnRadius, background: 'transparent', color: t.text, fontSize: 12, fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}

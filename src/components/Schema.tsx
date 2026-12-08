@@ -34,7 +34,7 @@ import {
   type ObjectFilter,
   type ObjectKind,
 } from '../lib/schema';
-import { FIELDS_MODES, MAX_DIAGRAM, relatedObjects } from '../lib/schema-diagram';
+import { FIELDS_MODES, loadDiagramSets, MAX_DIAGRAM, relatedObjects, type DiagramSets } from '../lib/schema-diagram';
 import { isApiName, TOOLING_OBJECTS, type FieldInfo, type ObjectInfo } from '../lib/soql';
 import { errorText, type Org } from '../lib/types';
 import { useStore } from '../state/store';
@@ -75,17 +75,6 @@ function loadPrefs(v: unknown): Prefs {
   };
 }
 
-/** The objects in each diagram, by connection and API (`username|d`), kept on this computer. */
-type DiagramSets = Record<string, string[]>;
-
-function loadSets(v: unknown): DiagramSets {
-  if (!v || typeof v !== 'object' || Array.isArray(v)) return {};
-  const out: DiagramSets = {};
-  for (const [k, list] of Object.entries(v as Record<string, unknown>).slice(-30)) {
-    if (Array.isArray(list)) out[k] = list.filter((n): n is string => typeof n === 'string' && isApiName(n)).slice(0, MAX_DIAGRAM);
-  }
-  return out;
-}
 
 /** Objects read at once for a diagram: each one is an sf command. */
 const DESCRIBE_AT_ONCE = 4;
@@ -145,14 +134,14 @@ export function SchemaView({ visible }: { visible: boolean }) {
   const [search, setSearch] = useState('');
   const [fieldFilter, setFieldFilter] = useState<FieldFilter>('all');
   const searchBox = useRef<HTMLInputElement | null>(null);
-  const [sets, saveSets] = useRemembered<DiagramSets>('sfdesk.schema.diagram', loadSets);
+  const [sets, saveSets] = useRemembered<DiagramSets>('sfdesk.schema.diagram', loadDiagramSets);
   const diagramMemory = useRef<Record<string, SavedDiagram>>({});
 
   const where = active ? `${active.username}|${api}` : '';
   const current = active ? (shownObject[where] ?? null) : null;
   const descKey = (o: Org, name: string, tool: boolean) => `${o.username}|${tool ? 't' : 'd'}|${lower(name)}`;
   const diagram = prefs.view === 'diagram';
-  const inDiagram = (where && sets[where]) || NO_LIST;
+  const inDiagram = (where && sets[where]?.objects) || NO_LIST;
 
   // Data objects come from sf; Tooling objects are a fixed list, as on the Query page.
   const listLoad: Load<string[]> | undefined = tooling ? TOOLING_LIST : active ? objects[active.username] : undefined;
@@ -237,7 +226,7 @@ export function SchemaView({ visible }: { visible: boolean }) {
     show(prev);
   };
 
-  const setDiagram = (list: string[]) => saveSets({ [where]: list.slice(0, MAX_DIAGRAM) });
+  const setDiagram = (list: string[]) => saveSets({ [where]: { objects: list.slice(0, MAX_DIAGRAM), changed: Date.now() } });
   const addToDiagram = (list: string[]) => {
     const have = new Set(inDiagram.map(lower));
     const fresh: string[] = [];
@@ -263,7 +252,8 @@ export function SchemaView({ visible }: { visible: boolean }) {
   const refresh = () => {
     if (!active) return;
     const prefix = `${active.username}|${api}|`;
-    setDescribes((p) => Object.fromEntries(Object.entries(p).filter(([k]) => !k.startsWith(prefix))));
+    // Objects still being read stay as they are: their answer is new anyway, and the diagram counts them as running.
+    setDescribes((p) => Object.fromEntries(Object.entries(p).filter(([k, l]) => !k.startsWith(prefix) || l.state === 'loading')));
     if (!tooling) loadObjects(active);
   };
 
@@ -271,8 +261,10 @@ export function SchemaView({ visible }: { visible: boolean }) {
     if (!shown.length) return;
     const at = current ? shown.findIndex((n) => lower(n) === lower(current)) : -1;
     const i = to === 'first' ? 0 : to === 'last' ? shown.length - 1 : at < 0 ? (to > 0 ? 0 : shown.length - 1) : Math.max(0, Math.min(shown.length - 1, at + to));
-    if (diagram) show(shown[i]);
-    else pick(shown[i]);
+    if (diagram) {
+      show(shown[i]);
+      setHistory([]);
+    } else pick(shown[i]);
   };
 
   const busy = listLoad?.state === 'loading' || infoLoad?.state === 'loading';
@@ -358,6 +350,7 @@ export function SchemaView({ visible }: { visible: boolean }) {
               diagram
                 ? (n) => {
                     show(n);
+                    setHistory([]);
                     toggleInDiagram(n);
                   }
                 : pick

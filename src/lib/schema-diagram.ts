@@ -3,7 +3,7 @@
 // network here, so all of it can be tested.
 
 import { fieldType, isMasterDetail, objectKind } from './schema';
-import type { FieldInfo, ObjectInfo } from './soql';
+import { isApiName, type FieldInfo, type ObjectInfo } from './soql';
 
 const lower = (s: string) => s.toLowerCase();
 
@@ -185,7 +185,7 @@ export function readyCard(
   const widest = rows.reduce((w, r) => Math.max(w, CARD.nameX + opts.measure(r.field, 'mono') + 12 + Math.min(opts.measure(rowTarget(r), 'small'), CARD.maxW * 0.45) + CARD.padX), 0);
   const w = Math.ceil(clamp(Math.max(head + CARD.padX * 2, widest), CARD.minW, CARD.maxW));
   const shown = new Set(rows.map((r) => r.field));
-  const system = info.fields.filter((f) => isSystemLookup(f) && !shown.has(f.name)).length;
+  const system = opts.system ? 0 : info.fields.filter((f) => isSystemLookup(f) && !shown.has(f.name)).length;
   return { name, label, state: 'ready', note, custom: !!info.custom, rows, more: Math.max(0, more), system, total: info.fields.length, w, h: cardHeight(rows.length, more > 0) };
 }
 
@@ -824,4 +824,25 @@ export function mermaid(cards: readonly Card[], edges: readonly DiagramEdge[]): 
     lines.push('    }');
   }
   return `${lines.join('\n')}\n`;
+}
+
+// ---------------------------------------------------------------------------
+// Saved diagrams
+// ---------------------------------------------------------------------------
+
+/** The objects in each diagram, by connection and API (`username|d`), kept on this computer, with when each last changed. */
+export type DiagramSets = Record<string, { objects: string[]; changed: number }>;
+/** Diagrams kept: the ones changed most recently. */
+const KEEP_DIAGRAMS = 30;
+
+export function loadDiagramSets(v: unknown): DiagramSets {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return {};
+  const all: [string, DiagramSets[string]][] = [];
+  for (const [k, s] of Object.entries(v as Record<string, unknown>)) {
+    if (!s || typeof s !== 'object' || !Array.isArray((s as { objects?: unknown }).objects)) continue;
+    const { objects, changed } = s as { objects: unknown[]; changed?: unknown };
+    all.push([k, { objects: objects.filter((n): n is string => typeof n === 'string' && isApiName(n)).slice(0, MAX_DIAGRAM), changed: typeof changed === 'number' && Number.isFinite(changed) ? changed : 0 }]);
+  }
+  all.sort((a, b) => b[1].changed - a[1].changed);
+  return Object.fromEntries(all.slice(0, KEEP_DIAGRAMS));
 }

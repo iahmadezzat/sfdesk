@@ -14,6 +14,7 @@ import {
   isSystemLookup,
   lanesOf,
   layout,
+  loadDiagramSets,
   manyMark,
   MAX_ZOOM,
   mermaid,
@@ -109,6 +110,9 @@ describe('diagram cards', () => {
     expect(c.h).toBe(cardHeight(c.rows.length, c.more > 0));
     expect(c.note).toBe('Custom');
     expect(c.system).toBe(2);
+    // Shown on request: none of them is hidden by the setting, so none is counted.
+    const all = readyCard('Invoice_Line__c', mockDescribe('Invoice_Line__c', false), { mode: 'linked', system: true, inDiagram: finder(['Invoice_Line__c', 'Invoice__c', 'Product2']), available: ORG, measure: (t) => t.length * 7 });
+    expect(all.system).toBe(0);
     const wide = readyCard('Account', mockDescribe('Account', false), { mode: 'all', system: false, inDiagram: finder(['Account']), available: ORG, measure: (t) => t.length * 40 });
     expect(wide.w).toBe(CARD.maxW);
     expect(waitingCard('Thing__c', 'loading')).toMatchObject({ state: 'loading', custom: true, rows: [], w: CARD.minW });
@@ -326,5 +330,21 @@ describe('mermaid', () => {
     expect(text).toContain('        master_detail Invoice__c FK "Master-Detail(Invoice__c)"\n');
     expect(text).toContain('        auto_number Name "Auto Number"\n');
     expect(text).not.toContain('Product2 {');
+  });
+});
+
+describe('saved diagrams', () => {
+  it('keeps the most recently changed ones and only object names', () => {
+    const raw: Record<string, unknown> = { 'old|d': { objects: ['Account'], changed: 1 } };
+    for (let i = 0; i < 30; i++) raw[`u${i}|d`] = { objects: ['Contact'], changed: 100 + i };
+    raw['old|d'] = { objects: ['Account', 'Case', 'not a name!', 7], changed: 1000 };
+    raw['bad|d'] = ['Account'];
+    const sets = loadDiagramSets(raw);
+    expect(Object.keys(sets)).toHaveLength(30);
+    expect(sets['old|d']).toEqual({ objects: ['Account', 'Case'], changed: 1000 });
+    expect(sets['u0|d']).toBeUndefined();
+    expect(sets['bad|d']).toBeUndefined();
+    expect(loadDiagramSets(null)).toEqual({});
+    expect(loadDiagramSets({ 'x|d': { objects: ['Account'] } })).toEqual({ 'x|d': { objects: ['Account'], changed: 0 } });
   });
 });
