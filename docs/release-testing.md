@@ -124,6 +124,11 @@ Needs two published releases, N and N+1.
       before saving. Open in Salesforce opens the right record.
 - [ ] Schema: an object with many fields, a custom object, a Tooling API object,
       and Query this object.
+- [ ] Schema diagram: tick a dozen objects, including one that looks up to
+      itself and a master-detail pair. Pinch and ⌘-scroll zoom, two-finger
+      scroll moves around, cards drag, Tidy up lays them out again. Save as PNG
+      and SVG (both open from Downloads) and paste Copy as Mermaid into a GitHub
+      comment preview. The diagram is still there after a restart.
 - [ ] Import: in a sandbox, insert Contacts from a CSV file (with a lookup found
       by an external ID) and from an Excel sheet; update, upsert by an external
       ID, delete and hard delete. Rows with problems are left out and can be

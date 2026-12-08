@@ -788,13 +788,21 @@ export function mockBackend(): Backend {
     async saveFile(name, ext, content) {
       // The preview downloads the file the way a browser does.
       const file = `${name.replace(/[^A-Za-z0-9 ._-]/g, '-').slice(0, 80) || 'sfdesk'}.${ext}`;
-      const type = ext === 'csv' ? 'text/csv' : ext === 'json' ? 'application/json' : 'text/plain';
+      const type = ext === 'csv' ? 'text/csv' : ext === 'json' ? 'application/json' : ext === 'svg' ? 'image/svg+xml' : 'text/plain';
       const url = URL.createObjectURL(new Blob([content], { type }));
       const a = document.createElement('a');
       a.href = url;
       a.download = file;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
+      return file;
+    },
+    async savePng(name, data) {
+      const file = `${name.replace(/[^A-Za-z0-9 ._-]/g, '-').slice(0, 80) || 'sfdesk'}.png`;
+      const a = document.createElement('a');
+      a.href = `data:image/png;base64,${data}`;
+      a.download = file;
+      a.click();
       return file;
     },
     // The preview can't write workbooks; the app does that in its Rust core.

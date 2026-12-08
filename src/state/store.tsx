@@ -401,6 +401,8 @@ export interface Actions {
   track(line: string, call: (b: Backend) => Promise<Ran>): Promise<Ran>;
   /** Saves a file in Downloads. Returns the file name, or null if it failed (a toast says why). */
   saveFile(name: string, ext: SaveKind, content: string): Promise<string | null>;
+  /** Saves a PNG picture (base64) in Downloads. Returns the file name, or null if it failed. */
+  savePng(name: string, data: string): Promise<string | null>;
   /** Saves a table as an Excel workbook in Downloads. Returns the file name, or null if it failed. */
   saveXlsx(name: string, sheet: string, columns: string[], rows: Cell[][]): Promise<string | null>;
   revealSaved(): void;
@@ -1272,6 +1274,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       async saveFile(name, ext, content) {
         try {
           const file = await b().saveFile(name, ext, content);
+          toast(`Saved ${file} in Downloads`);
+          return file;
+        } catch (e) {
+          toast(`Couldn't save: ${errorText(e)}`, 'error');
+          return null;
+        }
+      },
+
+      async savePng(name, data) {
+        try {
+          const file = await b().savePng(name, data);
           toast(`Saved ${file} in Downloads`);
           return file;
         } catch (e) {

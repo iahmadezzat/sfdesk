@@ -1,8 +1,9 @@
 // The Schema page: the active connection's objects, their fields and how they relate,
 // from `sf sobject list` and `sf sobject describe`. An object is described only when
-// it is shown, and kept for the session; Refresh reads it again.
+// it is shown, and kept for the session; Refresh reads it again. The Diagram view
+// draws objects picked in the list as cards, with their lookups as lines.
 
-import { ArrowDown, ArrowLeft, ArrowUp, Check, ChevronRight, Copy, Network, RefreshCw, Search, Table2, X } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowUp, Check, ChevronRight, Copy, List, Network, RefreshCw, Search, Table2, Workflow, X } from 'lucide-react';
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { plural } from '../lib/orgs';
 import {
@@ -33,18 +34,24 @@ import {
   type ObjectFilter,
   type ObjectKind,
 } from '../lib/schema';
+import { FIELDS_MODES, MAX_DIAGRAM, relatedObjects } from '../lib/schema-diagram';
 import { isApiName, TOOLING_OBJECTS, type FieldInfo, type ObjectInfo } from '../lib/soql';
 import { errorText, type Org } from '../lib/types';
 import { useStore } from '../state/store';
 import { useUi } from '../theme/theme';
 import { NoConnection, PageShell, Placeholder, RunError, useCopy, useFindShortcut, useRemembered } from './Page';
 import { Badge, Select, Tabs } from './Panels';
+import { SchemaDiagram, type DiagramPrefs, type SavedDiagram, type Starter } from './SchemaDiagram';
 import { IconButton, SecondaryButton, Spinner, srOnly } from './ui';
 
 type Load<T> = { state: 'loading' } | { state: 'ready'; value: T } | { state: 'error'; error: unknown };
 type Tab = 'fields' | 'relationships' | 'types';
+type ViewKind = 'details' | 'diagram';
 
 interface Prefs {
+  /** One object's details, or a diagram of several. */
+  view: ViewKind;
+  diagram: DiagramPrefs;
   tooling: boolean;
   filter: ObjectFilter;
   /** Show history, share, feed and change event objects without searching for them. */
@@ -56,7 +63,10 @@ interface Prefs {
 function loadPrefs(v: unknown): Prefs {
   const r = (v ?? {}) as Partial<Prefs>;
   const sort = r.sort && ['label', 'name', 'type'].includes(r.sort.key) && ['asc', 'desc'].includes(r.sort.dir) ? r.sort : { key: 'label' as const, dir: 'asc' as const };
+  const d = (r.diagram ?? {}) as Partial<DiagramPrefs>;
   return {
+    view: r.view === 'diagram' ? 'diagram' : 'details',
+    diagram: { fields: FIELDS_MODES.some((m) => m.value === d.fields) ? d.fields! : 'linked', system: d.system === true },
     tooling: r.tooling === true,
     filter: r.filter === 'standard' || r.filter === 'custom' ? r.filter : 'all',
     withCompanions: r.withCompanions === true,
@@ -64,6 +74,24 @@ function loadPrefs(v: unknown): Prefs {
     sort,
   };
 }
+
+/** The objects in each diagram, by connection and API (`username|d`), kept on this computer. */
+type DiagramSets = Record<string, string[]>;
+
+function loadSets(v: unknown): DiagramSets {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return {};
+  const out: DiagramSets = {};
+  for (const [k, list] of Object.entries(v as Record<string, unknown>).slice(-30)) {
+    if (Array.isArray(list)) out[k] = list.filter((n): n is string => typeof n === 'string' && isApiName(n)).slice(0, MAX_DIAGRAM);
+  }
+  return out;
+}
+
+/** Objects read at once for a diagram: each one is an sf command. */
+const DESCRIBE_AT_ONCE = 4;
+/** Objects "Start with X and what it links to" adds, at most. */
+const START_RELATED = 10;
+const NO_LIST: string[] = [];
 
 const lower = (s: string) => s.toLowerCase();
 /** Rows drawn at first in the object list and the field table; scrolling down draws more. */
@@ -117,10 +145,14 @@ export function SchemaView({ visible }: { visible: boolean }) {
   const [search, setSearch] = useState('');
   const [fieldFilter, setFieldFilter] = useState<FieldFilter>('all');
   const searchBox = useRef<HTMLInputElement | null>(null);
+  const [sets, saveSets] = useRemembered<DiagramSets>('sfdesk.schema.diagram', loadSets);
+  const diagramMemory = useRef<Record<string, SavedDiagram>>({});
 
   const where = active ? `${active.username}|${api}` : '';
   const current = active ? (shownObject[where] ?? null) : null;
   const descKey = (o: Org, name: string, tool: boolean) => `${o.username}|${tool ? 't' : 'd'}|${lower(name)}`;
+  const diagram = prefs.view === 'diagram';
+  const inDiagram = (where && sets[where]) || NO_LIST;
 
   // Data objects come from sf; Tooling objects are a fixed list, as on the Query page.
   const listLoad: Load<string[]> | undefined = tooling ? TOOLING_LIST : active ? objects[active.username] : undefined;
@@ -148,12 +180,27 @@ export function SchemaView({ visible }: { visible: boolean }) {
   // Describe the object shown, after a short pause, so arrowing down the list doesn't describe every object it passes.
   const infoLoad = active && current ? describes[descKey(active, current, tooling)] : undefined;
   useEffect(() => {
-    if (!visible || !active || !current || infoLoad) return;
+    if (!visible || !active || !current || infoLoad || diagram) return;
     const o = active;
     const id = setTimeout(() => describe(o, current, tooling), 160);
     return () => clearTimeout(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible, active?.username, current, tooling, infoLoad]);
+  }, [visible, active?.username, current, tooling, infoLoad, diagram]);
+
+  // The diagram's objects, a few at a time.
+  useEffect(() => {
+    if (!visible || !active || !diagram) return;
+    const loads = inDiagram.map((n) => describes[descKey(active, n, tooling)]);
+    const busy = loads.filter((l) => l?.state === 'loading').length;
+    const todo = inDiagram.filter((_, i) => !loads[i]);
+    for (const n of todo.slice(0, Math.max(0, DESCRIBE_AT_ONCE - busy))) describe(active, n, tooling);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible, active?.username, tooling, diagram, inDiagram, describes]);
+  const diagramLoads = useMemo(
+    () => (active ? Object.fromEntries(inDiagram.map((n) => [n, describes[descKey(active, n, tooling)]])) : {}),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [active?.username, tooling, inDiagram, describes],
+  );
 
   // Another connection or API starts a new trail and a new search.
   useEffect(() => {
@@ -190,6 +237,29 @@ export function SchemaView({ visible }: { visible: boolean }) {
     show(prev);
   };
 
+  const setDiagram = (list: string[]) => saveSets({ [where]: list.slice(0, MAX_DIAGRAM) });
+  const addToDiagram = (list: string[]) => {
+    const have = new Set(inDiagram.map(lower));
+    const fresh: string[] = [];
+    for (const n of list) {
+      if (have.has(lower(n))) continue;
+      have.add(lower(n));
+      fresh.push(n);
+    }
+    if (!fresh.length) return;
+    if (inDiagram.length + fresh.length > MAX_DIAGRAM) act.toast(`A diagram holds up to ${MAX_DIAGRAM} objects. Remove some to add others.`);
+    setDiagram([...inDiagram, ...fresh]);
+  };
+  const removeFromDiagram = (name: string) => setDiagram(inDiagram.filter((n) => lower(n) !== lower(name)));
+  const toggleInDiagram = (name: string) => (inDiagram.some((n) => lower(n) === lower(name)) ? removeFromDiagram(name) : addToDiagram([name]));
+  const setView = (view: ViewKind) => savePrefs({ view });
+  /** From the diagram: the object's details. */
+  const openDetails = (name: string) => {
+    show(name);
+    setHistory([]);
+    setView('details');
+  };
+
   const refresh = () => {
     if (!active) return;
     const prefix = `${active.username}|${api}|`;
@@ -201,12 +271,33 @@ export function SchemaView({ visible }: { visible: boolean }) {
     if (!shown.length) return;
     const at = current ? shown.findIndex((n) => lower(n) === lower(current)) : -1;
     const i = to === 'first' ? 0 : to === 'last' ? shown.length - 1 : at < 0 ? (to > 0 ? 0 : shown.length - 1) : Math.max(0, Math.min(shown.length - 1, at + to));
-    pick(shown[i]);
+    if (diagram) show(shown[i]);
+    else pick(shown[i]);
   };
 
   const busy = listLoad?.state === 'loading' || infoLoad?.state === 'loading';
   const apiSwitch = (
     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+      <div role="group" aria-label="View" style={{ display: 'flex', gap: 2, padding: t.segPad, borderRadius: t.segRadius, background: t.segTrack }}>
+        {(
+          [
+            { key: 'details', label: 'Details', Icon: List, title: 'One object’s fields, relationships and record types' },
+            { key: 'diagram', label: 'Diagram', Icon: Workflow, title: 'Objects you pick, with their lookups drawn as lines' },
+          ] as const
+        ).map((b) => (
+          <button
+            key={b.key}
+            type="button"
+            aria-pressed={prefs.view === b.key}
+            title={b.title}
+            onClick={() => setView(b.key)}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 5, height: 28, padding: '0 12px 0 10px', border: 0, borderRadius: t.segItemRadius, fontSize: 12.5, ...seg(prefs.view === b.key) }}
+          >
+            <b.Icon size={13} strokeWidth={2.2} aria-hidden />
+            {b.label}
+          </button>
+        ))}
+      </div>
       <div role="group" aria-label="API" style={{ display: 'flex', gap: 2, padding: t.segPad, borderRadius: t.segRadius, background: t.segTrack }}>
         {[
           { on: !tooling, label: 'Data', title: 'Objects that hold records, like accounts and contacts' },
@@ -222,6 +313,19 @@ export function SchemaView({ visible }: { visible: boolean }) {
       </IconButton>
     </div>
   );
+
+  const have = new Map(names.map((n) => [lower(n), n]));
+  const starters: Starter[] = [];
+  const currentInfo = infoLoad?.state === 'ready' ? infoLoad.value : null;
+  if (current && currentInfo) {
+    const rel = relatedObjects(currentInfo, { available: (n) => have.get(lower(n)) ?? null, inDiagram: () => null, hidden, system: false });
+    const near = [...rel.parents, ...rel.children].filter((n) => lower(n) !== lower(current)).slice(0, START_RELATED);
+    if (near.length) starters.push({ label: `${current} and what it links to`, names: [current, ...near] });
+  }
+  if (!tooling) {
+    const sales = ['Account', 'Contact', 'Opportunity', 'Case', 'Lead'].map((n) => have.get(lower(n))).filter((n): n is string => !!n);
+    if (sales.length > 1) starters.push({ label: 'Accounts, contacts and deals', names: sales });
+  }
 
   if (!active) {
     return (
@@ -250,13 +354,41 @@ export function SchemaView({ visible }: { visible: boolean }) {
             withCompanions={prefs.withCompanions}
             setWithCompanions={(withCompanions) => savePrefs({ withCompanions })}
             current={current}
-            onPick={pick}
+            onPick={
+              diagram
+                ? (n) => {
+                    show(n);
+                    toggleInDiagram(n);
+                  }
+                : pick
+            }
             onMove={move}
             onRetry={() => loadObjects(active)}
+            checked={diagram ? new Set(inDiagram.map(lower)) : null}
           />
         </aside>
-        <section aria-label="Object" style={{ flex: '1 1 auto', minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-          {current ? (
+        <section aria-label={diagram ? 'Diagram' : 'Object'} style={{ flex: '1 1 auto', minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+          {diagram ? (
+            <SchemaDiagram
+              key={where}
+              where={where}
+              org={active}
+              tooling={tooling}
+              names={inDiagram}
+              loads={diagramLoads}
+              orgNames={names}
+              hidden={hidden}
+              prefs={prefs.diagram}
+              setPrefs={(p) => savePrefs((prev) => ({ diagram: { ...prev.diagram, ...p } }))}
+              onAdd={addToDiagram}
+              onRemove={removeFromDiagram}
+              onClear={() => setDiagram([])}
+              onOpen={openDetails}
+              onRetry={(n) => describe(active, n, tooling)}
+              memory={diagramMemory}
+              starters={starters}
+            />
+          ) : current ? (
             <ObjectPanel
               key={`${where}|${current}`}
               visible={visible}
@@ -274,6 +406,11 @@ export function SchemaView({ visible }: { visible: boolean }) {
               setSort={(sort) => savePrefs({ sort })}
               fieldFilter={fieldFilter}
               setFieldFilter={setFieldFilter}
+              inDiagram={inDiagram.some((n) => lower(n) === lower(current))}
+              onDiagram={() => {
+                addToDiagram([current]);
+                setView('diagram');
+              }}
             />
           ) : (
             <Start tooling={tooling} names={names} onPick={pick} />
@@ -367,6 +504,7 @@ function ObjectList({
   onPick,
   onMove,
   onRetry,
+  checked,
 }: {
   load: Load<string[]> | undefined;
   tooling: boolean;
@@ -385,6 +523,8 @@ function ObjectList({
   onPick: (n: string) => void;
   onMove: (to: number | 'first' | 'last') => void;
   onRetry: () => void;
+  /** In the Diagram view: the objects in the diagram, lower-cased. Rows get checkboxes. */
+  checked: ReadonlySet<string> | null;
 }) {
   const { t, seg } = useUi();
   const box = useRef<HTMLDivElement | null>(null);
@@ -402,6 +542,11 @@ function ObjectList({
   }, [at, shown]);
 
   const keys = (e: ReactKeyboardEvent) => {
+    if (checked && e.key === ' ' && !(e.target instanceof HTMLInputElement) && current) {
+      e.preventDefault();
+      onPick(current);
+      return;
+    }
     const step: Record<string, number | 'first' | 'last'> = { ArrowDown: 1, ArrowUp: -1, PageDown: 10, PageUp: -10, Home: 'first', End: 'last' };
     const to = step[e.key];
     if (to === undefined) return;
@@ -466,6 +611,7 @@ function ObjectList({
         ref={box}
         role="listbox"
         aria-label={tooling ? 'Tooling API objects' : 'Objects'}
+        aria-multiselectable={checked ? true : undefined}
         aria-activedescendant={at >= 0 ? `schema-obj-${shown[at]}` : undefined}
         tabIndex={ready && shown.length ? 0 : -1}
         onKeyDown={keys}
@@ -491,12 +637,12 @@ function ObjectList({
           </>
         )}
         {typed && (
-          <ObjectRow name={typed} label={`Use “${typed}”`} on={!!current && lower(current) === lower(typed)} onPick={onPick} />
+          <ObjectRow name={typed} label={`Use “${typed}”`} on={!!current && lower(current) === lower(typed)} checked={checked ? checked.has(lower(typed)) : undefined} onPick={onPick} />
         )}
         {ready &&
           shown.slice(0, grow.count).map((n) => {
             const on = !!current && lower(current) === lower(n);
-            return <ObjectRow key={n} name={n} on={on} note={tooling ? '' : KIND_NOTE[objectKind(n)]} onPick={onPick} />;
+            return <ObjectRow key={n} name={n} on={on} note={tooling ? '' : KIND_NOTE[objectKind(n)]} checked={checked ? checked.has(lower(n)) : undefined} onPick={onPick} />;
           })}
         {empty && <PaneNote>{q ? `No objects match “${q}”.` : 'No objects to show.'}</PaneNote>}
         {tooling && ready && !q && <PaneNote>These are the most used ones. Type the name of any other Tooling API object to see it.</PaneNote>}
@@ -505,14 +651,15 @@ function ObjectList({
   );
 }
 
-function ObjectRow({ name, label, note, on, onPick }: { name: string; label?: string; note?: string; on: boolean; onPick: (n: string) => void }) {
+function ObjectRow({ name, label, note, on, checked, onPick }: { name: string; label?: string; note?: string; on: boolean; checked?: boolean; onPick: (n: string) => void }) {
   const { t, selBg } = useUi();
+  const box = checked !== undefined;
   return (
     <div
       id={`schema-obj-${name}`}
       data-name={name}
       role="option"
-      aria-selected={on}
+      aria-selected={box ? checked : on}
       className={on ? undefined : 'od-act'}
       onClick={() => onPick(name)}
       title={name}
@@ -530,6 +677,26 @@ function ObjectRow({ name, label, note, on, onPick }: { name: string; label?: st
         cursor: 'default',
       }}
     >
+      {box && (
+        <span
+          aria-hidden
+          style={{
+            flex: '0 0 auto',
+            width: 14,
+            height: 14,
+            boxSizing: 'border-box',
+            borderRadius: 4,
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            border: checked ? 0 : `1.5px solid ${t.dashed}`,
+            background: checked ? t.accent : 'transparent',
+            color: '#ffffff',
+          }}
+        >
+          {checked && <Check size={10} strokeWidth={3.2} />}
+        </span>
+      )}
       <span style={{ flex: 1, minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{label ?? name}</span>
       {note && <span style={{ flex: '0 0 auto', fontSize: 10.5, color: t.text2 }}>{note}</span>}
     </div>
@@ -552,6 +719,8 @@ function ObjectPanel({
   setSort,
   fieldFilter,
   setFieldFilter,
+  inDiagram,
+  onDiagram,
 }: {
   visible: boolean;
   org: Org;
@@ -568,6 +737,8 @@ function ObjectPanel({
   setSort: (s: FieldSort) => void;
   fieldFilter: FieldFilter;
   setFieldFilter: (f: FieldFilter) => void;
+  inDiagram: boolean;
+  onDiagram: () => void;
 }) {
   const { act } = useStore();
   const { t } = useUi();
@@ -606,6 +777,14 @@ function ObjectPanel({
           </h2>
           <ApiName name={info?.name ?? name} what="the object’s API name" />
           <span style={{ flex: '1 1 0', minWidth: 0 }} />
+          <SecondaryButton
+            onClick={onDiagram}
+            title={inDiagram ? 'Shows the diagram, where this object already is' : 'Adds this object to the diagram and shows it'}
+            style={{ flex: '0 0 auto', height: 30, padding: '0 12px 0 10px', fontSize: 12.5 }}
+          >
+            <Workflow size={14} strokeWidth={2} aria-hidden />
+            {inDiagram ? 'Show in diagram' : 'Add to diagram'}
+          </SecondaryButton>
           <SecondaryButton
             onClick={query}
             disabled={!info || info.queryable === false}
