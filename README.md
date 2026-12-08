@@ -39,15 +39,15 @@ https://github.com/user-attachments/assets/38d4e4f9-1e52-4e3f-93a6-b626cf09730b
 ## Download
 
 <!-- download:start -->
-**[sfDesk v0.2.9](https://github.com/iahmadezzat/sfdesk/releases/tag/v0.2.9)**, released 2026-12-07
+**[sfDesk v0.2.10](https://github.com/iahmadezzat/sfdesk/releases/tag/v0.2.10)**, released 2026-12-08
 
 | Your computer | Download |
 | --- | --- |
-| macOS, Apple silicon | [sfDesk_0.2.9_aarch64.dmg](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.9/sfDesk_0.2.9_aarch64.dmg) |
-| macOS, Intel | [sfDesk_0.2.9_x64.dmg](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.9/sfDesk_0.2.9_x64.dmg) |
-| Windows, x64 | [sfDesk_0.2.9_x64-setup.exe](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.9/sfDesk_0.2.9_x64-setup.exe) |
-| Windows, x64 (MSI) | [sfDesk_0.2.9_x64_en-US.msi](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.9/sfDesk_0.2.9_x64_en-US.msi) |
-| Windows, ARM | [sfDesk_0.2.9_arm64-setup.exe](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.9/sfDesk_0.2.9_arm64-setup.exe) |
+| macOS, Apple silicon | [sfDesk_0.2.10_aarch64.dmg](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.10/sfDesk_0.2.10_aarch64.dmg) |
+| macOS, Intel | [sfDesk_0.2.10_x64.dmg](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.10/sfDesk_0.2.10_x64.dmg) |
+| Windows, x64 | [sfDesk_0.2.10_x64-setup.exe](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.10/sfDesk_0.2.10_x64-setup.exe) |
+| Windows, x64 (MSI) | [sfDesk_0.2.10_x64_en-US.msi](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.10/sfDesk_0.2.10_x64_en-US.msi) |
+| Windows, ARM | [sfDesk_0.2.10_arm64-setup.exe](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.10/sfDesk_0.2.10_arm64-setup.exe) |
 
 Not sure which Mac you have? Apple menu → About This Mac: "Apple M…" means Apple silicon.
 <!-- download:end -->
@@ -440,16 +440,11 @@ You don't have to. sfDesk checks for a new version once a day and shows a card i
 ## What's new
 
 <!-- whats-new:start -->
-**v0.2.9**
+**v0.2.10**
 
 #### Features
 
-* show user counts and edit any user field on the Users page ([#42](https://github.com/iahmadezzat/sfdesk/issues/42)) ([7c60c51](https://github.com/iahmadezzat/sfdesk/commit/7c60c51fc0c235d327188e4bc67022431a8dbefb))
-
-
-#### Bug Fixes
-
-* list sandboxes the way Setup does, and pick a template from a list ([#40](https://github.com/iahmadezzat/sfdesk/issues/40)) ([6cff229](https://github.com/iahmadezzat/sfdesk/commit/6cff229042df614428e95602f1f6a4859a0ea281))
+* draw a diagram of picked objects on the Schema page ([#43](https://github.com/iahmadezzat/sfdesk/issues/43)) ([65920e7](https://github.com/iahmadezzat/sfdesk/commit/65920e7c6633f68cd0cdf96ddbe3ab6d39d54fed))
 <!-- whats-new:end -->
 
 The full history is in [CHANGELOG.md](CHANGELOG.md) and on the [releases page](https://github.com/iahmadezzat/sfdesk/releases).
