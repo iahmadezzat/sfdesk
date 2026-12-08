@@ -697,8 +697,9 @@ pub async fn sobject_describe(
 /// Largest file sfDesk will write to Downloads.
 const MAX_SAVE: usize = 256 * 1024 * 1024;
 
-/// Kinds of file the app saves: query results, GraphQL responses, Apex logs.
-const SAVE_KINDS: &[&str] = &["csv", "json", "log"];
+/// Kinds of text file the app saves: query results, GraphQL responses, Apex logs,
+/// schema diagrams.
+const SAVE_KINDS: &[&str] = &["csv", "json", "log", "svg"];
 
 /// A safe file name in the Downloads folder: letters, numbers, spaces, dots, dashes
 /// and underscores, then the extension. `n` above 1 adds " (n)" to avoid a clash.
@@ -748,6 +749,43 @@ pub async fn save_file(
         ));
     }
     save_download(&app, &state, name, ext, content.into_bytes()).await
+}
+
+/// The bytes of a PNG picture sent from the window in base64, or an error if it
+/// isn't one.
+pub fn png_bytes(data: &str) -> R<Vec<u8>> {
+    use base64::Engine;
+    const SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(data.trim().as_bytes())
+        .map_err(|_| SfError::Invalid("That picture couldn't be read.".into()))?;
+    if !bytes.starts_with(SIGNATURE) {
+        return Err(SfError::Invalid("That isn't a PNG picture.".into()));
+    }
+    if bytes.len() > MAX_SAVE {
+        return Err(SfError::Invalid(
+            "That's too much to save as one file.".into(),
+        ));
+    }
+    Ok(bytes)
+}
+
+/// Saves a picture (a schema diagram) as a PNG file in the Downloads folder. `data`
+/// is the picture in base64. Returns the file name.
+#[tauri::command]
+pub async fn save_png(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    name: String,
+    data: String,
+) -> R<String> {
+    if data.len() > MAX_SAVE / 3 * 4 + 4 {
+        return Err(SfError::Invalid(
+            "That's too much to save as one file.".into(),
+        ));
+    }
+    let bytes = png_bytes(&data)?;
+    save_download(&app, &state, name, "png".into(), bytes).await
 }
 
 /// Saves a table of results as an Excel workbook in the Downloads folder. Returns
@@ -1287,6 +1325,21 @@ mod tests {
         assert_eq!(name("x.csv", "csv", 1), "x.csv");
         assert_eq!(name("", "log", 1), "sfdesk.log");
         assert_eq!(name(&"y".repeat(200), "csv", 1).len(), 84);
+    }
+
+    #[test]
+    fn reads_only_png_pictures() {
+        use base64::Engine;
+        let b64 = |b: &[u8]| base64::engine::general_purpose::STANDARD.encode(b);
+        let png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
+        assert_eq!(png_bytes(&b64(png)).unwrap(), png.to_vec());
+        assert_eq!(
+            png_bytes(&format!(" {}\n", b64(png))).unwrap(),
+            png.to_vec()
+        );
+        assert!(png_bytes(&b64(b"<svg></svg>")).is_err());
+        assert!(png_bytes("not base64!").is_err());
+        assert!(png_bytes("").is_err());
     }
 
     #[test]

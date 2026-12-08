@@ -69,7 +69,7 @@ sfDesk shows every Salesforce org your computer is signed in to, and gives you a
 | Page | What you do there | Shortcut |
 | --- | --- | --- |
 | **Connections** | See, add and tidy up your orgs, and create scratch orgs | ⌘1 |
-| **Schema** | Browse objects, fields, relationships and record types | ⌘2 |
+| **Schema** | Browse objects, fields, relationships and record types, or draw a diagram of how objects connect | ⌘2 |
 | **Query** | Run SOQL, then sort, search, copy, save or delete the results | ⌘3 |
 | **GraphQL** | Run read-only GraphQL queries | ⌘4 |
 | **Import & Export** | Load CSV or Excel files into an object, and export records | ⌘5 |
@@ -108,6 +108,7 @@ Don't use scratch orgs much? Hide pools in Settings → General.
 ### Data
 
 - **Schema** lists standard, custom and Tooling API objects. Fields show readable types like `Lookup(Account)` and `Text(255)`, plus picklist values, formulas and help text. **Query this object** writes the `SELECT` for you.
+- **Schema diagrams** draw the objects you tick as cards, with every lookup and master-detail as a line. Drag cards around, zoom, add an object's parents or children in one click, and save the picture as PNG or SVG, or copy it as Mermaid for a README or wiki.
 - **Query** has autocomplete for objects, fields, relationships, picklist values and dates (⌃Space opens it). Mistakes are underlined as you type, with one-click fixes (`Nmae` → `Name`). Press ⌘↵ to run.
 - **Results** sort and search (⌘F). Copy them for Excel, as CSV or as JSON, or save them to Downloads as a workbook, CSV or JSON file. Recent queries are one click away.
 - **Reading is the default.** Anything other than `SELECT` is refused. To delete records, tick them in the results and confirm; sfDesk lists any Salesforce refused, with the reason.
@@ -230,6 +231,14 @@ Open **Schema** (⌘2) and pick an object to see its fields with readable types,
 
 <p align="center">
   <img src="docs/screenshots/schema-macos.webp" width="900" alt="The Schema page on macOS: the Account object with its kind, key prefix and what you can do with it, above a list of 34 fields with their API names, types such as Text(80), Picklist and Lookup(User), and badges like Custom, Read only and Unique.">
+</p>
+
+### Draw how objects connect
+
+Switch **Schema** to **Diagram** and tick objects in the list, or start from an object and the ones it links to. Each card shows the object's ID, name and lookups, and a line runs from each lookup to the object it points to: thin for a lookup, bold for master-detail, with the fork at the child's end. Drag to move around, pinch or ⌘-scroll to zoom, and drag cards where you like (**Tidy up** lays them out again). Select a card to open its details, query it or add the objects it links to. **Export** saves the diagram as PNG or SVG in Downloads, or copies it as a Mermaid diagram that GitHub, Confluence and Notion draw.
+
+<p align="center">
+  <img src="docs/screenshots/schema-diagram-macos.webp" width="900" alt="The Schema diagram on macOS: Account, Contact, Opportunity, Opportunity Line Item, Product, Invoice and Invoice Line as cards, each listing its ID, name and lookups, joined by lines from each lookup to the object it points to, with the two master-detail lines in blue.">
 </p>
 
 ### Run a query

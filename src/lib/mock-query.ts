@@ -25,16 +25,17 @@ const DATA_FIELDS: Record<string, F[]> = {
   ],
   Contact: [
     ['Name', 'string'], ['FirstName', 'string'], ['LastName', 'string'], ['AccountId', 'reference', 'Account', 'Account'], ['Email', 'email'], ['Phone', 'phone'],
-    ['Title', 'string'], ['Department', 'string'], ['MailingCity', 'string'], ['MailingCountry', 'string'], ['LeadSource', 'picklist'], ['Birthdate', 'date'], ...OWNED,
+    ['Title', 'string'], ['Department', 'string'], ['MailingCity', 'string'], ['MailingCountry', 'string'], ['LeadSource', 'picklist'], ['Birthdate', 'date'],
+    ['ReportsToId', 'reference', 'Contact', 'ReportsTo'], ...OWNED,
   ],
   Opportunity: [
     ['Name', 'string'], ['AccountId', 'reference', 'Account', 'Account'], ['Amount', 'currency'], ['CloseDate', 'date'], ['StageName', 'picklist'], ['Probability', 'percent'],
     ['Type', 'picklist'], ['LeadSource', 'picklist'], ['IsClosed', 'boolean'], ['IsWon', 'boolean'], ['ForecastCategoryName', 'picklist'], ['NextStep', 'string'],
-    ['Weighted_Amount__c', 'currency'], ['Region_Code__c', 'string'], ...OWNED,
+    ['Weighted_Amount__c', 'currency'], ['Region_Code__c', 'string'], ['ContactId', 'reference', 'Contact', 'Contact'], ...OWNED,
   ],
   Case: [
     ['CaseNumber', 'string'], ['Subject', 'string'], ['Status', 'picklist'], ['Priority', 'picklist'], ['Origin', 'picklist'], ['AccountId', 'reference', 'Account', 'Account'],
-    ['ContactId', 'reference', 'Contact', 'Contact'], ['IsClosed', 'boolean'], ['ClosedDate', 'datetime'], ['Description', 'textarea'], ...OWNED,
+    ['ContactId', 'reference', 'Contact', 'Contact'], ['IsClosed', 'boolean'], ['ClosedDate', 'datetime'], ['Description', 'textarea'], ['ParentId', 'reference', 'Case', 'Parent'], ...OWNED,
   ],
   Lead: [
     ['Name', 'string'], ['FirstName', 'string'], ['LastName', 'string'], ['Company', 'string'], ['Email', 'email'], ['Status', 'picklist'], ['LeadSource', 'picklist'],
@@ -57,6 +58,19 @@ const DATA_FIELDS: Record<string, F[]> = {
   Invoice_Line__c: [
     ['Name', 'string'], ['Invoice__c', 'reference', 'Invoice__c', 'Invoice__r'], ['Product__c', 'reference', 'Product2', 'Product__r'], ['Quantity__c', 'double'], ['Unit_Price__c', 'currency'],
     ['Line_Total__c', 'currency'], ['IsDeleted', 'boolean'], ...AUDIT,
+  ],
+  Product2: [['Name', 'string'], ['ProductCode', 'string'], ['Family', 'picklist'], ['IsActive', 'boolean'], ['Description', 'textarea'], ['IsDeleted', 'boolean'], ...AUDIT],
+  OpportunityLineItem: [
+    ['Name', 'string'], ['OpportunityId', 'reference', 'Opportunity', 'Opportunity'], ['Product2Id', 'reference', 'Product2', 'Product2'], ['Quantity', 'double'], ['UnitPrice', 'currency'],
+    ['TotalPrice', 'currency'], ['ServiceDate', 'date'], ['IsDeleted', 'boolean'], ...AUDIT,
+  ],
+  Project__c: [
+    ['Name', 'string'], ['Account__c', 'reference', 'Account', 'Account__r'], ['Opportunity__c', 'reference', 'Opportunity', 'Opportunity__r'], ['Status__c', 'picklist'], ['Start_Date__c', 'date'],
+    ['Budget__c', 'currency'], ...OWNED,
+  ],
+  Shipment__c: [
+    ['Name', 'string'], ['Account__c', 'reference', 'Account', 'Account__r'], ['Invoice__c', 'reference', 'Invoice__c', 'Invoice__r'], ['Carrier__c', 'picklist'], ['Shipped_Date__c', 'date'],
+    ['Tracking_Number__c', 'string'], ...OWNED,
   ],
   Region_Setting__mdt: [['DeveloperName', 'string'], ['MasterLabel', 'string'], ['Label', 'string'], ['QualifiedApiName', 'string'], ['Region__c', 'picklist'], ['Discount__c', 'percent']],
   Order_Event__e: [['ReplayId', 'string'], ['Order_Number__c', 'string'], ['Status__c', 'picklist'], ['CreatedDate', 'datetime'], ['CreatedById', 'reference', 'User', 'CreatedBy']],
@@ -91,6 +105,8 @@ const EXTRA: Record<string, Partial<FieldInfo>> = {
   'Invoice_Line__c.Invoice__c': { cascadeDelete: true, relationshipOrder: 0, nillable: false, updateable: false },
   'Invoice_Line__c.Quantity__c': { precision: 10, scale: 2 },
   'Invoice_Line__c.Line_Total__c': { label: 'Line Total', calculated: true, calculatedFormula: 'Quantity__c * Unit_Price__c', createable: false, updateable: false, nillable: true },
+  'OpportunityLineItem.OpportunityId': { cascadeDelete: true, nillable: false, updateable: false },
+  'OpportunityLineItem.Name': { createable: false, updateable: false },
   'Task.WhoId': { referenceTo: ['Contact', 'Lead'] },
   'Task.WhatId': { referenceTo: ['Account', 'Asset', 'Campaign', 'Case', 'Contract', 'Opportunity', 'Order', 'Product2', 'Quote', 'Invoice__c'] },
 };
@@ -177,6 +193,8 @@ const PICK: Record<string, string[]> = {
   ManageableState: ['unmanaged', 'installed'],
   Location: ['Monitoring', 'SystemLog'],
   TableEnumOrId: ['Account', 'Opportunity', 'Case', 'Lead'],
+  Family: ['Hardware', 'Software', 'Services'],
+  Carrier__c: ['DHL', 'FedEx', 'UPS'],
 };
 
 /** A stable pseudo-random number for a row and field, so the same query shows the same data. */
@@ -280,12 +298,12 @@ const CHILDREN: Record<string, [string, string, string, ('cascade' | 'restrict')
     ['ChildAccounts', 'Account', 'ParentId'], ['Invoices__r', 'Invoice__c', 'Account__c', 'restrict'], ['Projects__r', 'Project__c', 'Account__c'], ['Shipments__r', 'Shipment__c', 'Account__c'],
     ['Histories', 'AccountHistory', 'AccountId', 'cascade'], ['Shares', 'AccountShare', 'AccountId', 'cascade'], ['Feeds', 'AccountFeed', 'ParentId', 'cascade'],
   ],
-  Contact: [['Cases', 'Case', 'ContactId'], ['Tasks', 'Task', 'WhoId', 'cascade'], ['Histories', 'ContactHistory', 'ContactId', 'cascade'], ['Shares', 'ContactShare', 'ContactId', 'cascade']],
-  Opportunity: [['Tasks', 'Task', 'WhatId', 'cascade'], ['OpportunityLineItems', 'OpportunityLineItem', 'OpportunityId', 'cascade'], ['Histories', 'OpportunityHistory', 'OpportunityId', 'cascade']],
-  Case: [['Tasks', 'Task', 'WhatId', 'cascade'], ['CaseComments', 'CaseComment', 'ParentId', 'cascade'], ['Feeds', 'CaseFeed', 'ParentId', 'cascade']],
+  Contact: [['Cases', 'Case', 'ContactId'], ['Opportunities', 'Opportunity', 'ContactId'], ['ReportingContacts', 'Contact', 'ReportsToId'], ['Tasks', 'Task', 'WhoId', 'cascade'], ['Histories', 'ContactHistory', 'ContactId', 'cascade'], ['Shares', 'ContactShare', 'ContactId', 'cascade']],
+  Opportunity: [['Tasks', 'Task', 'WhatId', 'cascade'], ['OpportunityLineItems', 'OpportunityLineItem', 'OpportunityId', 'cascade'], ['Projects__r', 'Project__c', 'Opportunity__c'], ['Histories', 'OpportunityHistory', 'OpportunityId', 'cascade']],
+  Case: [['Tasks', 'Task', 'WhatId', 'cascade'], ['CaseComments', 'CaseComment', 'ParentId', 'cascade'], ['Cases', 'Case', 'ParentId'], ['Feeds', 'CaseFeed', 'ParentId', 'cascade']],
   User: [['ManagedUsers', 'User', 'ManagerId']],
-  Invoice__c: [['Invoice_Lines__r', 'Invoice_Line__c', 'Invoice__c', 'cascade'], ['Tasks', 'Task', 'WhatId', 'cascade'], ['Histories', 'Invoice__History', 'ParentId', 'cascade']],
-  Product2: [['Invoice_Lines__r', 'Invoice_Line__c', 'Product__c']],
+  Invoice__c: [['Invoice_Lines__r', 'Invoice_Line__c', 'Invoice__c', 'cascade'], ['Shipments__r', 'Shipment__c', 'Invoice__c'], ['Tasks', 'Task', 'WhatId', 'cascade'], ['Histories', 'Invoice__History', 'ParentId', 'cascade']],
+  Product2: [['Invoice_Lines__r', 'Invoice_Line__c', 'Product__c'], ['OpportunityLineItems', 'OpportunityLineItem', 'Product2Id']],
 };
 
 /** "Opportunities" for Opportunity, "Invoice Lines" for Invoice Line. */

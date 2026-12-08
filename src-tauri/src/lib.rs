@@ -94,6 +94,7 @@ pub fn run() {
             commands::apex_run,
             commands::apex_cancel,
             commands::save_file,
+            commands::save_png,
             commands::save_xlsx,
             commands::reveal_saved,
             commands::window_buttons,

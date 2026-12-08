@@ -13,7 +13,7 @@ import type { CheckResult, ExportInput, FileInfo, Plan, SaveWhich } from './data
 import type { Direction, Item } from './deploy';
 import type { UserShow } from './users';
 
-export type SaveKind = 'csv' | 'json' | 'log';
+export type SaveKind = 'csv' | 'json' | 'log' | 'svg';
 
 export interface Backend {
   native: boolean;
@@ -130,8 +130,10 @@ export interface Backend {
    * is read on its own; `errors` says which couldn't be.
    */
   orgHealth(target: string): Promise<Ran>;
-  /** Saves a CSV, JSON or log file in the Downloads folder and returns its file name. */
+  /** Saves a CSV, JSON, log or SVG file in the Downloads folder and returns its file name. */
   saveFile(name: string, ext: SaveKind, content: string): Promise<string>;
+  /** Saves a PNG picture, given in base64, in the Downloads folder and returns its file name. */
+  savePng(name: string, data: string): Promise<string>;
   /** Saves a table as an Excel workbook (.xlsx) in the Downloads folder and returns its file name. */
   saveXlsx(name: string, sheet: string, columns: string[], rows: Cell[][]): Promise<string>;
   /** Shows the last saved file in Finder or File Explorer. */
@@ -543,6 +545,7 @@ async function tauriBackend(): Promise<Backend> {
     orgWallet: (target) => invoke('org_wallet', { target }),
     orgHealth: (target) => invoke('org_health', { target }),
     saveFile: (name, ext, content) => invoke('save_file', { name, ext, content }),
+    savePng: (name, data) => invoke('save_png', { name, data }),
     saveXlsx: (name, sheet, columns, rows) => invoke('save_xlsx', { name, sheet, columns, rows }),
     revealSaved: () => invoke('reveal_saved'),
     windowButtons: () => invoke('window_buttons'),
