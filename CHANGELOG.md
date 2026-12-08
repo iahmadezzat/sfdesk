@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.10](https://github.com/iahmadezzat/sfdesk/compare/v0.2.9...v0.2.10) (2026-12-08)
+
+
+### Features
+
+* draw a diagram of picked objects on the Schema page ([#43](https://github.com/iahmadezzat/sfdesk/issues/43)) ([65920e7](https://github.com/iahmadezzat/sfdesk/commit/65920e7c6633f68cd0cdf96ddbe3ab6d39d54fed))
+
 ## [0.2.9](https://github.com/iahmadezzat/sfdesk/compare/v0.2.8...v0.2.9) (2026-12-07)
 
 
