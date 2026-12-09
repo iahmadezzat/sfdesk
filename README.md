@@ -58,7 +58,7 @@ On a Mac you can also install it with [Homebrew](https://brew.sh):
 brew install --cask iahmadezzat/tap/sfdesk
 ```
 
-The Mac app is signed and notarized, so it opens without a warning. The Windows installers aren't code-signed yet, so the first time Windows may show a SmartScreen notice: choose **More info**, then **Run anyway**.
+The Mac app is signed and notarized, so it opens without a warning. The Windows installers aren't code-signed yet, so the first time Windows may show a SmartScreen notice: choose **More info**, then **Run anyway**. See the [code signing policy](#code-signing-policy).
 
 The app updates itself: it checks once a day, or whenever you press **Check for updates** in the About window (ⓘ in the sidebar) or ⌘K. That includes copies installed with Homebrew, so `brew upgrade` leaves sfDesk alone.
 
@@ -435,6 +435,10 @@ Yes. Turn on *Show sf commands* in Settings → Advanced, and every button shows
 ### How do I update it?
 
 You don't have to. sfDesk checks for a new version once a day and shows a card in the sidebar when there is one, including copies installed with Homebrew.
+
+### Why does Windows warn me when I install it?
+
+The Windows installers aren't code-signed yet, so the first time you open one, Microsoft Defender SmartScreen says "Windows protected your PC". Choose **More info**, then **Run anyway**. The notice means the file has no signature yet, not that anything was found in it. Download sfDesk only from its [releases page](https://github.com/iahmadezzat/sfdesk/releases) or website. The Mac app is signed and notarized, so it opens without a warning.
 <!-- faq:end -->
 
 ## What's new
@@ -539,6 +543,9 @@ Releases are automatic:
 4. Only when every installer built and the update file covers every platform is the release published, and the Download and What's new sections above refreshed. A failed build leaves a draft nobody sees, so the app keeps offering the last good version.
 5. The Homebrew cask in [iahmadezzat/homebrew-tap](https://github.com/iahmadezzat/homebrew-tap) is rewritten for the new version, with the checksums of both Mac disk images.
 6. The [website](https://iahmadezzat.github.io/sfdesk/) is rebuilt with the new download links.
+7. The Winget workflow sends the new version to [winget](https://github.com/microsoft/winget-pkgs) as a pull request, with manifests from `scripts/winget-manifests.mjs`.
+
+Once Windows signing is switched on, step 3 has one more part: the Windows installers go to SignPath in one signing request, and the release waits until a maintainer approves it there (up to five hours). See the [code signing policy](#code-signing-policy).
 
 Before a release that changes installing, updating or signing, work through [docs/release-testing.md](docs/release-testing.md) on real computers.
 
@@ -559,10 +566,34 @@ Add these in **Settings → Secrets and variables → Actions**:
 
 Under **Settings → Pages**, set **Source** to **GitHub Actions**, so the Website workflow can publish the site.
 
-Windows installers are not code-signed yet, so Windows shows a SmartScreen notice the first time. Adding a code-signing certificate later needs only new secrets and a line in the release workflow.
+**winget.** Fork [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs) to the maintainer's account, then add a `WINGET_TOKEN` secret: a classic personal access token from that account with only the `public_repo` scope (fine-grained tokens can't open pull requests to winget-pkgs). The Winget workflow runs after every release, and **Run workflow** on it sends the latest release straight away. Until both exist it only warns.
+
+**Windows signing with SignPath.** Once [SignPath Foundation](https://signpath.org) has accepted sfDesk and the SignPath project is set up with the GitHub.com trusted build system, the SignPath GitHub App and the artifact configuration in `.signpath/artifact-configuration.xml`:
+
+| Name | Kind | What it is |
+| --- | --- | --- |
+| `SIGNPATH_API_TOKEN` | Secret | The API token of a SignPath user that can submit signing requests to the project |
+| `SIGNPATH_ORGANIZATION_ID` | Variable | The SignPath organization ID. Setting it switches Windows signing on. |
+| `SIGNPATH_PROJECT_SLUG` | Variable | Only if the project isn't `sfdesk` |
+| `SIGNPATH_SIGNING_POLICY_SLUG` | Variable | Only if the signing policy isn't `release-signing` |
+
+Variables go under **Settings → Secrets and variables → Actions → Variables**. Without `SIGNPATH_ORGANIZATION_ID` the Windows installers are published unsigned, as before.
 
 Keep the updater private key safe: if it is lost, installed copies can no longer verify updates.
 </details>
+
+## Code signing policy
+
+Free code signing on Windows provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+Windows signing starts with the first release after SignPath Foundation accepts sfDesk. Until then the Windows installers are unsigned. The macOS app is signed with an Apple Developer ID certificate and notarized by Apple.
+
+- Committers and reviewers: [Ahmad Ezzat](https://github.com/iahmadezzat)
+- Approvers: [Ahmad Ezzat](https://github.com/iahmadezzat)
+
+Only installers built by this repository's [release workflow](.github/workflows/release.yml) on GitHub-hosted runners, from this repository's own source code, are signed, and a maintainer approves every signing request by hand. Changes from other contributors are reviewed before they're merged.
+
+**Privacy.** sfDesk doesn't send information to any other networked system unless you ask it to. Your org data goes between your computer and Salesforce, through the Salesforce CLI, when you act. The one thing it does on its own is a daily update check that asks GitHub for the newest sfDesk and the npm registry for the newest Salesforce CLI version. You can turn it off in **Settings → General → Check for updates automatically**. See [SECURITY.md](SECURITY.md) for more.
 
 ## Contributing
 

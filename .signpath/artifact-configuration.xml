@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SignPath artifact configuration for sfDesk's Windows installers. Paste it into
+  the SignPath project (Artifact configurations) as the default configuration.
+  The release workflow's sign-windows job uploads one zip with the three
+  installers of a release and passes the version (0.2.11, no "v") as a parameter.
+  Product name and version are checked against each setup's version resource,
+  and the MSI's subject and author against its summary information, so only
+  sfDesk installers of that release get signed. Keep this copy in step with
+  SignPath's.
+-->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file path="sfDesk_${version}_x64-setup.exe" product-name="sfDesk" product-version="${version}">
+      <authenticode-sign />
+    </pe-file>
+    <pe-file path="sfDesk_${version}_arm64-setup.exe" product-name="sfDesk" product-version="${version}">
+      <authenticode-sign />
+    </pe-file>
+    <msi-file path="sfDesk_${version}_x64_en-US.msi" subject="sfDesk" author="Ahmad Ezzat">
+      <authenticode-sign />
+    </msi-file>
+  </zip-file>
+</artifact-configuration>
