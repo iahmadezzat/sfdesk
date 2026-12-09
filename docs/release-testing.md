@@ -47,13 +47,20 @@ machine, for the first-run steps.
 
 - [ ] macOS opens it without a "can't be checked for malicious software" warning
       (signed and notarized).
-- [ ] Windows shows the SmartScreen notice the README describes (the installers
-      aren't code-signed yet), then installs and opens.
+- [ ] Windows: while signing is off, it shows the SmartScreen notice the README
+      describes, then installs and opens. Once SignPath signing is on, the file's
+      **Properties → Digital Signatures** names SignPath Foundation, the install
+      prompt shows it as the verified publisher, and SmartScreen shouldn't warn.
+      The release's **Sign the Windows installers** job checked each signature.
 - [ ] The window, sidebar, light, dark and colorful themes look right.
 - [ ] The sfDesk icon shows in the Dock, ⌘Tab, Stage Manager and Finder (macOS),
       and in the taskbar and Start menu (Windows). A `tauri dev` run shows a blank
       icon in Stage Manager; that's expected, it has no app bundle.
 - [ ] Uninstall works and leaves the Salesforce CLI and its sign-ins alone.
+- [ ] Once sfDesk is in winget, the Winget run after the release opened a pull
+      request in microsoft/winget-pkgs. After it merges,
+      `winget install AhmadEzzat.sfDesk` installs the new version and
+      `winget uninstall AhmadEzzat.sfDesk` removes it.
 - [ ] The release's **Update the Homebrew cask** job passed, and the tap's own
       check installed the new version on Apple silicon and Intel. On a Mac,
       `brew install --cask iahmadezzat/tap/sfdesk` installs it and

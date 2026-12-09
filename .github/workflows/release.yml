@@ -11,6 +11,12 @@ name: Release
 # A failed build leaves a draft that nobody sees, so the updater
 # (releases/latest/download/latest.json) and the README keep pointing at the
 # last good release.
+# Windows code signing goes through SignPath (README, code signing policy). It is
+# on once the SIGNPATH_ORGANIZATION_ID variable is set: then the Windows builds
+# don't upload their installers themselves, and the sign-windows job sends all
+# three to SignPath in one signing request, waits for its approval, and uploads
+# the signed installers with new updater signatures. Without the variable the
+# Windows builds upload unsigned installers, as before.
 on:
   push:
     branches: [main]
@@ -61,6 +67,9 @@ jobs:
             target: aarch64-pc-windows-msvc
             args: --target aarch64-pc-windows-msvc --bundles nsis
     runs-on: ${{ matrix.os }}
+    env:
+      # 'true' when this build's installers go to SignPath before the release.
+      SIGN_WINDOWS: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' && contains(matrix.target, 'windows') }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -87,15 +96,129 @@ jobs:
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         with:
-          releaseId: ${{ needs.release-please.outputs.id }}
+          # Without a release, the action only builds: installers on their way
+          # to SignPath wait in a workflow artifact instead.
+          releaseId: ${{ env.SIGN_WINDOWS != 'true' && needs.release-please.outputs.id || '' }}
           args: ${{ matrix.args }}
           # The publish job writes latest.json once, for every platform.
           uploadUpdaterJson: false
+      - name: Keep the unsigned installers for signing
+        if: env.SIGN_WINDOWS == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-unsigned-${{ matrix.target }}
+          path: |
+            src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*-setup.exe
+            src-tauri/target/${{ matrix.target }}/release/bundle/msi/*.msi
+          if-no-files-found: error
+          retention-days: 7
+
+  sign-windows:
+    name: Sign the Windows installers
+    needs: [release-please, build]
+    if: needs.release-please.outputs.created == 'true' && needs.build.result == 'success' && vars.SIGNPATH_ORGANIZATION_ID != ''
+    # Windows, so the signatures are checked the way Windows checks them.
+    runs-on: windows-latest
+    # The signing request waits for a person to approve it in SignPath.
+    timeout-minutes: 330
+    permissions:
+      contents: write
+      actions: read
+    defaults:
+      run:
+        shell: bash
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      REPO: ${{ github.repository }}
+      ID: ${{ needs.release-please.outputs.id }}
+      TAG: ${{ needs.release-please.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      # For the Tauri CLI, which writes the updater signatures.
+      - run: npm ci
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: windows-unsigned-*
+          path: builds
+      - name: Gather the three installers
+        id: gather
+        run: |
+          mkdir unsigned
+          find builds -type f \( -name '*-setup.exe' -o -name '*.msi' \) -exec mv {} unsigned/ \;
+          ls -l unsigned
+          v="${TAG#v}"
+          for f in "sfDesk_${v}_x64-setup.exe" "sfDesk_${v}_arm64-setup.exe" "sfDesk_${v}_x64_en-US.msi"; do
+            [ -f "unsigned/$f" ] || { echo "::error::$f is missing"; exit 1; }
+          done
+          [ "$(find unsigned -type f | wc -l)" -eq 3 ] || { echo "::error::Expected exactly three installers"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - id: upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-unsigned
+          path: unsigned/
+          if-no-files-found: error
+          retention-days: 7
+          # A re-run replaces the earlier attempt's artifact.
+          overwrite: true
+      # One signing request for all three, approved by hand in SignPath. Its
+      # artifact configuration is .signpath/artifact-configuration.xml.
+      - name: Sign with SignPath
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'sfdesk' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG || 'release-signing' }}
+          github-artifact-id: ${{ steps.upload.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 18000
+          output-artifact-directory: signed
+          parameters: |
+            version: "${{ steps.gather.outputs.version }}"
+      - name: Check the signatures
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem signed -File
+          if ($files.Count -ne 3) { Write-Output "::error::SignPath returned $($files.Count) files, not 3"; exit 1 }
+          foreach ($f in $files) {
+            $sig = Get-AuthenticodeSignature $f.FullName
+            Write-Output "$($f.Name): $($sig.Status), $($sig.SignerCertificate.Subject)"
+            if ($sig.Status -ne 'Valid') { Write-Output "::error::$($f.Name) isn't validly signed: $($sig.StatusMessage)"; exit 1 }
+          }
+      - name: Sign the updates again
+        # Code signing changed the files, so the updater signatures from the
+        # builds no longer match. Same key and form as tauri build writes.
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          VERSION: ${{ steps.gather.outputs.version }}
+        run: |
+          for f in signed/*; do npx tauri signer sign --app-version "$VERSION" "$f"; done
+          ls -l signed
+      - name: Upload them to the draft release
+        run: |
+          for f in signed/*; do
+            name=$(basename "$f")
+            # A re-run replaces what an earlier attempt uploaded.
+            old=$(gh api "repos/$REPO/releases/$ID/assets?per_page=100" --jq ".[] | select(.name == \"$name\") | .id")
+            if [ -n "$old" ]; then gh api -X DELETE "repos/$REPO/releases/assets/$old"; fi
+            curl -sSf -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Content-Type: application/octet-stream" \
+              --data-binary @"$f" "https://uploads.github.com/repos/$REPO/releases/$ID/assets?name=$name" > /dev/null
+            echo "Uploaded $name"
+          done
 
   publish:
     name: Publish the release
-    needs: [release-please, build]
-    if: needs.release-please.outputs.created == 'true' && needs.build.result == 'success'
+    needs: [release-please, build, sign-windows]
+    # sign-windows is skipped while Windows signing is off.
+    if: >-
+      !cancelled() && needs.release-please.outputs.created == 'true' && needs.build.result == 'success'
+      && (needs.sign-windows.result == 'success' || needs.sign-windows.result == 'skipped')
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -127,7 +250,8 @@ jobs:
   homebrew:
     name: Update the Homebrew cask
     needs: [release-please, publish]
-    if: needs.publish.result == 'success'
+    # !cancelled(): a skipped sign-windows job further up must not skip this one.
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
     runs-on: ubuntu-latest
     env:
       TAG: ${{ needs.release-please.outputs.tag }}
@@ -170,7 +294,8 @@ jobs:
   readme:
     name: Refresh README
     needs: [release-please, publish]
-    if: needs.publish.result == 'success'
+    # !cancelled(): a skipped sign-windows job further up must not skip this one.
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

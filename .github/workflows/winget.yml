@@ -1,0 +1,91 @@
+name: Winget
+
+# Lists each new release in winget, so Windows users can run
+# `winget install AhmadEzzat.sfDesk`. It runs after every Release run on main, and
+# by hand. scripts/winget-manifests.mjs writes the manifests for the latest
+# release, and Komac sends them to microsoft/winget-pkgs as a pull request from
+# the maintainer's fork. A version winget already has, or one with a pull request
+# waiting, is skipped, so most runs end in seconds. Until sfDesk's first pull
+# request is merged, later versions wait for it.
+# Needs the WINGET_TOKEN secret and a fork of microsoft/winget-pkgs (README,
+# one-time setup). Without them the run only warns.
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One submission at a time, so two runs can't open the same pull request.
+concurrency:
+  group: winget
+  cancel-in-progress: false
+
+jobs:
+  winget:
+    name: Send the latest release to winget
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      PACKAGE: AhmadEzzat.sfDesk
+      OWNER: ${{ github.repository_owner }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Write the manifests
+        id: manifests
+        run: node scripts/winget-manifests.mjs winget
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+      - name: Check what winget has
+        id: check
+        env:
+          VERSION: ${{ steps.manifests.outputs.version }}
+          WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+        run: |
+          folder="manifests/a/${PACKAGE%%.*}/${PACKAGE#*.}"
+          listed=false
+          if gh api "repos/microsoft/winget-pkgs/contents/$folder" --silent 2>/dev/null; then listed=true; fi
+          if [ "$listed" = true ] && gh api "repos/microsoft/winget-pkgs/contents/$folder/$VERSION" --silent 2>/dev/null; then
+            echo "winget already has $PACKAGE $VERSION."; exit 0
+          fi
+          # Komac names its pull requests "New package: <id> version <v>" or "New version: …".
+          waiting=$(gh api -X GET search/issues -f q="repo:microsoft/winget-pkgs is:pr is:open author:$OWNER $PACKAGE" \
+            --jq "[.items[].title | select(contains(\"$PACKAGE version \"))]")
+          if jq -e --arg v "$PACKAGE version $VERSION" 'any(.[]; endswith($v))' <<< "$waiting" > /dev/null; then
+            echo "A pull request for $PACKAGE $VERSION is already waiting in winget-pkgs."; exit 0
+          fi
+          if [ "$listed" = false ] && jq -e 'length > 0' <<< "$waiting" > /dev/null; then
+            echo "sfDesk's first pull request to winget-pkgs is still waiting, so $VERSION waits for it."; exit 0
+          fi
+          if [ -z "$WINGET_TOKEN" ]; then
+            echo "::warning::Add the WINGET_TOKEN secret (README, one-time setup) so releases reach winget."; exit 0
+          fi
+          if ! gh api "repos/$OWNER/winget-pkgs" --silent 2>/dev/null; then
+            echo "::warning::Fork microsoft/winget-pkgs to $OWNER (README, one-time setup) so releases reach winget."; exit 0
+          fi
+          echo "submit=true" >> "$GITHUB_OUTPUT"
+      - name: Install Komac
+        if: steps.check.outputs.submit == 'true'
+        uses: taiki-e/install-action@v2
+        with:
+          tool: komac@2.17.2
+      - name: Open the pull request
+        if: steps.check.outputs.submit == 'true'
+        env:
+          # A classic token with the public_repo scope, from the account that owns the fork.
+          GITHUB_TOKEN: ${{ secrets.WINGET_TOKEN }}
+          DIR: ${{ steps.manifests.outputs.dir }}
+        run: |
+          komac submit "$DIR" --yes | tee komac.log
+          # Komac exits without an error when it finds no manifest it can read.
+          grep -q "created microsoft/winget-pkgs#" komac.log || { echo "::error::Komac didn't open a pull request."; exit 1; }
