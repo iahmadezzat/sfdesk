@@ -19,7 +19,8 @@ export type View = 'connections' | 'schema' | 'query' | 'graphql' | 'data' | 'ap
 const VIEWS: readonly View[] = ['connections', 'schema', 'query', 'graphql', 'data', 'apex', 'logs', 'tests', 'jobs', 'deploy', 'analyzer', 'packages', 'sandboxes', 'users', 'org'];
 
 export interface AppUpdState {
-  state: 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'restarting' | 'current' | 'error';
+  /** store: installed from the Microsoft Store, which updates it. */
+  state: 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'restarting' | 'current' | 'store' | 'error';
   version?: string;
   pct?: number | null;
   error?: string;
@@ -617,12 +618,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       } catch {
         /* fine */
       }
-      try {
-        const u = await b().appCheckUpdate();
-        appUpdate.current = u;
-        if (u) set({ appUpd: { state: 'available', version: u.version } });
-      } catch {
-        /* quiet: a daily check shouldn't nag */
+      if (!b().appFromStore) {
+        try {
+          const u = await b().appCheckUpdate();
+          appUpdate.current = u;
+          if (u) set({ appUpd: { state: 'available', version: u.version } });
+        } catch {
+          /* quiet: a daily check shouldn't nag */
+        }
       }
       const cli = ref.current.cli;
       if (cli?.version) {
@@ -985,7 +988,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const st = ref.current;
         const appBusy = ['downloading', 'ready', 'restarting'].includes(st.appUpd.state);
         const cliBusy = st.cliUpd.state === 'updating';
-        if (!appBusy) {
+        if (b().appFromStore) {
+          set({ appUpd: { state: 'store' } });
+        } else if (!appBusy) {
           set({ appUpd: { state: 'checking' } });
           b()
             .appCheckUpdate()

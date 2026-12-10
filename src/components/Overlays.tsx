@@ -456,6 +456,7 @@ export function UpdatesPopover() {
   else if (app.state === 'ready') Object.assign(appRow, { detail: 'Restart to finish updating', btn: 'Restart', act: () => act.restartApp() });
   else if (app.state === 'restarting') Object.assign(appRow, { detail: 'Restarting…', spin: true });
   else if (app.state === 'error') Object.assign(appRow, { detail: `Couldn't check: ${app.error}`, btn: 'Try again', act: () => act.checkUpdates(), err: true });
+  else if (app.state === 'store') Object.assign(appRow, { detail: `Version ${s.appVersion} · the Microsoft Store keeps it up to date`, ok: true });
   else Object.assign(appRow, { detail: `Up to date · version ${s.appVersion}`, ok: true });
 
   const cliCmd = s.cli?.npmInstall ? 'npm install --global @salesforce/cli@latest' : 'sf update stable';

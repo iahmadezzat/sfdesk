@@ -544,6 +544,7 @@ Releases are automatic:
 5. The Homebrew cask in [iahmadezzat/homebrew-tap](https://github.com/iahmadezzat/homebrew-tap) is rewritten for the new version, with the checksums of both Mac disk images.
 6. The [website](https://iahmadezzat.github.io/sfdesk/) is rebuilt with the new download links.
 7. The Winget workflow sends the new version to [winget](https://github.com/microsoft/winget-pkgs) as a pull request, with manifests from `scripts/winget-manifests.mjs`.
+8. The Microsoft Store workflow builds the Store package: one MSIX bundle for x64 and Arm64, from `scripts/msix-package.mjs`. It's kept as an artifact of the run (`sfDesk-<version>-microsoft-store`), to upload in Partner Center under sfDesk → Packages. The Store signs it and updates Store installs, so the Store copy doesn't use the app's own updater.
 
 Once Windows signing is switched on, step 3 has one more part: the Windows installers go to SignPath in one signing request, and the release waits until a maintainer approves it there (up to five hours). See the [code signing policy](#code-signing-policy).
 
@@ -568,6 +569,8 @@ Under **Settings → Pages**, set **Source** to **GitHub Actions**, so the Websi
 
 **winget.** Fork [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs) to the maintainer's account, then add a `WINGET_TOKEN` secret: a classic personal access token from that account with only the `public_repo` scope (fine-grained tokens can't open pull requests to winget-pkgs). The Winget workflow runs after every release, and **Run workflow** on it sends the latest release straight away. Until both exist it only warns.
 
+**Microsoft Store.** sfDesk is reserved in Partner Center as Store ID `9NH1W0H6HVBZ`, and `scripts/msix-package.mjs` carries its package identity. Store package versions can't start with 0. Running the Microsoft Store workflow by hand packages the latest release again.
+
 **Windows signing with SignPath.** Once [SignPath Foundation](https://signpath.org) has accepted sfDesk and the SignPath project is set up with the GitHub.com trusted build system, the SignPath GitHub App and the artifact configuration in `.signpath/artifact-configuration.xml`:
 
 | Name | Kind | What it is |
@@ -584,16 +587,14 @@ Keep the updater private key safe: if it is lost, installed copies can no longer
 
 ## Code signing policy
 
-Free code signing on Windows provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
-
-Windows signing starts with the first release after SignPath Foundation accepts sfDesk. Until then the Windows installers are unsigned. The macOS app is signed with an Apple Developer ID certificate and notarized by Apple.
+The macOS app is signed with an Apple Developer ID certificate and notarized by Apple. The Windows installers aren't code-signed yet. The release workflow is ready to sign them through [SignPath Foundation](https://signpath.org)'s free program for open-source projects, and sfDesk will apply again as it grows.
 
 - Committers and reviewers: [Ahmad Ezzat](https://github.com/iahmadezzat)
 - Approvers: [Ahmad Ezzat](https://github.com/iahmadezzat)
 
-Only installers built by this repository's [release workflow](.github/workflows/release.yml) on GitHub-hosted runners, from this repository's own source code, are signed, and a maintainer approves every signing request by hand. Changes from other contributors are reviewed before they're merged.
+Only installers built by this repository's [release workflow](.github/workflows/release.yml) on GitHub-hosted runners, from this repository's own source code, get signed, and a maintainer approves every Windows signing request by hand. Changes from other contributors are reviewed before they're merged.
 
-**Privacy.** sfDesk doesn't send information to any other networked system unless you ask it to. Your org data goes between your computer and Salesforce, through the Salesforce CLI, when you act. The one thing it does on its own is a daily update check that asks GitHub for the newest sfDesk and the npm registry for the newest Salesforce CLI version. You can turn it off in **Settings → General → Check for updates automatically**. See [SECURITY.md](SECURITY.md) for more.
+**Privacy.** sfDesk doesn't send information to any other networked system unless you ask it to. Your org data goes between your computer and Salesforce, through the Salesforce CLI, when you act. The one thing it does on its own is a daily update check that asks GitHub for the newest sfDesk and the npm registry for the newest Salesforce CLI version. You can turn it off in **Settings → General → Check for updates automatically**. [PRIVACY.md](PRIVACY.md) has the full privacy policy, and [SECURITY.md](SECURITY.md) explains how sign-ins are handled.
 
 ## Contributing
 

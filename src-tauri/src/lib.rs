@@ -20,6 +20,7 @@ mod sandboxes;
 mod settings;
 mod sf;
 mod snippets;
+mod store;
 mod transfer;
 mod users;
 mod xlsx;
@@ -69,6 +70,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            store::app_from_store,
             commands::cli_info,
             commands::cli_rescan,
             commands::cli_locate,

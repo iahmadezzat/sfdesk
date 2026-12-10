@@ -11,6 +11,8 @@ name: Release
 # A failed build leaves a draft that nobody sees, so the updater
 # (releases/latest/download/latest.json) and the README keep pointing at the
 # last good release.
+# After publishing, the msstore job builds the Microsoft Store package
+# (msstore.yml), which is uploaded to Partner Center by hand.
 # Windows code signing goes through SignPath (README, code signing policy). It is
 # on once the SIGNPATH_ORGANIZATION_ID variable is set: then the Windows builds
 # don't upload their installers themselves, and the sign-windows job sends all
@@ -290,6 +292,17 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -m "sfdesk ${TAG#v}"
           git push
+
+  msstore:
+    name: Microsoft Store package
+    needs: [release-please, publish]
+    # !cancelled(): a skipped sign-windows job further up must not skip this one.
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/msstore.yml
+    with:
+      tag: ${{ needs.release-please.outputs.tag }}
 
   readme:
     name: Refresh README

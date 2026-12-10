@@ -17,6 +17,8 @@ export type SaveKind = 'csv' | 'json' | 'log' | 'svg';
 
 export interface Backend {
   native: boolean;
+  /** Installed from the Microsoft Store, which updates it: the app's own updater stays off. */
+  appFromStore: boolean;
   appVersion(): Promise<string>;
   appCheckUpdate(): Promise<AppUpdate | null>;
   appRestart(): Promise<void>;
@@ -428,9 +430,11 @@ async function tauriBackend(): Promise<Backend> {
   const { getCurrentWindow } = await import('@tauri-apps/api/window');
   const { openUrl } = await import('@tauri-apps/plugin-opener');
   const { check } = await import('@tauri-apps/plugin-updater');
+  const fromStore = await invoke<boolean>('app_from_store').catch(() => false);
 
   return {
     native: true,
+    appFromStore: fromStore,
     appVersion: () => getVersion(),
     async appCheckUpdate() {
       let u: Awaited<ReturnType<typeof check>>;

@@ -10,6 +10,7 @@
   "packages": {
     ".": {
       "package-name": "sfdesk",
+      "release-as": "1.0.0",
       "changelog-path": "CHANGELOG.md",
       "extra-files": [
         { "type": "json", "path": "src-tauri/tauri.conf.json", "jsonpath": "$.version" },

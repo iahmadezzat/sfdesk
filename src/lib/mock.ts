@@ -266,6 +266,7 @@ export function mockBackend(): Backend {
 
   return {
     native: false,
+    appFromStore: false,
     appVersion: async () => appVersion,
     async appCheckUpdate() {
       await wait(700);
