@@ -594,7 +594,7 @@ The macOS app is signed with an Apple Developer ID certificate and notarized by 
 
 Only installers built by this repository's [release workflow](.github/workflows/release.yml) on GitHub-hosted runners, from this repository's own source code, get signed, and a maintainer approves every Windows signing request by hand. Changes from other contributors are reviewed before they're merged.
 
-**Privacy.** sfDesk doesn't send information to any other networked system unless you ask it to. Your org data goes between your computer and Salesforce, through the Salesforce CLI, when you act. The one thing it does on its own is a daily update check that asks GitHub for the newest sfDesk and the npm registry for the newest Salesforce CLI version. You can turn it off in **Settings → General → Check for updates automatically**. See [SECURITY.md](SECURITY.md) for more.
+**Privacy.** sfDesk doesn't send information to any other networked system unless you ask it to. Your org data goes between your computer and Salesforce, through the Salesforce CLI, when you act. The one thing it does on its own is a daily update check that asks GitHub for the newest sfDesk and the npm registry for the newest Salesforce CLI version. You can turn it off in **Settings → General → Check for updates automatically**. [PRIVACY.md](PRIVACY.md) has the full privacy policy, and [SECURITY.md](SECURITY.md) explains how sign-ins are handled.
 
 ## Contributing
 
