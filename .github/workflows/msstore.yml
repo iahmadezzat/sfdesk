@@ -1,0 +1,176 @@
+name: Microsoft Store
+
+# Builds sfDesk's Microsoft Store package: one MSIX bundle with the x64 and Arm64
+# apps, laid out by scripts/msix-package.mjs and packed by Microsoft's winapp CLI.
+# The Store signs packages itself, so the bundle is unsigned: it goes up to
+# Partner Center (sfDesk → Packages) and can't be installed by double-clicking.
+# It's kept as an artifact of the run.
+# The Release workflow runs this after publishing a release. Run it by hand to
+# package a release again (tags from before this workflow have no packaging
+# script). A pull request that changes the packaging builds a test copy.
+# Every run also installs a test-signed copy of the x64 package on the runner,
+# which checks the manifest the way Windows does.
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to package, such as v1.0.0. Leave empty for the latest release.
+        required: false
+        default: ''
+  pull_request:
+    paths:
+      - .github/workflows/msstore.yml
+      - scripts/msix-package.mjs
+      - src-tauri/msix/**
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    name: Pick the version
+    runs-on: ubuntu-latest
+    outputs:
+      ref: ${{ steps.pick.outputs.ref }}
+      version: ${{ steps.pick.outputs.version }}
+    steps:
+      - id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            # Only checks that the package builds and installs. Never uploaded.
+            echo "ref=" >> "$GITHUB_OUTPUT"
+            echo "version=1.0.0" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ -z "$TAG" ]; then TAG=$(gh api "repos/$REPO/releases/latest" --jq .tag_name); fi
+          echo "Packaging $TAG"
+          echo "ref=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.pick.outputs.ref }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      # Fails here, before the long builds, on a version the Store won't take.
+      - name: Check the version
+        env:
+          VERSION: ${{ steps.pick.outputs.version }}
+        run: node -e "import('./scripts/msix-package.mjs').then((m) => console.log('Package version', m.msixVersion(process.env.VERSION)))"
+
+  build:
+    name: Build (${{ matrix.arch }})
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            target: x86_64-pc-windows-msvc
+          - arch: arm64
+            target: aarch64-pc-windows-msvc
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.version.outputs.ref }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: msix-${{ matrix.target }}
+      # The app alone. Without installers there are no updater signatures, so
+      # this needs no secrets.
+      - run: npx tauri build --target ${{ matrix.target }} --no-bundle
+      - name: Lay out the package
+        shell: bash
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: node scripts/msix-package.mjs "src-tauri/target/${{ matrix.target }}/release/sfdesk.exe" ${{ matrix.arch }} "$VERSION" "msix/${{ matrix.arch }}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: msix-${{ matrix.arch }}
+          path: msix/${{ matrix.arch }}
+          if-no-files-found: error
+          retention-days: 3
+
+  pack:
+    name: Pack the Store bundle
+    needs: [version, build]
+    runs-on: windows-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: msix-*
+          path: msix
+      - uses: microsoft/setup-WinAppCli@v0.3
+      # Unsigned on purpose: the Store signs what it publishes.
+      - name: Pack
+        shell: pwsh
+        run: winapp pack msix/msix-x64 msix/msix-arm64 --no-sign --output "sfDesk_$env:VERSION.msixbundle"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sfDesk-${{ needs.version.outputs.version }}-microsoft-store
+          path: sfDesk_*.msixbundle
+          if-no-files-found: error
+          retention-days: 90
+          compression-level: 0
+
+  check:
+    name: Install a test copy
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: msix-x64
+          path: msix/x64
+      - uses: microsoft/setup-WinAppCli@v0.3
+      # A throwaway certificate with the Store publisher's name, trusted on this
+      # runner only, so Windows agrees to install the package.
+      - name: Pack and sign a test copy
+        shell: pwsh
+        run: winapp pack msix/x64 --generate-cert --install-cert --publisher "CN=A7984799-E754-4545-B961-50362F93A729" --output test.msix
+      - name: Install it
+        shell: pwsh
+        run: |
+          Add-AppxPackage -Path test.msix
+          $pkg = Get-AppxPackage -Name AhmadEzzat.sfDesk
+          if (-not $pkg) { throw 'The package did not install' }
+          Write-Output "Installed $($pkg.PackageFullName) in $($pkg.InstallLocation)"
+      # Runners have no one signed in, so a window may not come up; this step
+      # only reports.
+      - name: Start it
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $pkg = Get-AppxPackage -Name AhmadEzzat.sfDesk
+          Start-Process "shell:AppsFolder\$($pkg.PackageFamilyName)!sfDesk"
+          Start-Sleep -Seconds 20
+          $p = Get-Process sfdesk -ErrorAction SilentlyContinue
+          if (-not $p) { throw 'sfDesk is not running 20 seconds after starting it' }
+          Write-Output "Running from $($p[0].Path)"
+          $p | Stop-Process -Force
+      - name: Remove it
+        if: always()
+        shell: pwsh
+        run: Get-AppxPackage -Name AhmadEzzat.sfDesk | Remove-AppxPackage

@@ -61,6 +61,11 @@ machine, for the first-run steps.
       request in microsoft/winget-pkgs. After it merges,
       `winget install AhmadEzzat.sfDesk` installs the new version and
       `winget uninstall AhmadEzzat.sfDesk` removes it.
+- [ ] Microsoft Store: the **Microsoft Store package** job passed, including its
+      test install. Once Partner Center has published the version, the Store
+      copy installs from the Store without a SmartScreen notice, opens, and its
+      Updates popover says the Microsoft Store keeps it up to date. Sign-ins,
+      queries and a CLI update made from it show up in the terminal's `sf` too.
 - [ ] The release's **Update the Homebrew cask** job passed, and the tap's own
       check installed the new version on Apple silicon and Intel. On a Mac,
       `brew install --cask iahmadezzat/tap/sfdesk` installs it and
