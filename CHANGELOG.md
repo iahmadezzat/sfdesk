@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.0](https://github.com/iahmadezzat/sfdesk/compare/v0.2.10...v1.0.0) (2026-12-10)
+
+
+### Features
+
+* build a Microsoft Store package and release 1.0.0 ([#46](https://github.com/iahmadezzat/sfdesk/issues/46)) ([3adab67](https://github.com/iahmadezzat/sfdesk/commit/3adab6768a210a0bc9d5983e9fe4c7e1b1dc6730))
+
 ## [0.2.10](https://github.com/iahmadezzat/sfdesk/compare/v0.2.9...v0.2.10) (2026-12-08)
 
 
