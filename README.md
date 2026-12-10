@@ -584,14 +584,12 @@ Keep the updater private key safe: if it is lost, installed copies can no longer
 
 ## Code signing policy
 
-Free code signing on Windows provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
-
-Windows signing starts with the first release after SignPath Foundation accepts sfDesk. Until then the Windows installers are unsigned. The macOS app is signed with an Apple Developer ID certificate and notarized by Apple.
+The macOS app is signed with an Apple Developer ID certificate and notarized by Apple. The Windows installers aren't code-signed yet. The release workflow is ready to sign them through [SignPath Foundation](https://signpath.org)'s free program for open-source projects, and sfDesk will apply again as it grows.
 
 - Committers and reviewers: [Ahmad Ezzat](https://github.com/iahmadezzat)
 - Approvers: [Ahmad Ezzat](https://github.com/iahmadezzat)
 
-Only installers built by this repository's [release workflow](.github/workflows/release.yml) on GitHub-hosted runners, from this repository's own source code, are signed, and a maintainer approves every signing request by hand. Changes from other contributors are reviewed before they're merged.
+Only installers built by this repository's [release workflow](.github/workflows/release.yml) on GitHub-hosted runners, from this repository's own source code, get signed, and a maintainer approves every Windows signing request by hand. Changes from other contributors are reviewed before they're merged.
 
 **Privacy.** sfDesk doesn't send information to any other networked system unless you ask it to. Your org data goes between your computer and Salesforce, through the Salesforce CLI, when you act. The one thing it does on its own is a daily update check that asks GitHub for the newest sfDesk and the npm registry for the newest Salesforce CLI version. You can turn it off in **Settings → General → Check for updates automatically**. See [SECURITY.md](SECURITY.md) for more.
 
