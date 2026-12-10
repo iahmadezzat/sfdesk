@@ -39,15 +39,15 @@ https://github.com/user-attachments/assets/38d4e4f9-1e52-4e3f-93a6-b626cf09730b
 ## Download
 
 <!-- download:start -->
-**[sfDesk v0.2.10](https://github.com/iahmadezzat/sfdesk/releases/tag/v0.2.10)**, released 2026-12-08
+**[sfDesk v1.0.0](https://github.com/iahmadezzat/sfdesk/releases/tag/v1.0.0)**, released 2026-12-10
 
 | Your computer | Download |
 | --- | --- |
-| macOS, Apple silicon | [sfDesk_0.2.10_aarch64.dmg](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.10/sfDesk_0.2.10_aarch64.dmg) |
-| macOS, Intel | [sfDesk_0.2.10_x64.dmg](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.10/sfDesk_0.2.10_x64.dmg) |
-| Windows, x64 | [sfDesk_0.2.10_x64-setup.exe](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.10/sfDesk_0.2.10_x64-setup.exe) |
-| Windows, x64 (MSI) | [sfDesk_0.2.10_x64_en-US.msi](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.10/sfDesk_0.2.10_x64_en-US.msi) |
-| Windows, ARM | [sfDesk_0.2.10_arm64-setup.exe](https://github.com/iahmadezzat/sfdesk/releases/download/v0.2.10/sfDesk_0.2.10_arm64-setup.exe) |
+| macOS, Apple silicon | [sfDesk_1.0.0_aarch64.dmg](https://github.com/iahmadezzat/sfdesk/releases/download/v1.0.0/sfDesk_1.0.0_aarch64.dmg) |
+| macOS, Intel | [sfDesk_1.0.0_x64.dmg](https://github.com/iahmadezzat/sfdesk/releases/download/v1.0.0/sfDesk_1.0.0_x64.dmg) |
+| Windows, x64 | [sfDesk_1.0.0_x64-setup.exe](https://github.com/iahmadezzat/sfdesk/releases/download/v1.0.0/sfDesk_1.0.0_x64-setup.exe) |
+| Windows, x64 (MSI) | [sfDesk_1.0.0_x64_en-US.msi](https://github.com/iahmadezzat/sfdesk/releases/download/v1.0.0/sfDesk_1.0.0_x64_en-US.msi) |
+| Windows, ARM | [sfDesk_1.0.0_arm64-setup.exe](https://github.com/iahmadezzat/sfdesk/releases/download/v1.0.0/sfDesk_1.0.0_arm64-setup.exe) |
 
 Not sure which Mac you have? Apple menu → About This Mac: "Apple M…" means Apple silicon.
 <!-- download:end -->
@@ -444,11 +444,11 @@ The Windows installers aren't code-signed yet, so the first time you open one, M
 ## What's new
 
 <!-- whats-new:start -->
-**v0.2.10**
+**v1.0.0**
 
 #### Features
 
-* draw a diagram of picked objects on the Schema page ([#43](https://github.com/iahmadezzat/sfdesk/issues/43)) ([65920e7](https://github.com/iahmadezzat/sfdesk/commit/65920e7c6633f68cd0cdf96ddbe3ab6d39d54fed))
+* build a Microsoft Store package and release 1.0.0 ([#46](https://github.com/iahmadezzat/sfdesk/issues/46)) ([3adab67](https://github.com/iahmadezzat/sfdesk/commit/3adab6768a210a0bc9d5983e9fe4c7e1b1dc6730))
 <!-- whats-new:end -->
 
 The full history is in [CHANGELOG.md](CHANGELOG.md) and on the [releases page](https://github.com/iahmadezzat/sfdesk/releases).
