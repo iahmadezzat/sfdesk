@@ -234,6 +234,45 @@ Needs two published releases, N and N+1.
   Users, the page says what's missing. On a production org every change
   shows the production warning first, even when its category in sfDesk is
   changed to Developer.
+- [ ] Backup: on a Developer Edition org or sandbox, choose a folder and check
+  the counts on the With records, Empty and Can't count tabs against a few
+  `SELECT COUNT()` queries. Back up with files and metadata off: every picked
+  object has a CSV in data/ with the counted records, Task and Event leave out
+  deleted rows, and backup.json lists anything that failed and why. Stop one
+  halfway: what it copied stays and the rest show as not reached. Turn on files
+  with a few attachments, documents and a Salesforce File with two versions:
+  files/ holds each once (the latest version), files/files.csv says where each
+  belongs, and the sizes match Setup. Turn on metadata: metadata/ has a
+  package.xml and `sf project deploy start --metadata-dir metadata
+  --dry-run` accepts it. Turn on Copy only what changed, edit one record and
+  delete another, and back up again: only those two rows are in the CSV, the
+  deleted one with IsDeleted true, and objects with no changes say so. Set a
+  daily schedule a few minutes ahead with sfDesk in the background: it starts by
+  itself and a notification says how it went; quit sfDesk past the time and
+  open it again, and the missed one runs about two minutes later. Keep 3, then
+  back up until older ones are deleted, and check the newest full backup stays.
+  History lists them, Details compares two full backups, Show in Finder or File
+  Explorer opens the folder, and Delete removes one after asking. Turn on Zip
+  each backup and back up again: the folder becomes one .zip that Finder or File
+  Explorer opens (one folder inside, backup.json first), History lists it with
+  its zip size, Details and Delete work on it, and the next Copy only what
+  changed backup builds on it. Stop one while it zips: it stays a folder. On
+  Windows, use a folder whose path has spaces and an ampersand.
+- [ ] Restore, on a Developer Edition org or sandbox (never production): back up
+  Account, Contact, Opportunity, Attachment and a custom object, with files on.
+  Then delete an Account with a Contact and an Opportunity under it, delete
+  another record and empty it from the Recycle Bin, and edit a few fields on
+  other records. Pick Restore… on the backup and compare those objects: the
+  deleted, in-the-bin and changed counts match, and the changed fields are
+  named. Put back and roll back one field only: records in the bin come back
+  with their old Ids; the emptied one comes back with a new Id, its children
+  point at the new parent and its attachment is attached again; only the picked
+  field changes back. The log folder next to the backup has a CSV per object
+  (old Id, new Id, action, problem) and restore.json. Restore from a backup of
+  changes (it reads the full one before it too), and from a zipped backup. A
+  record a validation rule refuses shows in the refused list with its reason.
+  Stop one halfway: what was written stays and the log says so. Restoring into
+  a production org shows the production warning first.
 - [ ] Settings: hiding Packages removes it from the sidebar and ⌘K, and the page
   shortcuts still match the sidebar. Hiding pools removes Pools and the "In pool"
   label from Connections.

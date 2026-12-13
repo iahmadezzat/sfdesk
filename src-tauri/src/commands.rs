@@ -47,11 +47,42 @@ pub struct AppState {
     pub analyzer_reports: std::sync::Mutex<Vec<PathBuf>>,
     /// The Import & Export page's file, checked upload, job results and exports.
     pub data: std::sync::Mutex<crate::dataio::DataState>,
+    /// The Backup page's running backup, or the last one.
+    pub backup: std::sync::Mutex<crate::backup::BackupState>,
+    /// The Backup page's restore: comparing, applying, or the last one.
+    pub restore: std::sync::Mutex<crate::restore::RestoreState>,
     /// The Deploy & Retrieve page's comparison with the org, until it closes.
     pub deploy: std::sync::Mutex<crate::deploy::DeployState>,
     /// Stops a comparison's retrieve, or a retrieve into the project.
     pub compare_cancel: Cancel,
     pub retrieve_cancel: Cancel,
+}
+
+impl AppState {
+    pub fn new(dir: PathBuf, settings: crate::settings::Settings) -> Self {
+        AppState {
+            sf: tokio::sync::Mutex::new(None),
+            settings: std::sync::Mutex::new(settings),
+            dir,
+            login_cancel: std::sync::Mutex::new(None),
+            scratch_cancel: std::sync::Mutex::new(None),
+            query_cancel: std::sync::Mutex::new(None),
+            graphql_cancel: std::sync::Mutex::new(None),
+            apex_cancel: std::sync::Mutex::new(None),
+            last_saved: std::sync::Mutex::new(None),
+            import: std::sync::Mutex::new(Vec::new()),
+            org_classes: std::sync::Mutex::new(Default::default()),
+            analyzer_cancel: std::sync::Mutex::new(None),
+            analyzer_rules_cancel: std::sync::Mutex::new(None),
+            analyzer_reports: std::sync::Mutex::new(Vec::new()),
+            data: std::sync::Mutex::new(Default::default()),
+            backup: std::sync::Mutex::new(Default::default()),
+            restore: std::sync::Mutex::new(Default::default()),
+            deploy: std::sync::Mutex::new(Default::default()),
+            compare_cancel: std::sync::Mutex::new(None),
+            retrieve_cancel: std::sync::Mutex::new(None),
+        }
+    }
 }
 
 pub type Cancel = std::sync::Mutex<Option<tokio::sync::oneshot::Sender<()>>>;
@@ -424,25 +455,67 @@ pub fn org_login_cancel(state: State<'_, AppState>) -> R<()> {
 }
 
 /// A file sfDesk writes for one sf run (a scratch org definition, a query), removed afterwards.
+/// A path in the temporary folder that no other call in this run gets. The time alone
+/// isn't enough: parallel calls (a backup runs several exports at once) can read the
+/// same time, since macOS counts microseconds.
+pub(crate) fn temp_path(prefix: &str, ext: &str) -> PathBuf {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or_default();
+    let mut name = format!("sfdesk-{prefix}-{}-{nanos}-{n}", std::process::id());
+    if !ext.is_empty() {
+        name.push('.');
+        name.push_str(ext);
+    }
+    std::env::temp_dir().join(name)
+}
+
+/// Tries a new temporary path a few times when one is taken, which only a file left
+/// behind by an earlier run could do.
+fn new_in_temp<T>(
+    prefix: &str,
+    ext: &str,
+    mut make: impl FnMut(&Path) -> std::io::Result<T>,
+) -> R<(PathBuf, T)> {
+    let mut tries = 0;
+    loop {
+        let path = temp_path(prefix, ext);
+        match make(&path) {
+            Ok(v) => return Ok((path, v)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && tries < 4 => tries += 1,
+            Err(e) => return Err(e.into()),
+        }
+    }
+}
+
+/// A new folder only this user can read, in the temporary folder.
+pub(crate) fn private_temp_dir(prefix: &str) -> R<PathBuf> {
+    let (dir, ()) = new_in_temp(prefix, "", |p| {
+        let mut b = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o700);
+        b.create(p)
+    })?;
+    Ok(dir)
+}
+
 pub(crate) struct TempFile(PathBuf);
 
 impl TempFile {
     pub(crate) fn write(prefix: &str, ext: &str, text: &str) -> R<Self> {
         use std::io::Write;
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or_default();
-        let path = std::env::temp_dir().join(format!(
-            "sfdesk-{prefix}-{}-{nanos}.{ext}",
-            std::process::id()
-        ));
-        let mut opts = std::fs::OpenOptions::new();
-        opts.write(true).create_new(true);
-        // Only this user can read it. Windows already keeps the temp folder per user.
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
-        let mut f = opts.open(&path)?;
+        let (path, mut f) = new_in_temp(prefix, ext, |p| {
+            let mut opts = std::fs::OpenOptions::new();
+            opts.write(true).create_new(true);
+            // Only this user can read it. Windows already keeps the temp folder per user.
+            #[cfg(unix)]
+            std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
+            opts.open(p)
+        })?;
         let file = Self(path);
         f.write_all(text.as_bytes())?;
         Ok(file)
@@ -1310,6 +1383,27 @@ pub fn settings_set(app: AppHandle, state: State<'_, AppState>, settings: Settin
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// Parallel calls in the same microsecond each get their own file (a backup's
+    /// exports used to collide on macOS with "File exists").
+    #[test]
+    fn temp_files_written_at_once_never_share_a_name() {
+        let files: Vec<TempFile> = std::thread::scope(|sc| {
+            let jobs: Vec<_> = (0..16)
+                .map(|_| sc.spawn(|| TempFile::write("same", "txt", "x").unwrap()))
+                .collect();
+            jobs.into_iter().map(|j| j.join().unwrap()).collect()
+        });
+        let mut names: Vec<String> = files.iter().map(TempFile::arg).collect();
+        names.sort();
+        names.dedup();
+        assert_eq!(names.len(), 16);
+        let a = private_temp_dir("same").unwrap();
+        let b = private_temp_dir("same").unwrap();
+        assert_ne!(a, b);
+        let _ = std::fs::remove_dir(a);
+        let _ = std::fs::remove_dir(b);
+    }
 
     #[test]
     fn names_downloaded_files() {

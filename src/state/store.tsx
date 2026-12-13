@@ -15,8 +15,8 @@ import { SNIPPET_KINDS, withSnippet, type Snippet, type SnippetDraft } from '../
 export type FirstRun = 'checking' | 'missing' | 'locate' | 'installing' | 'done' | 'found';
 export type AddEnv = 'prod' | 'sandbox' | 'custom';
 export type Pop = 'picker' | 'upd' | 'settings' | 'recent' | 'saved' | null;
-export type View = 'connections' | 'schema' | 'query' | 'graphql' | 'data' | 'apex' | 'logs' | 'tests' | 'jobs' | 'deploy' | 'analyzer' | 'packages' | 'sandboxes' | 'users' | 'org';
-const VIEWS: readonly View[] = ['connections', 'schema', 'query', 'graphql', 'data', 'apex', 'logs', 'tests', 'jobs', 'deploy', 'analyzer', 'packages', 'sandboxes', 'users', 'org'];
+export type View = 'connections' | 'schema' | 'query' | 'graphql' | 'data' | 'apex' | 'logs' | 'tests' | 'jobs' | 'deploy' | 'analyzer' | 'packages' | 'sandboxes' | 'users' | 'backup' | 'org';
+const VIEWS: readonly View[] = ['connections', 'schema', 'query', 'graphql', 'data', 'apex', 'logs', 'tests', 'jobs', 'deploy', 'analyzer', 'packages', 'sandboxes', 'users', 'backup', 'org'];
 
 export interface AppUpdState {
   /** store: installed from the Microsoft Store, which updates it. */
@@ -308,6 +308,9 @@ export const cmd = {
   dataExport: (target: string, json: boolean, allRows: boolean) =>
     `sf data export bulk --query-file export.soql --output-file records.${json ? 'json' : 'csv'} --result-format ${json ? 'json' : 'csv'} --wait 0${allRows ? ' --all-rows' : ''} --target-org ${target} --json`,
   dataExportResume: (id: string) => `sf data export resume --job-id ${id} --json`,
+  backupObjects: (target: string) => `sf api request rest ${data(target)}/sobjects --method GET --target-org ${target} --json`,
+  backupCount: (target: string) => `sf api request rest ${data(target)}/composite/batch --method POST --body @counts.json --target-org ${target} --json`,
+  backupStart: (target: string) => `sf data export bulk --query-file Account.soql --output-file data/Account.csv --result-format csv --wait 720 --target-org ${target} --json`,
   deployInventory: (project: string) => `cd ${project} && sf project generate manifest --source-dir force-app --output-dir "<temporary folder>" --name inventory.xml --json`,
   metadataTypes: (target: string) => `sf org list metadata-types --target-org ${target} --json`,
   metadataMembers: (target: string, type: string) => `sf org list metadata --metadata-type ${type} --target-org ${target} --json`,
