@@ -18,6 +18,7 @@ import {
   refreshWait,
   sandboxCmd,
   sectionOf,
+  sortSandboxesBy,
   statusLabel,
   suggestAlias,
   templateChoices,
@@ -163,6 +164,46 @@ describe('what the page shows', () => {
     expect(refreshWait(uat, copied + DAY)).toBe(copied + 5 * DAY);
     expect(refreshWait(uat, copied + 6 * DAY)).toBeNull();
     expect(refreshWait(byName('hotfix'), Date.now())).toBeNull();
+  });
+});
+
+describe('sorting by a column', () => {
+  const names = (sort: Parameters<typeof sortSandboxesBy>[1], connection?: (sb: Sandbox) => string | null) => sortSandboxesBy(list, sort, connection).map((x) => x.name);
+
+  it('keeps the usual order with no sort', () => {
+    expect(sortSandboxesBy(list, null)).toBe(list);
+  });
+
+  it('sorts by name, ignoring case', () => {
+    expect(names({ key: 'name', dir: 'asc' })).toEqual(['dev1', 'hotfix', 'old', 'QA', 'training', 'UAT']);
+    expect(names({ key: 'name', dir: 'desc' })).toEqual(['UAT', 'training', 'QA', 'old', 'hotfix', 'dev1']);
+  });
+
+  it('sorts types by size, not by name', () => {
+    expect(names({ key: 'type', dir: 'asc' })).toEqual(['dev1', 'hotfix', 'old', 'QA', 'training', 'UAT']);
+    // Ties stay A to Z whichever way the column sorts.
+    expect(names({ key: 'type', dir: 'desc' })).toEqual(['UAT', 'QA', 'training', 'dev1', 'hotfix', 'old']);
+  });
+
+  it('sorts status with what waits for the person first, then copies under way, then ready ones', () => {
+    expect(names({ key: 'status', dir: 'asc' })).toEqual(['training', 'hotfix', 'QA', 'old', 'dev1', 'UAT']);
+    expect(names({ key: 'status', dir: 'desc' })).toEqual(['dev1', 'UAT', 'old', 'QA', 'hotfix', 'training']);
+  });
+
+  it('sorts by copy date, with sandboxes never copied last either way', () => {
+    expect(names({ key: 'copied', dir: 'desc' })).toEqual(['UAT', 'dev1', 'QA', 'hotfix', 'old', 'training']);
+    expect(names({ key: 'copied', dir: 'asc' })).toEqual(['QA', 'dev1', 'UAT', 'hotfix', 'old', 'training']);
+  });
+
+  it('sorts by connection name, with unconnected sandboxes last either way', () => {
+    const conn = (sb: Sandbox) => ({ UAT: 'acme-uat', dev1: 'Dev One' })[sb.name] ?? null;
+    expect(names({ key: 'connection', dir: 'asc' }, conn)).toEqual(['UAT', 'dev1', 'hotfix', 'old', 'QA', 'training']);
+    expect(names({ key: 'connection', dir: 'desc' }, conn)).toEqual(['dev1', 'UAT', 'hotfix', 'old', 'QA', 'training']);
+  });
+
+  it('keeps Creating and Refreshing apart', () => {
+    const fresh = normalizeSandboxes({ sandboxes: [info('0GQ1', 'b-new', 'DEVELOPER'), info('0GQ2', 'a-refresh', 'DEVELOPER'), info('0GQ3', 'c-new', 'DEVELOPER')], copies: [copy('0GR1', '0GQ1', 'b-new', 'Processing'), copy('0GR2', '0GQ2', 'a-refresh', 'Completed', { created: '2026-09-01T10:00:00.000+0000' }), copy('0GR3', '0GQ2', 'a-refresh', 'Processing'), copy('0GR4', '0GQ3', 'c-new', 'Processing')] });
+    expect(sortSandboxesBy(fresh, { key: 'status', dir: 'asc' }).map((x) => statusLabel(x).label)).toEqual(['Creating', 'Creating', 'Refreshing']);
   });
 });
 

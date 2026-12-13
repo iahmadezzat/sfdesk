@@ -3,12 +3,14 @@
 // activating and deleting them. When a copy sfDesk started is done, sfDesk
 // signs in to the sandbox so it shows up in Connections.
 
-import { Boxes, ChevronsUpDown, Ellipsis, ExternalLink, Plus, RefreshCw, TriangleAlert } from 'lucide-react';
+import { ArrowDown, ArrowUp, Boxes, ChevronsUpDown, Ellipsis, ExternalLink, Plus, RefreshCw, TriangleAlert } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { getBackend, type SandboxCreateInput } from '../lib/backend';
 import { cmd, useRequest, useStore } from '../state/store';
 import {
   HISTORY,
+  SANDBOX_FIRST_DIR,
+  SANDBOX_SORT_KEYS,
   TYPES,
   aliasProblem,
   cantHaveSandboxes,
@@ -29,6 +31,7 @@ import {
   sandboxCmd,
   sandboxUsername,
   sectionOf,
+  sortSandboxesBy,
   statusLabel,
   suggestAlias,
   templateChoices,
@@ -42,6 +45,8 @@ import {
   type Linked,
   type Outcome,
   type Sandbox,
+  type SandboxSort,
+  type SandboxSortKey,
   type Template,
   type TypeKey,
 } from '../lib/sandboxes';
@@ -52,7 +57,7 @@ import { Footer, Modal, Note } from './Dialogs';
 import { useTick } from './Overlays';
 import { ErrorAlert, MenuButton, RunError, useCopy, useHeaderPad, useRemembered, type MenuItem } from './Page';
 import { Badge, Meter, SearchField } from './Panels';
-import { CloseButton, CmdLine, IconButton, KindAvatar, PrimaryButton, SecondaryButton, Spinner, Switch, fieldStyle } from './ui';
+import { CloseButton, CmdLine, IconButton, KindAvatar, PrimaryButton, SecondaryButton, Spinner, Switch, fieldStyle, srOnly } from './ui';
 
 /** How often the page reads copies that are running: while it shows, and while it doesn't. */
 const POLL_MS = 20_000;
@@ -63,11 +68,30 @@ const RETRY_MAX_MS = 120_000;
 
 interface Prefs {
   prod: string | null;
+  /** The column the list is sorted by, or null for the usual order (copies under way first). */
+  sort: SandboxSort | null;
 }
 
 const loadPrefs = (raw: unknown): Prefs => {
-  const p = (raw as Partial<Prefs> | null)?.prod;
-  return { prod: typeof p === 'string' ? p : null };
+  const r = (raw ?? {}) as Partial<Prefs>;
+  const sort = r.sort && SANDBOX_SORT_KEYS.includes(r.sort.key) && (r.sort.dir === 'asc' || r.sort.dir === 'desc') ? { key: r.sort.key, dir: r.sort.dir } : null;
+  return { prod: typeof r.prod === 'string' ? r.prod : null, sort };
+};
+
+/** The list's columns, and what each sort order is called. The last column holds the row menu. */
+const COLUMNS: Record<SandboxSortKey, { label: string; asc: string; desc: string }> = {
+  name: { label: 'Sandbox', asc: 'A to Z', desc: 'Z to A' },
+  type: { label: 'Type', asc: 'smallest first', desc: 'largest first' },
+  status: { label: 'Status', asc: 'waiting for you first', desc: 'ready first' },
+  copied: { label: 'Copied', asc: 'oldest first', desc: 'newest first' },
+  connection: { label: 'Connection', asc: 'A to Z', desc: 'Z to A' },
+};
+
+/** A column's next sort: its first direction, then the other, then back to the usual order. */
+const nextSort = (key: SandboxSortKey, sort: SandboxSort | null): SandboxSort | null => {
+  const first = SANDBOX_FIRST_DIR[key];
+  if (sort?.key !== key) return { key, dir: first };
+  return sort.dir === first ? { key, dir: first === 'asc' ? 'desc' : 'asc' } : null;
 };
 
 const keyOf = (prod: string, name: string) => `${prod}|${name.toLowerCase()}`;
@@ -291,10 +315,12 @@ export function SandboxesView({ visible }: { visible: boolean }) {
   const all = prod ? (lists[prod.username] ?? null) : null;
   const error = prod ? errors[prod.username] : undefined;
   const noSandboxes = error !== undefined && cantHaveSandboxes(errorText(error));
+  const sort = prefs.sort;
+  const sorted = useMemo(() => (all && prod ? sortSandboxesBy(all, sort, (sb) => connectionOf(sb, prod, s.orgs)?.org.name ?? null) : all), [all, sort, prod, s.orgs]);
   const shown = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return !all ? [] : q ? all.filter((sb) => `${sb.name} ${typeLabel(sb.type)} ${sb.description ?? ''} ${statusLabel(sb).label}`.toLowerCase().includes(q)) : all;
-  }, [all, search]);
+    return !sorted ? [] : q ? sorted.filter((sb) => `${sb.name} ${typeLabel(sb.type)} ${sb.description ?? ''} ${statusLabel(sb).label}`.toLowerCase().includes(q)) : sorted;
+  }, [sorted, search]);
   const counts = useMemo(() => {
     const list = all ?? [];
     return { all: list.length, working: list.filter((sb) => sectionOf(sb) === 'working').length, waiting: list.filter((sb) => sb.phase === 'activate').length };
@@ -462,11 +488,30 @@ export function SandboxesView({ visible }: { visible: boolean }) {
         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5 }}>
           <thead>
             <tr style={{ position: 'sticky', top: 0, zIndex: 1, background: t.dlgFootSticky }}>
-              {['Sandbox', ...(wide ? ['Type'] : []), 'Status', ...(showCopied ? ['Copied'] : []), 'Connection', ''].map((h, i) => (
-                <th key={i} scope="col" style={{ padding: '7px 10px', borderBottom: `1px solid ${t.divider}`, textAlign: 'left', fontSize: 11.5, fontWeight: 600, color: t.text2, whiteSpace: 'nowrap', textTransform: 'uppercase', letterSpacing: '0.04em', paddingLeft: i === 0 ? 16 : 10 }}>
-                  {h}
-                </th>
-              ))}
+              {(['name', ...(wide ? ['type'] : []), 'status', ...(showCopied ? ['copied'] : []), 'connection'] as SandboxSortKey[]).map((k, i) => {
+                const c = COLUMNS[k];
+                const on = sort?.key === k;
+                const Arrow = on && sort.dir === 'desc' ? ArrowDown : ArrowUp;
+                const next = nextSort(k, sort);
+                return (
+                  <th key={k} scope="col" aria-sort={on ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined} style={{ padding: 0, borderBottom: `1px solid ${t.divider}`, textAlign: 'left' }}>
+                    <button
+                      type="button"
+                      className="od-act od-sort"
+                      data-on={on || undefined}
+                      onClick={() => savePrefs({ sort: next })}
+                      title={on ? `Sorted ${c[sort.dir]}. Click for ${next ? c[next.dir] : 'the usual order'}` : `Sort by ${c.label.toLowerCase()}`}
+                      style={{ display: 'flex', alignItems: 'center', gap: 4, width: '100%', height: 30, padding: `0 10px 0 ${i === 0 ? 16 : 10}px`, border: 0, borderRadius: 0, background: 'transparent', color: on ? t.text : t.text2, fontSize: 11.5, fontWeight: 600, whiteSpace: 'nowrap', textTransform: 'uppercase', letterSpacing: '0.04em' }}
+                    >
+                      {c.label}
+                      <Arrow className="od-sort-i" size={12} strokeWidth={2.4} aria-hidden />
+                    </button>
+                  </th>
+                );
+              })}
+              <th scope="col" style={{ padding: 0, borderBottom: `1px solid ${t.divider}` }}>
+                <span style={srOnly}>Actions</span>
+              </th>
             </tr>
           </thead>
           <tbody>
