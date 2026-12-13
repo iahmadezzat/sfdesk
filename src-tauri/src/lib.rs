@@ -20,6 +20,7 @@ mod packages;
 mod pools;
 mod records;
 mod relaunch;
+mod restore;
 mod sandboxes;
 mod settings;
 mod sf;
@@ -68,6 +69,7 @@ pub fn run() {
                 analyzer_reports: std::sync::Mutex::new(Vec::new()),
                 data: std::sync::Mutex::new(Default::default()),
                 backup: std::sync::Mutex::new(Default::default()),
+                restore: std::sync::Mutex::new(Default::default()),
                 deploy: std::sync::Mutex::new(Default::default()),
                 compare_cancel: std::sync::Mutex::new(None),
                 retrieve_cancel: std::sync::Mutex::new(None),
@@ -206,6 +208,13 @@ pub fn run() {
             backup_plan::backup_manifest,
             backup_plan::backup_reveal,
             backup_plan::backup_delete,
+            restore::restore_source,
+            restore::restore_compare,
+            restore::restore_status,
+            restore::restore_stop,
+            restore::restore_clear,
+            restore::restore_apply,
+            restore::restore_reveal,
             deploy::deploy_inventory,
             deploy::deploy_ignore_file,
             deploy::deploy_source_read,

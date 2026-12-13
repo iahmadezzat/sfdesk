@@ -49,6 +49,8 @@ pub struct AppState {
     pub data: std::sync::Mutex<crate::dataio::DataState>,
     /// The Backup page's running backup, or the last one.
     pub backup: std::sync::Mutex<crate::backup::BackupState>,
+    /// The Backup page's restore: comparing, applying, or the last one.
+    pub restore: std::sync::Mutex<crate::restore::RestoreState>,
     /// The Deploy & Retrieve page's comparison with the org, until it closes.
     pub deploy: std::sync::Mutex<crate::deploy::DeployState>,
     /// Stops a comparison's retrieve, or a retrieve into the project.

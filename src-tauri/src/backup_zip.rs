@@ -99,6 +99,70 @@ fn first_entry_manifest(path: &Path) -> Option<Option<Value>> {
     Some(found)
 }
 
+/// The files of one backup, a folder or a zip, read by their path in the backup
+/// ("data/Account.csv").
+pub enum BackupFiles {
+    Dir(PathBuf),
+    Zip {
+        archive: Box<ZipArchive<BufReader<File>>>,
+        /// The folder the zip holds, with a "/" after it; empty when the files
+        /// are at the top.
+        top: String,
+    },
+}
+
+impl BackupFiles {
+    pub fn open(path: &Path) -> std::io::Result<Self> {
+        if path.is_dir() {
+            return Ok(Self::Dir(path.to_path_buf()));
+        }
+        let archive = ZipArchive::new(BufReader::new(File::open(path)?))
+            .map_err(|e| std::io::Error::other(e.to_string()))?;
+        let top = archive
+            .file_names()
+            .filter_map(Result::ok)
+            .find(|n| is_manifest(n))
+            .map(|n| {
+                n.trim_start_matches("./")
+                    .strip_suffix("backup.json")
+                    .unwrap_or("")
+                    .to_owned()
+            })
+            .unwrap_or_default();
+        Ok(Self::Zip {
+            archive: Box::new(archive),
+            top,
+        })
+    }
+
+    /// Runs `f` on one file of the backup; None when the backup doesn't have it.
+    pub fn read<T>(
+        &mut self,
+        rel: &str,
+        f: impl FnOnce(&mut dyn Read) -> std::io::Result<T>,
+    ) -> std::io::Result<Option<T>> {
+        match self {
+            Self::Dir(root) => {
+                let p = root.join(rel);
+                if !p.is_file() {
+                    return Ok(None);
+                }
+                let mut r = BufReader::new(File::open(p)?);
+                f(&mut r).map(Some)
+            }
+            Self::Zip { archive, top } => {
+                let name = format!("{top}{rel}");
+                let mut entry = match archive.by_name(&name) {
+                    Ok(e) => e,
+                    Err(zip::result::ZipError::FileNotFound) => return Ok(None),
+                    Err(e) => return Err(std::io::Error::other(e.to_string())),
+                };
+                f(&mut entry).map(Some)
+            }
+        }
+    }
+}
+
 /// Deletes a backup: its folder, or its zip.
 pub fn remove_backup(path: &Path) -> std::io::Result<()> {
     if path.is_dir() {
@@ -429,6 +493,19 @@ mod tests {
         w.write_all(br#"{"createdBy":"sfDesk 0.3.0"}"#).unwrap();
         w.finish().unwrap();
         assert_eq!(read_manifest(&other).unwrap()["createdBy"], "sfDesk 0.3.0");
+
+        // Its files read the same as a folder's.
+        let mut files = BackupFiles::open(&z.path).unwrap();
+        let text = files
+            .read("data/Account.csv", |r| {
+                let mut s = String::new();
+                r.read_to_string(&mut s).map(|_| s)
+            })
+            .unwrap()
+            .unwrap();
+        assert!(text.starts_with("Id,Name"));
+        assert!(files.read("data/Nope.csv", |_| Ok(())).unwrap().is_none());
+        drop(files);
 
         remove_backup(&z.path).unwrap();
         assert!(!z.path.exists());

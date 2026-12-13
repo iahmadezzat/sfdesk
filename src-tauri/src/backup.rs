@@ -64,12 +64,12 @@ const DOWNLOADS: usize = 4;
 const MAX_OBJECTS: usize = 3000;
 /// Minutes sf waits for one object's export job, and how long sfDesk waits for sf.
 const EXPORT_WAIT: u64 = 12 * 60;
-const EXPORT_TIME: Duration = Duration::from_secs(EXPORT_WAIT * 60 + 10 * 60);
+pub(crate) const EXPORT_TIME: Duration = Duration::from_secs(EXPORT_WAIT * 60 + 10 * 60);
 const LIST_TIME: Duration = Duration::from_secs(3 * 60);
-const BATCH_TIME: Duration = Duration::from_secs(5 * 60);
+pub(crate) const BATCH_TIME: Duration = Duration::from_secs(5 * 60);
 /// Most records read without the Bulk API: sf data query's own limit.
-const REST_MAX: u64 = 50_000;
-const MAX_SOQL: usize = 100_000;
+pub(crate) const REST_MAX: u64 = 50_000;
+pub(crate) const MAX_SOQL: usize = 100_000;
 /// Activities older than a year are archived, and only a queryAll returns those.
 const ARCHIVED: &[&str] = &["Task", "Event"];
 /// File problems the page lists; files.csv has all of them.
@@ -91,7 +91,7 @@ const FILE_OBJECTS: &[(&str, &str)] = &[
     ("Document", "Body"),
 ];
 
-fn invalid(message: impl Into<String>) -> SfError {
+pub(crate) fn invalid(message: impl Into<String>) -> SfError {
     SfError::Invalid(message.into())
 }
 
@@ -218,7 +218,7 @@ fn encode(s: &str) -> String {
 
 /// `v68.0` from `services/data/v68.0`: composite batch requests name their
 /// version that way.
-fn version(api: &str) -> &str {
+pub(crate) fn version(api: &str) -> &str {
     api.rsplit('/').next().unwrap_or(api)
 }
 
@@ -250,7 +250,7 @@ pub fn batch_results(body: &Value, n: usize) -> Vec<Result<Value, String>> {
         .collect()
 }
 
-fn post_args(path: &str, body: &str, target: &str) -> Vec<String> {
+pub(crate) fn post_args(path: &str, body: &str, target: &str) -> Vec<String> {
     args(&[
         "api",
         "request",
@@ -268,7 +268,7 @@ fn post_args(path: &str, body: &str, target: &str) -> Vec<String> {
 
 /// Sends a composite batch of GET requests. `what` names the body in the command
 /// shown to the person.
-async fn batch(
+pub(crate) async fn batch(
     s: &Sf,
     target: &str,
     api: &str,
@@ -391,7 +391,7 @@ fn with_ext(title: &str, ext: &str) -> String {
     }
 }
 
-fn is_id(s: &str) -> bool {
+pub(crate) fn is_id(s: &str) -> bool {
     (s.len() == 15 || s.len() == 18) && s.chars().all(|c| c.is_ascii_alphanumeric())
 }
 
@@ -541,7 +541,7 @@ fn cut_short(got: u64, size: u64) -> String {
     )
 }
 
-fn group(n: u64) -> String {
+pub(crate) fn group(n: u64) -> String {
     let s = n.to_string();
     let mut out = String::new();
     for (i, c) in s.chars().enumerate() {
@@ -760,10 +760,10 @@ pub(crate) async fn until_stopped<T>(
 }
 
 /// A private temporary folder, removed with whatever is left in it.
-struct TempDir(PathBuf);
+pub(crate) struct TempDir(pub(crate) PathBuf);
 
 impl TempDir {
-    fn new(prefix: &str) -> R<Self> {
+    pub(crate) fn new(prefix: &str) -> R<Self> {
         Ok(Self(private_dir(prefix)?))
     }
 }
@@ -789,7 +789,7 @@ async fn move_into(from: PathBuf, to: PathBuf) -> R<u64> {
     .map_err(join_err)?
 }
 
-fn now() -> String {
+pub(crate) fn now() -> String {
     Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true)
 }
 
@@ -816,7 +816,7 @@ pub fn folder_name(org: &str, at: DateTime<Local>) -> String {
 
 /// Makes a new folder in `parent` named `base`, or `base (2)` and so on when that
 /// is taken, by a folder or by a zipped backup.
-fn new_folder(parent: &Path, base: &str) -> R<PathBuf> {
+pub(crate) fn new_folder(parent: &Path, base: &str) -> R<PathBuf> {
     for n in 1..=99 {
         let name = if n == 1 {
             base.to_owned()
@@ -1663,7 +1663,12 @@ async fn describe_all(
     out
 }
 
-fn export_args(query_file: &str, output: &str, all_rows: bool, target: &str) -> Vec<String> {
+pub(crate) fn export_args(
+    query_file: &str,
+    output: &str,
+    all_rows: bool,
+    target: &str,
+) -> Vec<String> {
     let wait = EXPORT_WAIT.to_string();
     let mut a = args(&[
         "data",
@@ -1685,7 +1690,12 @@ fn export_args(query_file: &str, output: &str, all_rows: bool, target: &str) -> 
     a
 }
 
-fn query_args(query_file: &str, output: &str, all_rows: bool, target: &str) -> Vec<String> {
+pub(crate) fn query_args(
+    query_file: &str,
+    output: &str,
+    all_rows: bool,
+    target: &str,
+) -> Vec<String> {
     let mut a = args(&[
         "data",
         "query",
