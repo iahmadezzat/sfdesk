@@ -181,25 +181,30 @@ function useObjects(org: Org, visible: boolean) {
   const [round, setRound] = useState(0);
   const token = useRef(0);
   useEffect(() => {
-    if (!visible || (rows && round === 0) || error) return;
+    if (!visible || error) return;
+    // What this connection has so far: listed, and maybe partly counted on an earlier visit.
+    const have = counted.get(org.username) ?? null;
+    if (have && !have.some((r) => r.count === undefined)) return;
     const my = ++token.current;
-    let list: BackupRow[] = [];
+    let list: BackupRow[] = have ?? [];
     const put = (next: BackupRow[]) => {
       list = next;
       counted.set(org.username, next);
       if (my === token.current) setRows(next);
     };
     (async () => {
-      try {
-        const r = await act.tool(org, cmd.backupObjects(org.target), (b, target) => b.backupObjects(target));
-        if (my !== token.current) return;
-        put(normalizeObjects(r.result).map((o) => ({ ...o, count: undefined, problem: null })));
-      } catch (e) {
-        if (my === token.current) setError(e);
-        return;
+      if (!have) {
+        try {
+          const r = await act.tool(org, cmd.backupObjects(org.target), (b, target) => b.backupObjects(target));
+          if (my !== token.current) return;
+          put(normalizeObjects(r.result).map((o) => ({ ...o, count: undefined, problem: null })));
+        } catch (e) {
+          if (my === token.current) setError(e);
+          return;
+        }
       }
       const batches = chunks(
-        list.map((r) => r.name),
+        list.filter((r) => r.count === undefined).map((r) => r.name),
         COUNT_BATCH,
       );
       let next = 0;

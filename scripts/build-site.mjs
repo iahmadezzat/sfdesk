@@ -100,7 +100,7 @@ export function structuredData(values, faq) {
     '@id': `${SITE_URL}#app`,
     name: 'sfDesk',
     description:
-      'A free, open-source desktop app for the Salesforce CLI (sf). Work with your orgs, SOQL queries, data imports and exports, Apex, debug logs, Apex jobs, deployments, Code Analyzer, packages, sandboxes and users using buttons instead of commands.',
+      'A free, open-source desktop app for the Salesforce CLI (sf). Work with your orgs, SOQL queries, data imports and exports, Apex, debug logs, Apex jobs, deployments, Code Analyzer, packages, sandboxes, users and org backups using buttons instead of commands.',
     url: SITE_URL,
     applicationCategory: 'DeveloperApplication',
     applicationSubCategory: 'Salesforce developer tool',
@@ -140,6 +140,7 @@ export function structuredData(values, faq) {
       'Unlocked and managed package versions',
       'Create, clone, refresh and delete sandboxes, with live progress',
       'Users: permission sets and groups, password resets, freeze, unlock and log in as',
+      'Org backups of records, files and metadata, scheduled daily or weekly, with changes-only backups and history',
       'Org health check, limits, licenses and org comparison',
     ],
   };

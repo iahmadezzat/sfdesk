@@ -234,6 +234,26 @@ Needs two published releases, N and N+1.
   Users, the page says what's missing. On a production org every change
   shows the production warning first, even when its category in sfDesk is
   changed to Developer.
+- [ ] Backup: on a Developer Edition org or sandbox, choose a folder and check
+  the counts on the With records, Empty and Can't count tabs against a few
+  `SELECT COUNT()` queries. Back up with files and metadata off: every picked
+  object has a CSV in data/ with the counted records, Task and Event leave out
+  deleted rows, and backup.json lists anything that failed and why. Stop one
+  halfway: what it copied stays and the rest show as not reached. Turn on files
+  with a few attachments, documents and a Salesforce File with two versions:
+  files/ holds each once (the latest version), files/files.csv says where each
+  belongs, and the sizes match Setup. Turn on metadata: metadata/ has a
+  package.xml and `sf project deploy start --metadata-dir metadata
+  --dry-run` accepts it. Turn on Copy only what changed, edit one record and
+  delete another, and back up again: only those two rows are in the CSV, the
+  deleted one with IsDeleted true, and objects with no changes say so. Set a
+  daily schedule a few minutes ahead with sfDesk in the background: it starts by
+  itself and a notification says how it went; quit sfDesk past the time and
+  open it again, and the missed one runs about two minutes later. Keep 3, then
+  back up until older ones are deleted, and check the newest full backup stays.
+  History lists them, Details compares two full backups, Show in Finder or File
+  Explorer opens the folder, and Delete removes one after asking. On Windows,
+  use a folder whose path has spaces and an ampersand.
 - [ ] Settings: hiding Packages removes it from the sidebar and ⌘K, and the page
   shortcuts still match the sidebar. Hiding pools removes Pools and the "In pool"
   label from Connections.

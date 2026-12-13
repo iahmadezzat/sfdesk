@@ -177,8 +177,8 @@ pub fn backup_fields(describe: &Value) -> Vec<String> {
 /// IsDeleted is true), so a later restore knows what went away.
 pub fn backup_soql(object: &str, fields: &[String], since: Option<&str>) -> (String, bool) {
     let mut q = format!("SELECT {} FROM {object}", fields.join(", "));
-    if let Some(since) = since.filter(|_| fields.iter().any(|f| f == "SystemModstamp")) {
-        q.push_str(&format!(" WHERE SystemModstamp >= {since}"));
+    if let (Some(since), Some(field)) = (since, change_field(fields)) {
+        q.push_str(&format!(" WHERE {field} >= {since}"));
         return (q, true);
     }
     let all_rows = ARCHIVED.contains(&object) && fields.iter().any(|f| f == "IsDeleted");
@@ -186,6 +186,20 @@ pub fn backup_soql(object: &str, fields: &[String], since: Option<&str>) -> (Str
         q.push_str(" WHERE IsDeleted = false");
     }
     (q, all_rows)
+}
+
+/// The field that tells when a record last changed: SystemModstamp, or for
+/// records that never change once written (field history, feeds) CreatedDate.
+/// None when the object has neither, so it can only be copied whole.
+pub fn change_field(fields: &[String]) -> Option<&'static str> {
+    let has = |name: &str| fields.iter().any(|f| f == name);
+    if has("SystemModstamp") {
+        Some("SystemModstamp")
+    } else if has("CreatedDate") && !has("LastModifiedDate") {
+        Some("CreatedDate")
+    } else {
+        None
+    }
 }
 
 /// Text for a URL's query string.
@@ -1120,8 +1134,8 @@ fn soql_time(t: &DateTime<Utc>) -> String {
 
 /// The query that counts an object's records changed since `since`, deleted ones
 /// too (so it needs queryAll).
-pub fn changes_count_soql(object: &str, since: &str) -> String {
-    format!("SELECT COUNT() FROM {object} WHERE SystemModstamp >= {since}")
+pub fn changes_count_soql(object: &str, field: &str, since: &str) -> String {
+    format!("SELECT COUNT() FROM {object} WHERE {field} >= {since}")
 }
 
 /// Sends `SELECT COUNT()` queries 25 to a request, three requests at a time.
@@ -1272,7 +1286,7 @@ pub fn recent_full(
 }
 
 /// For a backup of changes: which objects can copy only what changed (they were
-/// copied into the folder before and have SystemModstamp), and which of those
+/// copied into the folder before and have a change date), and which of those
 /// have no changes at all, so no export is needed.
 async fn plan_changes(
     run: &Arc<Run>,
@@ -1309,11 +1323,15 @@ async fn plan_changes(
         let Some(at) = copies.get(&o.name.to_lowercase()) else {
             continue;
         };
-        if !list.iter().any(|f| f == "SystemModstamp") {
+        let Some(field) = change_field(list) else {
             continue;
-        }
+        };
         let since = soql_time(at);
-        queries.push((o.name.clone(), changes_count_soql(&o.name, &since), true));
+        queries.push((
+            o.name.clone(),
+            changes_count_soql(&o.name, field, &since),
+            true,
+        ));
         since_of.insert(o.name.clone(), since);
     }
     if queries.is_empty() {
@@ -2135,13 +2153,29 @@ mod tests {
                 true
             )
         );
-        // Without SystemModstamp it can't tell what changed, so it copies everything.
+        // Without a change date it can't tell what changed, so it copies everything.
         assert_eq!(
             backup_soql("Account", &strings(&["Id"]), since),
             ("SELECT Id FROM Account".into(), false)
         );
         assert_eq!(
-            changes_count_soql("Account", "2026-12-12T01:50:00Z"),
+            backup_soql(
+                "Thing",
+                &strings(&["Id", "CreatedDate", "LastModifiedDate"]),
+                since
+            ),
+            (
+                "SELECT Id, CreatedDate, LastModifiedDate FROM Thing".into(),
+                false
+            )
+        );
+        // Field history is never changed once written: new rows are enough.
+        assert_eq!(
+            backup_soql("AccountHistory", &strings(&["Id", "CreatedDate"]), since).0,
+            "SELECT Id, CreatedDate FROM AccountHistory WHERE CreatedDate >= 2026-12-12T01:50:00Z"
+        );
+        assert_eq!(
+            changes_count_soql("Account", "SystemModstamp", "2026-12-12T01:50:00Z"),
             "SELECT COUNT() FROM Account WHERE SystemModstamp >= 2026-12-12T01:50:00Z"
         );
     }
