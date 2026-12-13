@@ -21,6 +21,8 @@ mod pools;
 mod records;
 mod relaunch;
 mod restore;
+#[cfg(test)]
+mod restore_e2e;
 mod sandboxes;
 mod settings;
 mod sf;
@@ -52,28 +54,7 @@ pub fn run() {
             if settings.app_icon != icon::DEFAULT {
                 icon::apply(app.handle(), &settings.app_icon);
             }
-            app.manage(AppState {
-                sf: tokio::sync::Mutex::new(None),
-                settings: std::sync::Mutex::new(settings),
-                dir,
-                login_cancel: std::sync::Mutex::new(None),
-                scratch_cancel: std::sync::Mutex::new(None),
-                query_cancel: std::sync::Mutex::new(None),
-                graphql_cancel: std::sync::Mutex::new(None),
-                apex_cancel: std::sync::Mutex::new(None),
-                last_saved: std::sync::Mutex::new(None),
-                import: std::sync::Mutex::new(Vec::new()),
-                org_classes: std::sync::Mutex::new(Default::default()),
-                analyzer_cancel: std::sync::Mutex::new(None),
-                analyzer_rules_cancel: std::sync::Mutex::new(None),
-                analyzer_reports: std::sync::Mutex::new(Vec::new()),
-                data: std::sync::Mutex::new(Default::default()),
-                backup: std::sync::Mutex::new(Default::default()),
-                restore: std::sync::Mutex::new(Default::default()),
-                deploy: std::sync::Mutex::new(Default::default()),
-                compare_cancel: std::sync::Mutex::new(None),
-                retrieve_cancel: std::sync::Mutex::new(None),
-            });
+            app.manage(AppState::new(dir, settings));
             // Scheduled backups run while the app is open.
             backup_plan::start_clock(app.handle().clone());
             Ok(())

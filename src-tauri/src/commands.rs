@@ -58,6 +58,33 @@ pub struct AppState {
     pub retrieve_cancel: Cancel,
 }
 
+impl AppState {
+    pub fn new(dir: PathBuf, settings: crate::settings::Settings) -> Self {
+        AppState {
+            sf: tokio::sync::Mutex::new(None),
+            settings: std::sync::Mutex::new(settings),
+            dir,
+            login_cancel: std::sync::Mutex::new(None),
+            scratch_cancel: std::sync::Mutex::new(None),
+            query_cancel: std::sync::Mutex::new(None),
+            graphql_cancel: std::sync::Mutex::new(None),
+            apex_cancel: std::sync::Mutex::new(None),
+            last_saved: std::sync::Mutex::new(None),
+            import: std::sync::Mutex::new(Vec::new()),
+            org_classes: std::sync::Mutex::new(Default::default()),
+            analyzer_cancel: std::sync::Mutex::new(None),
+            analyzer_rules_cancel: std::sync::Mutex::new(None),
+            analyzer_reports: std::sync::Mutex::new(Vec::new()),
+            data: std::sync::Mutex::new(Default::default()),
+            backup: std::sync::Mutex::new(Default::default()),
+            restore: std::sync::Mutex::new(Default::default()),
+            deploy: std::sync::Mutex::new(Default::default()),
+            compare_cancel: std::sync::Mutex::new(None),
+            retrieve_cancel: std::sync::Mutex::new(None),
+        }
+    }
+}
+
 pub type Cancel = std::sync::Mutex<Option<tokio::sync::oneshot::Sender<()>>>;
 
 /// Runs `fut` until it finishes or `slot` is told to cancel. Starting another run on

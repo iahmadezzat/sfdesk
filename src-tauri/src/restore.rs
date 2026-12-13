@@ -663,6 +663,10 @@ pub struct CompareInput {
 /// Starts comparing the picked objects of a backup with the org. Only reads.
 #[tauri::command]
 pub async fn restore_compare(state: State<'_, AppState>, input: CompareInput) -> R<Status> {
+    compare_start(&state, input).await
+}
+
+pub(crate) async fn compare_start(state: &AppState, input: CompareInput) -> R<Status> {
     let t = sf::check_target(&input.target)?;
     let backup = PathBuf::from(&input.backup);
     if !backup.is_absolute() {
@@ -678,21 +682,21 @@ pub async fn restore_compare(state: State<'_, AppState>, input: CompareInput) ->
     if names.is_empty() {
         return Err(invalid("Pick at least one object to compare."));
     }
-    if is_running(&state) {
+    if is_running(state) {
         return Err(invalid(
             "A restore is already running. Wait for it, or stop it.",
         ));
     }
-    if crate::backup::running_folder(&state).is_some_and(|f| f == backup) {
+    if crate::backup::running_folder(state).is_some_and(|f| f == backup) {
         return Err(invalid("That backup is still running."));
     }
     let b = backup.clone();
     let (members, whole) = tauri::async_runtime::spawn_blocking(move || chain(&b))
         .await
         .map_err(join_err)??;
-    let s = get_sf(&state).await?;
+    let s = get_sf(state).await?;
     let api = data_api(&s, &t).await;
-    let org = org_class(&state, &s, &t).await.ok();
+    let org = org_class(state, &s, &t).await.ok();
     let backup_org = members
         .last()
         .and_then(|m| m.manifest.pointer("/org/orgId"))
@@ -708,7 +712,7 @@ pub async fn restore_compare(state: State<'_, AppState>, input: CompareInput) ->
     let last = members.last().cloned();
     let (tx, _) = watch::channel(false);
     let id = {
-        let mut r = restores(&state)?;
+        let mut r = restores(state)?;
         r.started += 1;
         r.started
     };
@@ -768,7 +772,7 @@ pub async fn restore_compare(state: State<'_, AppState>, input: CompareInput) ->
         sf: s,
         api,
     });
-    restores(&state)?.run = Some(run.clone());
+    restores(state)?.run = Some(run.clone());
     let snapshot = run.snapshot();
     tauri::async_runtime::spawn(compare_all(run, members, names));
     Ok(snapshot)
@@ -777,7 +781,11 @@ pub async fn restore_compare(state: State<'_, AppState>, input: CompareInput) ->
 /// The restore comparing or applying, or the last one.
 #[tauri::command]
 pub fn restore_status(state: State<'_, AppState>) -> R<Option<Status>> {
-    Ok(restores(&state)?.run.as_ref().map(|r| r.snapshot()))
+    status_of(&state)
+}
+
+pub(crate) fn status_of(state: &AppState) -> R<Option<Status>> {
+    Ok(restores(state)?.run.as_ref().map(|r| r.snapshot()))
 }
 
 /// Stops comparing or applying. What was already written to the org stays, and
@@ -832,7 +840,11 @@ pub struct ApplyInput {
 /// org, or one that can't be checked, only once `confirmed` names it.
 #[tauri::command]
 pub async fn restore_apply(state: State<'_, AppState>, input: ApplyInput) -> R<Status> {
-    let run = restores(&state)?
+    apply_start(&state, input).await
+}
+
+pub(crate) async fn apply_start(state: &AppState, input: ApplyInput) -> R<Status> {
+    let run = restores(state)?
         .run
         .clone()
         .filter(|r| r.snapshot().id == input.id)
@@ -866,12 +878,12 @@ pub async fn restore_apply(state: State<'_, AppState>, input: ApplyInput) -> R<S
     if picked.is_empty() {
         return Err(invalid("Pick something to restore."));
     }
-    let org = org_class(&state, &run.sf, &snap.target).await?;
+    let org = org_class(state, &run.sf, &snap.target).await?;
     if !org.allows(&snap.target, input.confirmed.as_deref()) {
         let confirm = org.key(&snap.target);
         return Err(SfError::Production { org, confirm });
     }
-    if crate::backup::running_folder(&state).is_some_and(|f| f == Path::new(&snap.backup)) {
+    if crate::backup::running_folder(state).is_some_and(|f| f == Path::new(&snap.backup)) {
         return Err(invalid("That backup is still running."));
     }
     // The log goes next to the backup.

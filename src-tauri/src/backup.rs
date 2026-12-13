@@ -923,8 +923,8 @@ pub fn notify(app: &AppHandle, title: &str, body: &str) {
 /// Starts a backup of `target` with `plan` into a new folder inside the plan's
 /// folder. `objects` is the page's list; without it the backup works out what to
 /// copy. Fails at once when the folder can't be used or a backup is running.
-async fn start_job(
-    app: &AppHandle,
+pub(crate) async fn start_job(
+    app: Option<&AppHandle>,
     state: &AppState,
     target: &str,
     plan: Plan,
@@ -1018,7 +1018,9 @@ async fn start_job(
         folder: root.clone(),
     });
     let info = Manifest {
-        app: app.package_info().version.to_string(),
+        app: app
+            .map(|a| a.package_info().version.to_string())
+            .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_owned()),
         api: version(&api).to_owned(),
         org_id: plan.org_id.clone(),
     };
@@ -1031,7 +1033,7 @@ async fn start_job(
         root,
     });
     tauri::async_runtime::spawn(run_backup(
-        app.clone(),
+        app.cloned(),
         run.clone(),
         ctx,
         info,
@@ -1047,7 +1049,7 @@ async fn start_job(
 pub async fn backup_start(app: AppHandle, state: State<'_, AppState>, input: StartInput) -> R<Ran> {
     let started = Instant::now();
     let run = start_job(
-        &app,
+        Some(&app),
         &state,
         &input.target,
         input.plan,
@@ -1071,7 +1073,7 @@ pub async fn start_scheduled(
     username: &str,
     plan: Plan,
 ) -> R<()> {
-    start_job(app, state, username, plan, None, "schedule")
+    start_job(Some(app), state, username, plan, None, "schedule")
         .await
         .map(|_| ())
 }
@@ -1079,7 +1081,11 @@ pub async fn start_scheduled(
 /// The running backup, or the last one; null before the first.
 #[tauri::command]
 pub fn backup_status(state: State<'_, AppState>) -> R<Option<Status>> {
-    Ok(backups(&state)?.run.as_ref().map(|r| r.snapshot()))
+    status_of(&state)
+}
+
+pub(crate) fn status_of(state: &AppState) -> R<Option<Status>> {
+    Ok(backups(state)?.run.as_ref().map(|r| r.snapshot()))
 }
 
 /// Stops the running backup. What it already copied stays in the folder.
@@ -1395,7 +1401,7 @@ fn apply_retention(run: &Run, parent: &Path, keep: u32) {
 }
 
 async fn run_backup(
-    app: AppHandle,
+    app: Option<AppHandle>,
     run: Arc<Run>,
     ctx: Arc<Ctx>,
     info: Manifest,
@@ -1530,7 +1536,9 @@ async fn run_backup(
                 s.folder_name
             ),
         };
-        notify(&app, &title, &body);
+        if let Some(app) = &app {
+            notify(app, &title, &body);
+        }
     }
 }
 
