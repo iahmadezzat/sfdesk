@@ -237,6 +237,9 @@ describe('backup history', () => {
     expect(normalizeHistory(null, 'x')).toEqual([]);
     expect(pastState({ state: 'done', failed: 0 })).toEqual({ label: 'Done', tone: 'green' });
     expect(pastState({ state: 'done', failed: 2 }).tone).toBe('amber');
+    expect(pastState({ state: 'done', failed: 0, files: { total: 3, saved: 2, failed: 1 }, metadata: null }).label).toBe('Done with problems');
+    expect(pastState({ state: 'done', failed: 0, files: null, metadata: { state: 'failed' } }).tone).toBe('amber');
+    expect(pastState({ state: 'done', failed: 0, files: { total: 3, saved: 3, failed: 0 }, metadata: { state: 'done' } }).tone).toBe('green');
     expect(pastState({ state: 'running', failed: 0 }).label).toBe('Didn’t finish');
     expect(pastState({ state: 'failed', failed: 0 }).tone).toBe('red');
   });

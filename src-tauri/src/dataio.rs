@@ -1836,16 +1836,7 @@ impl Drop for JobFiles {
 
 /// A folder only this user can read, in the temporary folder.
 pub(crate) fn private_dir(prefix: &str) -> R<PathBuf> {
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or_default();
-    let dir = std::env::temp_dir().join(format!("sfdesk-{prefix}-{}-{nanos}", std::process::id()));
-    let mut b = std::fs::DirBuilder::new();
-    #[cfg(unix)]
-    std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o700);
-    b.create(&dir)?;
-    Ok(dir)
+    crate::commands::private_temp_dir(prefix)
 }
 
 /// The text of a Bulk API error without its code and field list:

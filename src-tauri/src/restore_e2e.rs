@@ -289,6 +289,22 @@ async fn back_up(state: &AppState, org: &Org, plan: &Plan, objects: &[&str]) -> 
         s["state"],
         s["error"]
     );
+    // Every object and file has to be in the backup, or the steps after it test
+    // nothing.
+    for o in s["objects"].as_array().into_iter().flatten() {
+        ensure!(
+            matches!(o["state"].as_str(), Some("done" | "empty" | "unchanged")),
+            "{} wasn't backed up ({}): {}",
+            o["name"],
+            o["state"],
+            o["message"]
+        );
+    }
+    ensure!(
+        num(&s["files"], "failed") == 0,
+        "files that failed: {}",
+        s["files"]["failures"]
+    );
     Ok(s)
 }
 

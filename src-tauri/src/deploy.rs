@@ -541,16 +541,7 @@ pub struct WorkDir(PathBuf);
 
 impl WorkDir {
     pub fn new(what: &str) -> R<Self> {
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or_default();
-        let dir =
-            std::env::temp_dir().join(format!("sfdesk-{what}-{}-{nanos}", std::process::id()));
-        let mut b = std::fs::DirBuilder::new();
-        #[cfg(unix)]
-        std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o700);
-        b.create(&dir)?;
+        let dir = crate::commands::private_temp_dir(what)?;
         // The real path, so paths sf prints can be matched against it.
         let real = crate::sf::real_path(&dir).unwrap_or(dir);
         Ok(Self(real))

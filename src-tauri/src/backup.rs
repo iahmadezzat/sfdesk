@@ -1630,17 +1630,26 @@ async fn run_backup(
     // A scheduled backup, or a long one, says how it went.
     if !by_person && (s.trigger == "schedule" || started.elapsed() > Duration::from_secs(120)) {
         let title = match s.state {
+            "done" if has_problems(&s) => {
+                format!("Backup of {} finished with problems", s.org_name)
+            }
             "done" => format!("Backup of {} finished", s.org_name),
             _ => format!("Backup of {} didn't finish", s.org_name),
         };
         let records: u64 = s.objects.iter().map(|o| o.records).sum();
         let body = match &s.error {
             Some(e) => e.clone(),
-            None => format!(
-                "{} records copied into “{}”.",
-                group(records),
-                s.folder_name
-            ),
+            None => {
+                let mut b = format!(
+                    "{} records copied into “{}”.",
+                    group(records),
+                    s.folder_name
+                );
+                if has_problems(&s) {
+                    b.push_str(" Some parts couldn't be copied: the backup's details list them.");
+                }
+                b
+            }
         };
         if let Some(app) = &app {
             notify(app, &title, &body);
@@ -2214,6 +2223,13 @@ struct Manifest {
     org_id: Option<String>,
 }
 
+/// Whether part of the backup failed: an object, a file or the metadata.
+fn has_problems(s: &Status) -> bool {
+    s.objects.iter().any(|o| o.state == "failed")
+        || (s.files_wanted && s.files.failed > 0)
+        || (s.metadata_wanted && s.metadata.state == "failed")
+}
+
 /// backup.json: when, from which org, and every object and file count, so the
 /// backup explains itself later.
 pub fn manifest_json(s: &Status, app: &str, api: &str, org_id: Option<&str>) -> Value {
@@ -2250,6 +2266,8 @@ pub fn manifest_json(s: &Status, app: &str, api: &str, org_id: Option<&str>) -> 
         "kind": s.kind,
         "trigger": s.trigger,
         "problem": s.error,
+        // "done" says the backup ran to its end; this says nothing in it failed.
+        "complete": s.state == "done" && !has_problems(s),
         "records": s.objects.iter().map(|o| o.records).sum::<u64>(),
         "bytes": bytes,
         "objects": objects,
@@ -2956,6 +2974,20 @@ mod tests {
         assert_eq!(m["objects"][0]["file"], Value::Null);
         assert_eq!(m["objects"][0]["problem"], json!("Needs a filter"));
         assert_eq!(m["files"], Value::Null);
+        // One object failed, so the backup is done but not complete.
+        assert_eq!(m["state"], json!("done"));
+        assert_eq!(m["complete"], json!(false));
+        s.objects[0].state = "empty";
+        assert_eq!(
+            manifest_json(&s, "1.0.0", "v68.0", None)["complete"],
+            json!(true)
+        );
+        s.files_wanted = true;
+        s.files.failed = 1;
+        assert_eq!(
+            manifest_json(&s, "1.0.0", "v68.0", None)["complete"],
+            json!(false)
+        );
     }
 
     #[test]

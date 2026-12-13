@@ -539,8 +539,11 @@ export function normalizeHistory(list: unknown, username: string): PastBackup[] 
 }
 
 /** What a past backup's state is called, and its tone. */
-export function pastState(p: Pick<PastBackup, 'state' | 'failed'>): { label: string; tone: 'green' | 'amber' | 'red' | 'gray' } {
-  if (p.state === 'done') return p.failed ? { label: 'Done with problems', tone: 'amber' } : { label: 'Done', tone: 'green' };
+export function pastState(p: Pick<PastBackup, 'state' | 'failed'> & Partial<Pick<PastBackup, 'files' | 'metadata'>>): { label: string; tone: 'green' | 'amber' | 'red' | 'gray' } {
+  if (p.state === 'done') {
+    const problems = p.failed > 0 || (p.files?.failed ?? 0) > 0 || p.metadata?.state === 'failed';
+    return problems ? { label: 'Done with problems', tone: 'amber' } : { label: 'Done', tone: 'green' };
+  }
   if (p.state === 'stopped') return { label: 'Stopped', tone: 'amber' };
   if (p.state === 'failed') return { label: 'Failed', tone: 'red' };
   if (p.state === 'running' || p.state === 'stopping') return { label: 'Didn’t finish', tone: 'gray' };
