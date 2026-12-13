@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.1.0](https://github.com/iahmadezzat/sfdesk/compare/v1.0.0...v1.1.0) (2026-12-13)
+
+
+### Features
+
+* ⌘R (Ctrl+R) refreshes the page on screen, and Deployment status picks up new deploys ([#53](https://github.com/iahmadezzat/sfdesk/issues/53)) ([75c5682](https://github.com/iahmadezzat/sfdesk/commit/75c56822fabfaad66df1fe57b5d563755ef40874))
+* org backup page with schedules, changes-only backups, history, zip and restore ([#49](https://github.com/iahmadezzat/sfdesk/issues/49)) ([153f2ce](https://github.com/iahmadezzat/sfdesk/commit/153f2ce8d7dce2080793dd44a38d7d8924a020ab))
+* right-click a connection in the active connection picker ([#50](https://github.com/iahmadezzat/sfdesk/issues/50)) ([1a0b9fc](https://github.com/iahmadezzat/sfdesk/commit/1a0b9fc6c5a2332266ff8bb1d9ffa17ea649000b))
+* sort the Sandboxes list by clicking a column header ([#54](https://github.com/iahmadezzat/sfdesk/issues/54)) ([082a654](https://github.com/iahmadezzat/sfdesk/commit/082a6540925da484b0ee92ebf262e9c1ac3fda47))
+
+
+### Bug Fixes
+
+* open and use connections whose names have spaces ([#52](https://github.com/iahmadezzat/sfdesk/issues/52)) ([da12cc1](https://github.com/iahmadezzat/sfdesk/commit/da12cc1e4a8d9e7a39f8656f30df50d6c2cd0613))
+* open orgs on their own landing page, and only scratch orgs on Home ([#55](https://github.com/iahmadezzat/sfdesk/issues/55)) ([f005670](https://github.com/iahmadezzat/sfdesk/commit/f005670e1c7991c71733d5a580d22ce474ac36be))
+
 ## [1.0.0](https://github.com/iahmadezzat/sfdesk/compare/v0.2.10...v1.0.0) (2026-12-10)
 
 
