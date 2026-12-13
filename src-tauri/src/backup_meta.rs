@@ -9,6 +9,11 @@
 //! into the backup's `metadata` folder, with one package.xml for all of them, in
 //! the Metadata API's format (deployable as it is).
 //!
+//! A retrieved profile (or permission set, or translation) only holds what it
+//! says about the other components in the same retrieve. So when there's more
+//! than one part, those go into every part, and their files from each part are
+//! merged into one.
+//!
 //! Both commands need a Salesforce project to run in, so they run in a private
 //! temporary folder with an empty one.
 
@@ -92,6 +97,22 @@ const CHILDREN: &[(&str, &[&str])] = &[
     ("Bot", &["BotVersion"]),
 ];
 
+/// Types whose retrieved files only cover the components retrieved with them.
+const IN_EVERY_PART: &[&str] = &[
+    "Profile",
+    "PermissionSet",
+    "Translations",
+    "CustomObjectTranslation",
+];
+
+/// The files of those types, by extension: merged instead of replaced.
+const MERGED_FILES: &[&str] = &[
+    "profile",
+    "permissionset",
+    "translation",
+    "objectTranslation",
+];
+
 /// Which file a component ends up in, as far as parts go: components with the
 /// same family must be retrieved together.
 pub fn family(kind: &str, member: &str) -> String {
@@ -114,6 +135,27 @@ pub fn family(kind: &str, member: &str) -> String {
 /// The manifest's components in parts of up to `size`, families kept whole (a
 /// family bigger than `size` is a part of its own).
 pub fn parts(items: &[Item], size: usize) -> Vec<Vec<Item>> {
+    let total: usize = items.iter().map(|i| i.members.len()).sum();
+    if total > size {
+        let (every, rest): (Vec<Item>, Vec<Item>) = items
+            .iter()
+            .cloned()
+            .partition(|i| IN_EVERY_PART.contains(&i.kind.as_str()));
+        if !every.is_empty() {
+            let mut out = split(&rest, size);
+            if out.is_empty() {
+                out.push(Vec::new());
+            }
+            for part in out.iter_mut() {
+                part.extend(every.iter().cloned());
+            }
+            return out;
+        }
+    }
+    split(items, size)
+}
+
+fn split(items: &[Item], size: usize) -> Vec<Vec<Item>> {
     // Families in the order they first appear.
     let mut order: Vec<String> = Vec::new();
     let mut members: std::collections::HashMap<String, Vec<(String, String)>> =
@@ -171,6 +213,19 @@ pub fn merge_into(from: &Path, to: &Path, top: bool) -> std::io::Result<u64> {
         if e.file_type()?.is_dir() {
             n += merge_into(&e.path(), &dest, false)?;
         } else {
+            let merged = MERGED_FILES
+                .iter()
+                .any(|x| dest.extension().is_some_and(|d| d == *x));
+            if merged && dest.is_file() {
+                let (old, new) = (
+                    std::fs::read_to_string(&dest)?,
+                    std::fs::read_to_string(e.path())?,
+                );
+                if let Some(both) = merge_xml(&old, &new) {
+                    std::fs::write(&dest, both)?;
+                    continue;
+                }
+            }
             if std::fs::rename(e.path(), &dest).is_err() {
                 std::fs::copy(e.path(), &dest)?;
             }
@@ -178,6 +233,94 @@ pub fn merge_into(from: &Path, to: &Path, top: bool) -> std::io::Result<u64> {
         }
     }
     Ok(n)
+}
+
+/// A file's head, its top-level elements (tag and text), and its tail.
+type Elements = (String, Vec<(String, String)>, String);
+
+/// A Metadata API file split into what comes before its elements, its top-level
+/// elements (tag and text), and what comes after. None when it isn't laid out
+/// the way the Metadata API writes files.
+fn elements(xml: &str) -> Option<Elements> {
+    let lines: Vec<&str> = xml.lines().collect();
+    let tag = |t: &str| -> String {
+        t.trim_start_matches('<')
+            .chars()
+            .take_while(|c| !c.is_whitespace() && *c != '>' && *c != '/')
+            .collect()
+    };
+    let root = lines.iter().position(|l| {
+        let t = l.trim_start();
+        t.starts_with('<') && !t.starts_with("<?") && !t.starts_with("<!--")
+    })?;
+    let name = tag(lines[root].trim_start());
+    let close = lines
+        .iter()
+        .rposition(|l| l.trim() == format!("</{name}>"))?;
+    if close <= root {
+        return None;
+    }
+    let mut out = Vec::new();
+    let mut i = root + 1;
+    while i < close {
+        let line = lines[i];
+        let t = line.trim_start();
+        if t.is_empty() {
+            i += 1;
+            continue;
+        }
+        if !t.starts_with('<') || t.starts_with("</") {
+            return None;
+        }
+        let el = tag(t);
+        if t.ends_with("/>") || t.contains(&format!("</{el}>")) {
+            out.push((el, line.to_owned()));
+            i += 1;
+            continue;
+        }
+        let end = format!("{}</{el}>", &line[..line.len() - t.len()]);
+        let j = (i + 1..close).find(|&j| lines[j].trim_end() == end)?;
+        out.push((el, lines[i..=j].join("\n")));
+        i = j + 1;
+    }
+    Some((lines[..=root].join("\n"), out, lines[close..].join("\n")))
+}
+
+/// One file from two retrieves of the same profile (or permission set, or
+/// translation): every element of both, once, in the order Salesforce writes
+/// them. None when either isn't laid out as expected.
+pub fn merge_xml(old: &str, new: &str) -> Option<String> {
+    let (head, a, tail) = elements(old)?;
+    let (_, b, _) = elements(new)?;
+    // Tags in Salesforce's order: the first file's, with the second's new ones
+    // after the tag they follow there.
+    let mut order: Vec<String> = Vec::new();
+    for (t, _) in &a {
+        if !order.contains(t) {
+            order.push(t.clone());
+        }
+    }
+    let mut after: Option<usize> = None;
+    for (t, _) in &b {
+        match order.iter().position(|o| o == t) {
+            Some(i) => after = Some(i),
+            None => {
+                let at = after.map_or(0, |i| i + 1);
+                order.insert(at, t.clone());
+                after = Some(at);
+            }
+        }
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut body = Vec::new();
+    for t in &order {
+        for (_, text) in a.iter().chain(b.iter()).filter(|(x, _)| x == t) {
+            if seen.insert(text.clone()) {
+                body.push(text.clone());
+            }
+        }
+    }
+    Some(format!("{head}\n{}\n{tail}\n", body.join("\n")))
 }
 
 /// An empty Salesforce project for the two commands to run in.
@@ -348,6 +491,92 @@ mod tests {
         ];
         assert_eq!(parts(&big, 2).len(), 1);
         assert!(parts(&[], 5).is_empty());
+        // Profiles go into every part when there's more than one.
+        let with_profiles = vec![
+            item("ApexClass", &["A", "B", "C"]),
+            item("Profile", &["Admin", "Standard"]),
+            item("CustomField", &["Contact.Z__c"]),
+        ];
+        let p = parts(&with_profiles, 3);
+        assert_eq!(p.len(), 2);
+        for part in &p {
+            assert!(part.contains(&item("Profile", &["Admin", "Standard"])));
+        }
+        assert_eq!(p[1][0], item("CustomField", &["Contact.Z__c"]));
+        // One part is left as it is.
+        assert_eq!(parts(&with_profiles, 10).len(), 1);
+        assert_eq!(parts(&with_profiles, 10)[0], with_profiles);
+    }
+
+    #[test]
+    fn merges_a_profile_from_two_parts() {
+        let one = r#"<?xml version="1.0" encoding="UTF-8"?>
+<Profile xmlns="http://soap.sforce.com/2006/04/metadata">
+    <classAccesses>
+        <apexClass>A</apexClass>
+        <enabled>true</enabled>
+    </classAccesses>
+    <custom>false</custom>
+    <userLicense>Salesforce</userLicense>
+    <userPermissions>
+        <enabled>true</enabled>
+        <name>ApiEnabled</name>
+    </userPermissions>
+</Profile>
+"#;
+        let two = r#"<?xml version="1.0" encoding="UTF-8"?>
+<Profile xmlns="http://soap.sforce.com/2006/04/metadata">
+    <custom>false</custom>
+    <fieldPermissions>
+        <editable>true</editable>
+        <field>Contact.Z__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <userLicense>Salesforce</userLicense>
+    <userPermissions>
+        <enabled>true</enabled>
+        <name>ApiEnabled</name>
+    </userPermissions>
+</Profile>
+"#;
+        let m = merge_xml(one, two).unwrap();
+        assert_eq!(
+            m,
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<Profile xmlns="http://soap.sforce.com/2006/04/metadata">
+    <classAccesses>
+        <apexClass>A</apexClass>
+        <enabled>true</enabled>
+    </classAccesses>
+    <custom>false</custom>
+    <fieldPermissions>
+        <editable>true</editable>
+        <field>Contact.Z__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <userLicense>Salesforce</userLicense>
+    <userPermissions>
+        <enabled>true</enabled>
+        <name>ApiEnabled</name>
+    </userPermissions>
+</Profile>
+"#
+        );
+        assert!(merge_xml("not xml", two).is_none());
+        // Through merge_into: the second part's file is merged, not replaced.
+        let dir = crate::dataio::private_dir("meta-merge").unwrap();
+        for (n, text) in [("a", one), ("b", two)] {
+            std::fs::create_dir_all(dir.join(n).join("profiles")).unwrap();
+            std::fs::write(dir.join(n).join("profiles").join("Admin.profile"), text).unwrap();
+        }
+        let out = dir.join("out");
+        merge_into(&dir.join("a"), &out, true).unwrap();
+        merge_into(&dir.join("b"), &out, true).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(out.join("profiles").join("Admin.profile")).unwrap(),
+            m
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

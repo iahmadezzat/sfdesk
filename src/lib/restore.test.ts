@@ -102,6 +102,7 @@ describe('choices', () => {
       obj('Contact', { changed: 5, fields: [{ name: 'Email', label: 'Email', count: 4 }] }),
       obj('AccountHistory', { gone: 2, canInsert: false, canUndelete: false, canUpdate: false }),
       obj('Case', { state: 'failed', gone: 1 }),
+      obj('Lead', { gone: 3, binUnknown: true }),
     ],
   });
 
@@ -111,6 +112,7 @@ describe('choices', () => {
     expect(c.Contact.putBack).toBe(false);
     expect(c.AccountHistory.putBack).toBe(false);
     expect(c.Case).toBeUndefined();
+    expect(c.Lead.putBack).toBe(false);
   });
 
   it('sends only choices that do something', () => {

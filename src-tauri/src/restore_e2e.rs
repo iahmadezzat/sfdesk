@@ -110,16 +110,23 @@ impl Org {
             )
             .await?;
         let list = out.as_array().cloned().unwrap_or_default();
-        let mut ids = Vec::new();
-        for r in list {
-            ensure!(
-                r["success"].as_bool() == Some(true),
-                "inserting {object}: {}",
-                r["errors"]
-            );
-            ids.push(r["id"].as_str().unwrap_or_default().to_owned());
-        }
-        Ok(ids)
+        // With allOrNone, the good records say they were rolled back: show every
+        // record's own errors, the one that failed among them.
+        let errors: Vec<String> = list
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| r["success"].as_bool() != Some(true))
+            .map(|(i, r)| format!("record {}: {}", i + 1, r["errors"]))
+            .collect();
+        ensure!(
+            errors.is_empty(),
+            "inserting {object}: {}",
+            errors.join("; ")
+        );
+        Ok(list
+            .iter()
+            .map(|r| r["id"].as_str().unwrap_or_default().to_owned())
+            .collect())
     }
 
     async fn apex(&self, code: &str) -> Res<()> {
@@ -376,6 +383,34 @@ async fn scenario(state: &AppState, org: &Org, stamp: &str, folder: &Path) -> Re
         }
     );
 
+    // Two Account text fields this user can write: the one rolled back, and one
+    // left changed. Field-level security hides some (Rating, in one sandbox).
+    let describe = org
+        .run(&["sobject", "describe", "--sobject", "Account"])
+        .await?;
+    let usable: Vec<String> = describe
+        .pointer("/result/fields")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|f| f["createable"] == true && f["updateable"] == true)
+        .filter_map(|f| f["name"].as_str().map(str::to_owned))
+        .collect();
+    let picks: Vec<&str> = [
+        "Phone",
+        "Fax",
+        "Website",
+        "Site",
+        "AccountNumber",
+        "Description",
+    ]
+    .into_iter()
+    .filter(|f| usable.iter().any(|u| u == f))
+    .collect();
+    ensure!(picks.len() >= 2, "Account needs two of Phone, Fax, Website, Site, AccountNumber, Description writable; has {picks:?}");
+    let (f1, f2) = (picks[0], picks[1]);
+    println!("changing Account {f1} (rolled back) and {f2} (left as changed)");
+
     // Records to play with.
     let stage = org
         .query(
@@ -390,8 +425,8 @@ async fn scenario(state: &AppState, org: &Org, stamp: &str, folder: &Path) -> Re
         .insert(
             "Account",
             vec![
-                json!({ "Name": format!("{tag} A"), "Phone": "111" }),
-                json!({ "Name": format!("{tag} B"), "Phone": "222", "Rating": "Hot" }),
+                json!({ "Name": format!("{tag} A"), f1: "111" }),
+                json!({ "Name": format!("{tag} B"), f1: "222", f2: "333" }),
             ],
         )
         .await?;
@@ -477,7 +512,7 @@ async fn scenario(state: &AppState, org: &Org, stamp: &str, folder: &Path) -> Re
     );
 
     // 2. Delete and change. C2, the attachment and the file go for good; A goes to
-    // the Recycle Bin and takes C1 and O with it; B gets a new phone and rating.
+    // the Recycle Bin and takes C1 and O with it; B gets new values in f1 and f2.
     println!("\n2. Deleting and changing records");
     let mut gone = vec![c2.as_str()];
     org.rest("DELETE", &format!("sobjects/Contact/{c2}"), &json!({}))
@@ -503,12 +538,12 @@ async fn scenario(state: &AppState, org: &Org, stamp: &str, folder: &Path) -> Re
     org.rest(
         "PATCH",
         &format!("sobjects/Account/{b}"),
-        &json!({ "Phone": "999", "Rating": "Cold" }),
+        &json!({ f1: "999", f2: "888" }),
     )
     .await?;
     tokio::time::sleep(Duration::from_secs(3)).await;
 
-    // 3. Compare and restore: put back everything, roll back only B's phone.
+    // 3. Compare and restore: put back everything, roll back only B's f1.
     println!("\n3. Compare with the org");
     let s = compare(state, org, &zip, &objects).await?;
     let acc = object(&s, "Account");
@@ -524,8 +559,8 @@ async fn scenario(state: &AppState, org: &Org, stamp: &str, folder: &Path) -> Re
         .filter_map(|f| f["name"].as_str())
         .collect();
     ensure!(
-        fields.contains(&"Phone") && fields.contains(&"Rating"),
-        "Account: Phone and Rating should differ, got {fields:?}"
+        fields.contains(&f1) && fields.contains(&f2),
+        "Account: {f1} and {f2} should differ, got {fields:?}"
     );
     let con = object(&s, "Contact");
     ensure!(num(con, "gone") >= 1, "Contact: C2 should be gone for good");
@@ -551,7 +586,7 @@ async fn scenario(state: &AppState, org: &Org, stamp: &str, folder: &Path) -> Re
 
     println!("\n4. Restore");
     let mut choices = vec![
-        choice("Account", true, true, Some(&["Phone"])),
+        choice("Account", true, true, Some(&[f1])),
         choice("Contact", true, false, None),
         choice("Opportunity", true, false, None),
     ];
@@ -577,17 +612,17 @@ async fn scenario(state: &AppState, org: &Org, stamp: &str, folder: &Path) -> Re
     ensure!(back.len() == 1, "A should be back with its old Id");
     let b_now = org
         .query(
-            &format!("SELECT Phone, Rating FROM Account WHERE Id = '{b}'"),
+            &format!("SELECT {f1}, {f2} FROM Account WHERE Id = '{b}'"),
             false,
         )
         .await?;
     ensure!(
-        b_now.first().map(|r| r["Phone"] == "222") == Some(true),
-        "B's phone should be rolled back to 222: {b_now:?}"
+        b_now.first().map(|r| r[f1] == "222") == Some(true),
+        "B's {f1} should be rolled back to 222: {b_now:?}"
     );
     ensure!(
-        b_now.first().map(|r| r["Rating"] == "Cold") == Some(true),
-        "B's rating should stay Cold: {b_now:?}"
+        b_now.first().map(|r| r[f2] == "888") == Some(true),
+        "B's {f2} should stay 888: {b_now:?}"
     );
     let cons = org
         .query(&format!("SELECT Id, LastName, AccountId, Email FROM Contact WHERE LastName LIKE '{tag} C%' ORDER BY LastName"), false)

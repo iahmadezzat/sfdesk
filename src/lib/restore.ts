@@ -40,6 +40,8 @@ export interface RestoreObject {
   added: number;
   fields: FieldCount[];
   whole: boolean;
+  /** Salesforce wouldn't list deleted records, so ones in the Recycle Bin count as gone. */
+  binUnknown?: boolean;
   canInsert: boolean;
   canUndelete: boolean;
   canUpdate: boolean;
@@ -115,12 +117,12 @@ export const deletedOf = (o: RestoreObject) => o.gone + o.bin;
 /** Whether an object's deleted records can be put back at all. */
 export const canPutBack = (o: RestoreObject) => deletedOf(o) > 0 && (o.canInsert || (o.canUndelete && o.gone === 0));
 
-/** The choices a compared restore starts with: put back what was deleted; rolling back changes is the person's call, since it undoes later edits. */
+/** The choices a compared restore starts with: put back what was deleted (unless the Recycle Bin couldn't be read, so putting back could make copies); rolling back changes is the person's call, since it undoes later edits. */
 export function defaultChoices(s: RestoreStatus): Choices {
   const out: Choices = {};
   for (const o of s.objects) {
     if (o.state !== 'compared') continue;
-    out[o.name] = { putBack: canPutBack(o), rollBack: false, fields: null };
+    out[o.name] = { putBack: canPutBack(o) && !o.binUnknown, rollBack: false, fields: null };
   }
   return out;
 }

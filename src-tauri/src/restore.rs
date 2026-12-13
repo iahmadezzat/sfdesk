@@ -108,6 +108,25 @@ impl Member {
             .and_then(|o| o.get("state").and_then(Value::as_str))
     }
 
+    /// Whether this backup copied the object whole: a full copy, or one inside a
+    /// backup of changes for an object with no change date.
+    fn whole_copy(&self, object: &str) -> bool {
+        let Some(o) = self
+            .manifest
+            .get("objects")
+            .and_then(Value::as_array)
+            .and_then(|l| {
+                l.iter()
+                    .find(|o| o.get("name").and_then(Value::as_str) == Some(object))
+            })
+        else {
+            return false;
+        };
+        let state = o.get("state").and_then(Value::as_str);
+        let since = o.get("changedSince").and_then(Value::as_str);
+        matches!(state, Some("done" | "empty")) && since.is_none_or(str::is_empty)
+    }
+
     fn records(&self, object: &str) -> u64 {
         self.manifest
             .get("objects")
@@ -143,6 +162,7 @@ pub fn chain(picked: &Path) -> R<(Vec<Member>, bool)> {
         .into_iter()
         .filter(|p| {
             p.username == past.username
+                && crate::backup_plan::same_org(p.org_id.as_deref(), past.org_id.as_deref())
                 && p.started < past.started
                 && !matches!(p.state.as_str(), "running" | "stopping")
         })
@@ -262,10 +282,12 @@ pub fn effective_rows(
     let mut header: Vec<String> = Vec::new();
     // Read the newest first, so the header is the newest backup's.
     let mut layers: Vec<HashMap<String, Option<Row>>> = Vec::new();
-    let base_ok = members
-        .first()
-        .is_some_and(|m| m.kind == "full" && matches!(m.state(object), Some("done" | "empty")));
-    for m in members.iter().skip(usize::from(base_ok)).rev() {
+    // The newest whole copy is the base: usually the full backup, but a backup of
+    // changes copies an object with no change date whole, and that replaces
+    // everything before it.
+    let base_at = members.iter().rposition(|m| m.whole_copy(object));
+    let start = base_at.map_or(0, |b| b + 1);
+    for m in members[start..].iter().rev() {
         if m.state(object) != Some("done") {
             continue;
         }
@@ -293,8 +315,8 @@ pub fn effective_rows(
         row.resize(h.len(), String::new());
         row
     };
-    if base_ok {
-        let base = &members[0];
+    let base = base_at.map(|b| &members[b]);
+    if let Some(base) = base.filter(|b| b.state(object) == Some("done")) {
         read_csv(&base.path, object, &mut header, |h, row| {
             let id = col(h, "Id").map(|i| row[i].clone()).unwrap_or_default();
             match over.remove(&id) {
@@ -313,7 +335,7 @@ pub fn effective_rows(
         let row = width(&header, row);
         each(&header, &row);
     }
-    Ok(base_ok)
+    Ok(base.is_some())
 }
 
 fn col(header: &[String], name: &str) -> Option<usize> {
@@ -481,6 +503,9 @@ pub struct ObjectStatus {
     pub fields: Vec<FieldCount>,
     /// Whether the backup had the whole object (a full copy to start from).
     pub whole: bool,
+    /// Salesforce wouldn't list deleted records (no queryAll), so Recycle Bin
+    /// records count as gone.
+    pub bin_unknown: bool,
     pub can_insert: bool,
     pub can_undelete: bool,
     pub can_update: bool,
@@ -602,6 +627,31 @@ impl Run {
 pub struct RestoreState {
     run: Option<Arc<Run>>,
     started: u64,
+    /// A comparison or a restore is starting (between its checks and its run).
+    starting: bool,
+}
+
+/// Holds the restore slot while a comparison or a restore starts, so two can't
+/// pass the checks at once. Frees it when dropped.
+struct Starting<'a>(&'a AppState);
+
+impl Drop for Starting<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut r) = restores(self.0) {
+            r.starting = false;
+        }
+    }
+}
+
+fn reserve(state: &AppState) -> R<Starting<'_>> {
+    let mut r = restores(state)?;
+    if r.starting || r.run.as_ref().is_some_and(|run| busy(&run.snapshot())) {
+        return Err(invalid(
+            "A restore is already running. Wait for it, or stop it.",
+        ));
+    }
+    r.starting = true;
+    Ok(Starting(state))
 }
 
 fn restores(state: &AppState) -> R<std::sync::MutexGuard<'_, RestoreState>> {
@@ -610,14 +660,6 @@ fn restores(state: &AppState) -> R<std::sync::MutexGuard<'_, RestoreState>> {
 
 fn busy(s: &Status) -> bool {
     matches!(s.state, "comparing" | "applying")
-}
-
-/// Whether a restore is comparing or applying.
-pub fn is_running(state: &AppState) -> bool {
-    restores(state)
-        .ok()
-        .and_then(|r| r.run.clone())
-        .is_some_and(|r| busy(&r.snapshot()))
 }
 
 // ---------------------------------------------------------------------------
@@ -682,11 +724,7 @@ pub(crate) async fn compare_start(state: &AppState, input: CompareInput) -> R<St
     if names.is_empty() {
         return Err(invalid("Pick at least one object to compare."));
     }
-    if is_running(state) {
-        return Err(invalid(
-            "A restore is already running. Wait for it, or stop it.",
-        ));
-    }
+    let _slot = reserve(state)?;
     if crate::backup::running_folder(state).is_some_and(|f| f == backup) {
         return Err(invalid("That backup is still running."));
     }
@@ -747,6 +785,7 @@ pub(crate) async fn compare_start(state: &AppState, input: CompareInput) -> R<St
                 added: 0,
                 fields: Vec::new(),
                 whole: false,
+                bin_unknown: false,
                 can_insert: false,
                 can_undelete: false,
                 can_update: false,
@@ -844,6 +883,7 @@ pub async fn restore_apply(state: State<'_, AppState>, input: ApplyInput) -> R<S
 }
 
 pub(crate) async fn apply_start(state: &AppState, input: ApplyInput) -> R<Status> {
+    let _slot = reserve(state)?;
     let run = restores(state)?
         .run
         .clone()
@@ -1177,12 +1217,22 @@ async fn compare_object(run: &Arc<Run>, members: &Arc<Vec<Member>>, name: &str, 
     std::fs::create_dir_all(&dir)?;
     let current = dir.join("now.csv");
     let mut stop = run.stop.subscribe();
+    let mut bin_unknown = false;
     if let Err(e) = export_now(run, &mut stop, name, &fields, all_rows, &current).await {
-        // Some objects don't take queryAll: the Recycle Bin can't be seen then.
-        if all_rows && !matches!(e, SfError::Cancelled) && !needs_sign_in(&e.to_string()) {
-            export_now(run, &mut stop, name, &fields, false, &current).await?;
-        } else {
+        let give_up =
+            |e: &SfError| matches!(e, SfError::Cancelled) || needs_sign_in(&e.to_string());
+        if !all_rows || give_up(&e) {
             return Err(e);
+        }
+        // A Bulk job can fail for a moment: try queryAll once more. Some objects
+        // don't take it at all; then deleted records can't be told from ones
+        // still in the Recycle Bin, and the page says so.
+        if let Err(e) = export_now(run, &mut stop, name, &fields, true, &current).await {
+            if give_up(&e) {
+                return Err(e);
+            }
+            export_now(run, &mut stop, name, &fields, false, &current).await?;
+            bin_unknown = true;
         }
     }
     let (members, obj, run2) = (members.clone(), name.to_owned(), run.clone());
@@ -1205,6 +1255,12 @@ async fn compare_object(run: &Arc<Run>, members: &Arc<Vec<Member>>, name: &str, 
         o.same = found.same;
         o.added = found.added;
         o.whole = found.whole;
+        o.bin_unknown = bin_unknown;
+        if bin_unknown && found.gone > 0 {
+            o.message = Some(
+                "Salesforce wouldn't list its deleted records, so ones still in the Recycle Bin count as gone, and putting them back inserts copies. Undelete those in Setup first.".into(),
+            );
+        }
         o.fields = found
             .fields
             .iter()
@@ -1805,22 +1861,35 @@ async fn undelete(
             ),
         };
         let mine: Vec<String> = chunk.iter().map(|(id, _)| id.clone()).collect();
-        let back = match present(run, object, &mine).await {
-            Ok(b) => b,
-            Err(SfError::Cancelled) => return,
-            Err(_) => HashSet::new(),
-        };
+        // The check is a query; one that fails is tried again before giving up.
+        let mut back = None;
+        for _ in 0..2 {
+            match present(run, object, &mine).await {
+                Ok(b) => {
+                    back = Some(b);
+                    break;
+                }
+                Err(SfError::Cancelled) => return,
+                Err(_) => tokio::time::sleep(Duration::from_secs(3)).await,
+            }
+        }
         let mut done = 0;
         let mut failed = Vec::new();
         for (id, _) in chunk {
-            if back.contains(key(id)) {
+            // Without the check, records the undelete ran on without an error count as back.
+            let unchecked = back.is_none() && problem.is_none();
+            if unchecked || back.as_ref().is_some_and(|b| b.contains(key(id))) {
                 done += 1;
                 ids.missing.remove(key(id));
                 log.push(Logged {
                     old: id.clone(),
                     new: id.clone(),
                     action: "undeleted",
-                    problem: String::new(),
+                    problem: if unchecked {
+                        "sfDesk couldn't check afterwards that it came back.".into()
+                    } else {
+                        String::new()
+                    },
                 });
             } else {
                 let m = problem
@@ -2466,7 +2535,9 @@ mod tests {
                 if !csv.is_empty() {
                     std::fs::write(root.join("data").join(format!("{o}.csv")), csv).unwrap();
                 }
-                json!({ "name": o, "state": state, "records": csv.lines().count().saturating_sub(1) })
+                // A backup of changes copies only what changed since then.
+                let since = (kind == "changes").then_some(started);
+                json!({ "name": o, "state": state, "records": csv.lines().count().saturating_sub(1), "changedSince": since })
             })
             .collect();
         std::fs::write(
@@ -2575,6 +2646,73 @@ mod tests {
         assert_eq!(n, 1);
         let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::remove_dir_all(&lone);
+    }
+
+    #[test]
+    fn a_whole_copy_in_a_backup_of_changes_starts_again() {
+        let dir = scratch("whole");
+        let full = format!("Id,Name\n{A},Acme\n{B},Beta\n{C},Gamma\n");
+        backup(
+            &dir,
+            "z backup 1",
+            "full",
+            "2026-12-10T02:00:00Z",
+            &[("Vote", "done", &full)],
+        );
+        // No change date: the backup of changes copied it whole, without C, which
+        // was deleted since. Nothing says so but its absence.
+        let whole = format!("Id,Name\n{A},Acme\n{B},Beta 2\n");
+        let last = backup(
+            &dir,
+            "z backup 2",
+            "changes",
+            "2026-12-11T02:00:00Z",
+            &[("Vote", "done", &whole)],
+        );
+        let json_path = last.join("backup.json");
+        let mut m: Value =
+            serde_json::from_str(&std::fs::read_to_string(&json_path).unwrap()).unwrap();
+        m["objects"][0]["changedSince"] = Value::Null;
+        std::fs::write(&json_path, m.to_string()).unwrap();
+        let (members, _) = chain(&last).unwrap();
+        let mut got = Vec::new();
+        assert!(effective_rows(&members, "Vote", |h, r| {
+            got.push(r[col(h, "Name").unwrap()].clone());
+        })
+        .unwrap());
+        assert_eq!(got, ["Acme", "Beta 2"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn leaves_out_backups_of_another_org() {
+        let dir = scratch("other-org");
+        let full = format!("Id,Name,IsDeleted\n{A},Acme,false\n");
+        let first = backup(
+            &dir,
+            "o backup 1",
+            "full",
+            "2026-12-10T02:00:00Z",
+            &[("Account", "done", &full)],
+        );
+        let ch = format!("Id,Name,IsDeleted\n{B},Beta,false\n");
+        let last = backup(
+            &dir,
+            "o backup 2",
+            "changes",
+            "2026-12-11T02:00:00Z",
+            &[("Account", "done", &ch)],
+        );
+        // The sandbox was refreshed in between: same username, another org.
+        let json_path = first.join("backup.json");
+        let mut m: Value =
+            serde_json::from_str(&std::fs::read_to_string(&json_path).unwrap()).unwrap();
+        m["org"]["orgId"] = json!("00D000000000009");
+        std::fs::write(&json_path, m.to_string()).unwrap();
+        let (members, whole) = chain(&last).unwrap();
+        assert!(!whole);
+        assert_eq!(members.len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     fn describe() -> Value {

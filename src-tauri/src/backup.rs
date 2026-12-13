@@ -731,6 +731,35 @@ impl Run {
 pub struct BackupState {
     run: Option<Arc<Run>>,
     started: u64,
+    /// A backup is starting (between its checks and its run).
+    starting: bool,
+}
+
+/// Holds the backup slot while a backup starts, so a click and the schedule
+/// can't both pass the checks. Frees it when dropped.
+struct Starting<'a>(&'a AppState);
+
+impl Drop for Starting<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut b) = backups(self.0) {
+            b.starting = false;
+        }
+    }
+}
+
+fn reserve(state: &AppState) -> R<Starting<'_>> {
+    let mut b = backups(state)?;
+    let busy = b
+        .run
+        .as_ref()
+        .is_some_and(|r| matches!(r.snapshot().state, "running" | "stopping"));
+    if b.starting || busy {
+        return Err(invalid(
+            "A backup is already running. Wait for it, or stop it.",
+        ));
+    }
+    b.starting = true;
+    Ok(Starting(state))
 }
 
 fn backups(state: &AppState) -> R<std::sync::MutexGuard<'_, BackupState>> {
@@ -743,6 +772,8 @@ struct Ctx {
     target: String,
     api: String,
     root: PathBuf,
+    /// The org's ID as the org reported it when the backup started.
+    org_id: Option<String>,
 }
 
 /// Runs `fut` until it finishes or the backup is stopped. Dropping it stops sf.
@@ -949,13 +980,15 @@ pub(crate) async fn start_job(
         }
         None => None,
     };
-    if is_running(state) {
-        return Err(invalid(
-            "A backup is already running. Wait for it, or stop it.",
-        ));
-    }
+    let _slot = reserve(state)?;
     let s = get_sf(state).await?;
     let api = data_api(&s, &t).await;
+    // The org's own ID, not the plan's: a refreshed sandbox keeps its usernames.
+    let org_id = crate::commands::org_class(state, &s, &t)
+        .await
+        .ok()
+        .and_then(|o| o.org_id)
+        .or_else(|| plan.org_id.clone());
 
     let name = if plan.name.trim().is_empty() {
         t.clone()
@@ -1022,7 +1055,7 @@ pub(crate) async fn start_job(
             .map(|a| a.package_info().version.to_string())
             .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_owned()),
         api: version(&api).to_owned(),
-        org_id: plan.org_id.clone(),
+        org_id: org_id.clone(),
     };
     write_manifest(&run, &info, "running");
     backups(state)?.run = Some(run.clone());
@@ -1031,6 +1064,7 @@ pub(crate) async fn start_job(
         target: t,
         api,
         root,
+        org_id,
     });
     tauri::async_runtime::spawn(run_backup(
         app.cloned(),
@@ -1104,22 +1138,42 @@ pub fn backup_stop(state: State<'_, AppState>) -> R<()> {
 /// When each object was last copied into the folder (the start of that backup,
 /// ten minutes early so nothing saved while it ran is missed), from earlier
 /// backups of `username`, folders and zips. By lowercase object name.
-pub fn last_copies(folder: &Path, username: &str) -> HashMap<String, DateTime<Utc>> {
-    let mut out: HashMap<String, DateTime<Utc>> = HashMap::new();
+pub fn last_copies(folder: &Path, username: &str, org_id: Option<&str>) -> HashMap<String, Copied> {
+    let mut out: HashMap<String, Copied> = HashMap::new();
     let Ok(entries) = std::fs::read_dir(folder) else {
         return out;
     };
     for e in entries.flatten() {
         if let Some(json) = crate::backup_zip::read_manifest(&e.path()) {
-            copies_in(&json, username, &mut out);
+            copies_in(&json, username, org_id, &mut out);
         }
     }
     out
 }
 
+/// An object an earlier backup copied: its name, and when changes since start.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Copied {
+    pub name: String,
+    pub at: DateTime<Utc>,
+}
+
 /// Adds the objects one backup.json copied whole (or found unchanged) to `out`.
-pub fn copies_in(json: &Value, username: &str, out: &mut HashMap<String, DateTime<Utc>>) {
-    let same = json.pointer("/org/username").and_then(Value::as_str) == Some(username);
+/// Only backups a restore would read count: of the same org, and full ones only
+/// when they finished (a restore starts from the newest finished full backup).
+pub fn copies_in(
+    json: &Value,
+    username: &str,
+    org_id: Option<&str>,
+    out: &mut HashMap<String, Copied>,
+) {
+    let same = json.pointer("/org/username").and_then(Value::as_str) == Some(username)
+        && crate::backup_plan::same_org(json.pointer("/org/orgId").and_then(Value::as_str), org_id);
+    let kind = json.get("kind").and_then(Value::as_str).unwrap_or("full");
+    let state = json.get("state").and_then(Value::as_str);
+    if kind == "full" && state.is_some_and(|s| s != "done") {
+        return;
+    }
     let by_sfdesk = json
         .get("createdBy")
         .and_then(Value::as_str)
@@ -1146,9 +1200,12 @@ pub fn copies_in(json: &Value, username: &str, out: &mut HashMap<String, DateTim
             Some("done" | "empty" | "unchanged")
         );
         if let (true, Some(name)) = (copied, o.get("name").and_then(Value::as_str)) {
-            let slot = out.entry(name.to_lowercase()).or_insert(at);
-            if at > *slot {
-                *slot = at;
+            let slot = out.entry(name.to_lowercase()).or_insert(Copied {
+                name: name.to_owned(),
+                at,
+            });
+            if at > slot.at {
+                slot.at = at;
             }
         }
     }
@@ -1301,15 +1358,63 @@ const FULL_EVERY: i64 = 7;
 pub fn recent_full(
     history: &[crate::backup_plan::Past],
     username: &str,
+    org_id: Option<&str>,
     now: DateTime<Utc>,
 ) -> bool {
     history.iter().any(|p| {
         p.username == username
+            && crate::backup_plan::same_org(p.org_id.as_deref(), org_id)
             && p.kind == "full"
             && p.state == "done"
             && DateTime::parse_from_rfc3339(&p.started)
                 .is_ok_and(|t| now - t.with_timezone(&Utc) < chrono::Duration::days(FULL_EVERY))
     })
+}
+
+/// What earlier backups of this org in the folder copied, when this backup can be
+/// one of changes: a full backup of it finished in the last week. None otherwise.
+async fn copies_to_build_on(
+    parent: &Path,
+    username: &str,
+    org_id: Option<String>,
+) -> R<Option<HashMap<String, Copied>>> {
+    let (folder, user) = (parent.to_path_buf(), username.to_owned());
+    tauri::async_runtime::spawn_blocking(move || {
+        // A full copy once a week keeps the chain of changes short.
+        let history = crate::backup_plan::read_history(&folder);
+        if !recent_full(&history, &user, org_id.as_deref(), Utc::now()) {
+            return None;
+        }
+        Some(last_copies(&folder, &user, org_id.as_deref()))
+    })
+    .await
+    .map_err(join_err)
+}
+
+/// For a backup of changes: objects earlier backups copied that this one would
+/// leave out because they have no records now. Their records were deleted since,
+/// and the backup of changes has to say so (IsDeleted rows), or a restore would
+/// think they were still there.
+async fn add_emptied(run: &Arc<Run>, ctx: &Arc<Ctx>, parent: &Path, plan: &Plan) -> R<()> {
+    let username = run.snapshot().username;
+    let Some(copies) = copies_to_build_on(parent, &username, ctx.org_id.clone()).await? else {
+        return Ok(());
+    };
+    let skip: HashSet<String> = plan.leave_out.iter().map(|n| n.to_lowercase()).collect();
+    run.update(|s| {
+        let have: HashSet<String> = s.objects.iter().map(|o| o.name.to_lowercase()).collect();
+        let mut extra: Vec<&Copied> = copies
+            .iter()
+            .filter(|(k, _)| !have.contains(*k) && !skip.contains(*k))
+            .map(|(_, c)| c)
+            .filter(|c| sf::check_api_name(&c.name).is_ok())
+            .collect();
+        extra.sort_by(|a, b| a.name.cmp(&b.name));
+        for c in extra {
+            s.objects.push(object_status(c.name.clone(), Some(0)));
+        }
+    });
+    Ok(())
 }
 
 /// For a backup of changes: which objects can copy only what changed (they were
@@ -1322,20 +1427,9 @@ async fn plan_changes(
     fields: &HashMap<String, Vec<String>>,
 ) -> R<()> {
     let username = run.snapshot().username;
-    let folder = parent.to_path_buf();
-    let user = username.clone();
-    let copies = tauri::async_runtime::spawn_blocking(move || last_copies(&folder, &user))
-        .await
-        .map_err(join_err)?;
-    // A full copy once a week keeps the chain of changes short.
-    let folder = parent.to_path_buf();
-    let history =
-        tauri::async_runtime::spawn_blocking(move || crate::backup_plan::read_history(&folder))
-            .await
-            .map_err(join_err)?;
-    if !recent_full(&history, &username, Utc::now()) {
+    let Some(copies) = copies_to_build_on(parent, &username, ctx.org_id.clone()).await? else {
         return Ok(());
-    }
+    };
     let mut queries = Vec::new();
     let mut since_of: HashMap<String, String> = HashMap::new();
     for o in run
@@ -1347,13 +1441,13 @@ async fn plan_changes(
         let Some(list) = fields.get(&o.name) else {
             continue;
         };
-        let Some(at) = copies.get(&o.name.to_lowercase()) else {
+        let Some(copied) = copies.get(&o.name.to_lowercase()) else {
             continue;
         };
         let Some(field) = change_field(list) else {
             continue;
         };
-        let since = soql_time(at);
+        let since = soql_time(&copied.at);
         queries.push((
             o.name.clone(),
             changes_count_soql(&o.name, field, &since),
@@ -1418,6 +1512,13 @@ async fn run_backup(
                     format!("Couldn't list the org's objects: {m}"),
                     needs_sign_in(&format!("{m} {e:?}")),
                 );
+            }
+        }
+    }
+    if plan.changes && !run.stopped() {
+        if let Err(e) = add_emptied(&run, &ctx, &parent, &plan).await {
+            if !matches!(e, SfError::Cancelled) {
+                run.halt(format!("Couldn't work out what changed: {e}"), false);
             }
         }
     }
@@ -1510,10 +1611,15 @@ async fn run_backup(
         }
     }
     if plan.zip {
-        if by_person {
+        let failed = end == "failed";
+        if by_person || failed {
             run.update(|s| {
                 s.zip.state = "skipped";
-                s.zip.message = Some("Not zipped, since you stopped the backup.".into());
+                s.zip.message = Some(if failed {
+                    "Not zipped, since the backup didn't finish.".into()
+                } else {
+                    "Not zipped, since you stopped the backup.".into()
+                });
             });
         } else {
             zip_up(&run).await;
@@ -2319,16 +2425,41 @@ mod tests {
             "started": "2026-12-12T03:00:00Z",
             "objects": [{ "name": "Case", "state": "done" }],
         });
+        // A full backup that was stopped, and one of a refreshed sandbox (same
+        // username, another org): a restore wouldn't read them, so changes can't
+        // build on them.
+        let stopped = json!({
+            "createdBy": "sfDesk 1.0.0",
+            "org": { "username": "admin@acme.com", "orgId": "00D000000000001AAA" },
+            "kind": "full",
+            "state": "stopped",
+            "started": "2026-12-12T05:00:00Z",
+            "objects": [{ "name": "Account", "state": "done" }],
+        });
+        let refreshed = json!({
+            "createdBy": "sfDesk 1.0.0",
+            "org": { "username": "admin@acme.com", "orgId": "00D000000000002AAA" },
+            "kind": "full",
+            "state": "done",
+            "started": "2026-12-12T06:00:00Z",
+            "objects": [{ "name": "Account", "state": "done" }],
+        });
         let mut out = HashMap::new();
-        for j in [&newer, &older, &other] {
-            copies_in(j, "admin@acme.com", &mut out);
+        for j in [&newer, &older, &other, &stopped, &refreshed] {
+            copies_in(j, "admin@acme.com", Some("00D000000000001"), &mut out);
         }
         let t = |s: &str| DateTime::parse_from_rfc3339(s).unwrap().with_timezone(&Utc);
+        let at = |k: &str| out.get(k).map(|c| c.at);
         // Ten minutes before the newest backup that copied it.
-        assert_eq!(out.get("account"), Some(&t("2026-12-12T01:50:00Z")));
-        assert_eq!(out.get("vote"), Some(&t("2026-12-10T01:50:00Z")));
+        assert_eq!(at("account"), Some(t("2026-12-12T01:50:00Z")));
+        assert_eq!(at("vote"), Some(t("2026-12-10T01:50:00Z")));
+        assert_eq!(out["vote"].name, "Vote");
         assert!(!out.contains_key("case"));
         assert!(!out.contains_key("contact"));
+        // Without an org ID to go by, the refreshed one counts.
+        let mut any = HashMap::new();
+        copies_in(&refreshed, "admin@acme.com", None, &mut any);
+        assert!(any.contains_key("account"));
         assert_eq!(
             soql_time(&t("2026-12-12T01:50:00Z")),
             "2026-12-12T01:50:00Z"
@@ -2351,31 +2482,43 @@ mod tests {
             files: None,
             metadata: None,
             zip_bytes: None,
+            org_id: Some("00D000000000001AAA".into()),
         };
         let now = t("2026-12-13T02:00:00Z");
+        assert!(!recent_full(
+            &[past("full", "done", "2026-12-08T02:00:00Z")],
+            "admin@acme.com",
+            Some("00D000000000009"),
+            now
+        ));
         assert!(recent_full(
             &[past("full", "done", "2026-12-08T02:00:00Z")],
             "admin@acme.com",
+            Some("00D000000000001"),
             now
         ));
         assert!(!recent_full(
             &[past("full", "done", "2026-12-05T02:00:00Z")],
             "admin@acme.com",
+            Some("00D000000000001"),
             now
         ));
         assert!(!recent_full(
             &[past("full", "stopped", "2026-12-12T02:00:00Z")],
             "admin@acme.com",
+            Some("00D000000000001"),
             now
         ));
         assert!(!recent_full(
             &[past("changes", "done", "2026-12-12T02:00:00Z")],
             "admin@acme.com",
+            Some("00D000000000001"),
             now
         ));
         assert!(!recent_full(
             &[past("full", "done", "2026-12-12T02:00:00Z")],
             "other@acme.com",
+            Some("00D000000000001"),
             now
         ));
     }

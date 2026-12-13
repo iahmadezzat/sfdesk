@@ -336,6 +336,19 @@ pub struct Past {
     pub metadata: Option<Value>,
     /// The size of the zip, when the backup is one.
     pub zip_bytes: Option<u64>,
+    /// The org's ID, when the backup knew it.
+    pub org_id: Option<String>,
+}
+
+/// Whether two org IDs name the same org; true when either is unknown. A
+/// refreshed sandbox keeps its usernames but gets a new org ID.
+pub fn same_org(a: Option<&str>, b: Option<&str>) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) if !a.is_empty() && !b.is_empty() => {
+            a.get(..15).unwrap_or(a) == b.get(..15).unwrap_or(b)
+        }
+        _ => true,
+    }
 }
 
 /// What a backup.json says, when sfDesk wrote it.
@@ -397,6 +410,11 @@ pub fn read_past(path: &Path, json: &Value) -> Option<Past> {
         metadata: json.get("metadata").filter(|v| !v.is_null()).cloned(),
         zip_bytes: (path.is_file() && is_zip(path))
             .then(|| std::fs::metadata(path).map(|m| m.len()).unwrap_or(0)),
+        org_id: org
+            .get("orgId")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned),
     })
 }
 
@@ -638,7 +656,19 @@ mod tests {
             files: None,
             metadata: None,
             zip_bytes: None,
+            org_id: None,
         }
+    }
+
+    #[test]
+    fn same_org_goes_by_the_first_15_characters() {
+        assert!(same_org(
+            Some("00D000000000001"),
+            Some("00D000000000001AAA")
+        ));
+        assert!(!same_org(Some("00D000000000001"), Some("00D000000000002")));
+        assert!(same_org(None, Some("00D000000000002")));
+        assert!(same_org(Some(""), Some("00D000000000002")));
     }
 
     #[test]
