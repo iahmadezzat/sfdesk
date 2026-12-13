@@ -421,7 +421,7 @@ async fn scenario(state: &AppState, org: &Org, stamp: &str, folder: &Path) -> Re
         .first()
         .and_then(|r| r["ApiName"].as_str().map(str::to_owned))
         .unwrap_or_else(|| "Prospecting".into());
-    let accounts = org
+    let parents = org
         .insert(
             "Account",
             vec![
@@ -430,7 +430,7 @@ async fn scenario(state: &AppState, org: &Org, stamp: &str, folder: &Path) -> Re
             ],
         )
         .await?;
-    let (a, b) = (accounts[0].clone(), accounts[1].clone());
+    let (a, b) = (parents[0].clone(), parents[1].clone());
     let contacts = org
         .insert(
             "Contact",
