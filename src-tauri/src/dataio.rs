@@ -1697,7 +1697,7 @@ fn set_aside_table(p: &Prepared) -> (Vec<String>, Vec<Vec<String>>) {
 // ---------------------------------------------------------------------------
 
 /// The body of `sf api request rest` output, or the error Salesforce answered with.
-fn rest_body(raw: &RawRun) -> R<Value> {
+pub(crate) fn rest_body(raw: &RawRun) -> R<Value> {
     let result = raw.json.as_ref().and_then(|j| j.get("result"));
     let parse = |v: Value| match v {
         Value::String(s) => serde_json::from_str(&s).unwrap_or(Value::String(s)),
@@ -1835,7 +1835,7 @@ impl Drop for JobFiles {
 }
 
 /// A folder only this user can read, in the temporary folder.
-fn private_dir(prefix: &str) -> R<PathBuf> {
+pub(crate) fn private_dir(prefix: &str) -> R<PathBuf> {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())

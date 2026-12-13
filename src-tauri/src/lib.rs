@@ -1,4 +1,7 @@
 mod analyzer;
+mod backup;
+mod backup_meta;
+mod backup_plan;
 mod chrome;
 mod commands;
 mod dataio;
@@ -63,10 +66,13 @@ pub fn run() {
                 analyzer_rules_cancel: std::sync::Mutex::new(None),
                 analyzer_reports: std::sync::Mutex::new(Vec::new()),
                 data: std::sync::Mutex::new(Default::default()),
+                backup: std::sync::Mutex::new(Default::default()),
                 deploy: std::sync::Mutex::new(Default::default()),
                 compare_cancel: std::sync::Mutex::new(None),
                 retrieve_cancel: std::sync::Mutex::new(None),
             });
+            // Scheduled backups run while the app is open.
+            backup_plan::start_clock(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -188,6 +194,17 @@ pub fn run() {
             dataio::data_results_save,
             dataio::data_export_start,
             dataio::data_export_finish,
+            backup::backup_objects,
+            backup::backup_count,
+            backup::backup_start,
+            backup::backup_status,
+            backup::backup_stop,
+            backup_plan::backup_plan_get,
+            backup_plan::backup_plan_set,
+            backup_plan::backup_history,
+            backup_plan::backup_manifest,
+            backup_plan::backup_reveal,
+            backup_plan::backup_delete,
             deploy::deploy_inventory,
             deploy::deploy_ignore_file,
             deploy::deploy_source_read,

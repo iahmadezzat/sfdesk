@@ -1396,7 +1396,7 @@ pub fn not_found(problem: &str) -> Option<(String, String)> {
 }
 
 /// The problems a retrieve reports, from `messages` (one object or a list).
-fn retrieve_messages(r: &Value) -> Vec<String> {
+pub(crate) fn retrieve_messages(r: &Value) -> Vec<String> {
     let m = r.get("messages");
     let list: Vec<&Value> = match m {
         Some(Value::Array(a)) => a.iter().collect(),
@@ -1423,7 +1423,7 @@ fn picked(items: &[Item], kind: &str, name: &str) -> bool {
 }
 
 /// The folder in `md` that holds the retrieved package.xml.
-fn mdapi_root(md: &Path) -> Option<PathBuf> {
+pub(crate) fn mdapi_root(md: &Path) -> Option<PathBuf> {
     let mut stack = vec![(md.to_path_buf(), 0u8)];
     while let Some((d, depth)) = stack.pop() {
         if d.join("package.xml").is_file() {

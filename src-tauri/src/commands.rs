@@ -47,6 +47,8 @@ pub struct AppState {
     pub analyzer_reports: std::sync::Mutex<Vec<PathBuf>>,
     /// The Import & Export page's file, checked upload, job results and exports.
     pub data: std::sync::Mutex<crate::dataio::DataState>,
+    /// The Backup page's running backup, or the last one.
+    pub backup: std::sync::Mutex<crate::backup::BackupState>,
     /// The Deploy & Retrieve page's comparison with the org, until it closes.
     pub deploy: std::sync::Mutex<crate::deploy::DeployState>,
     /// Stops a comparison's retrieve, or a retrieve into the project.
