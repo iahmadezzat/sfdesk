@@ -1,4 +1,8 @@
 mod analyzer;
+mod backup;
+mod backup_meta;
+mod backup_plan;
+mod backup_zip;
 mod chrome;
 mod commands;
 mod dataio;
@@ -16,6 +20,9 @@ mod packages;
 mod pools;
 mod records;
 mod relaunch;
+mod restore;
+#[cfg(test)]
+mod restore_e2e;
 mod sandboxes;
 mod settings;
 mod sf;
@@ -47,26 +54,9 @@ pub fn run() {
             if settings.app_icon != icon::DEFAULT {
                 icon::apply(app.handle(), &settings.app_icon);
             }
-            app.manage(AppState {
-                sf: tokio::sync::Mutex::new(None),
-                settings: std::sync::Mutex::new(settings),
-                dir,
-                login_cancel: std::sync::Mutex::new(None),
-                scratch_cancel: std::sync::Mutex::new(None),
-                query_cancel: std::sync::Mutex::new(None),
-                graphql_cancel: std::sync::Mutex::new(None),
-                apex_cancel: std::sync::Mutex::new(None),
-                last_saved: std::sync::Mutex::new(None),
-                import: std::sync::Mutex::new(Vec::new()),
-                org_classes: std::sync::Mutex::new(Default::default()),
-                analyzer_cancel: std::sync::Mutex::new(None),
-                analyzer_rules_cancel: std::sync::Mutex::new(None),
-                analyzer_reports: std::sync::Mutex::new(Vec::new()),
-                data: std::sync::Mutex::new(Default::default()),
-                deploy: std::sync::Mutex::new(Default::default()),
-                compare_cancel: std::sync::Mutex::new(None),
-                retrieve_cancel: std::sync::Mutex::new(None),
-            });
+            app.manage(AppState::new(dir, settings));
+            // Scheduled backups run while the app is open.
+            backup_plan::start_clock(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -188,6 +178,24 @@ pub fn run() {
             dataio::data_results_save,
             dataio::data_export_start,
             dataio::data_export_finish,
+            backup::backup_objects,
+            backup::backup_count,
+            backup::backup_start,
+            backup::backup_status,
+            backup::backup_stop,
+            backup_plan::backup_plan_get,
+            backup_plan::backup_plan_set,
+            backup_plan::backup_history,
+            backup_plan::backup_manifest,
+            backup_plan::backup_reveal,
+            backup_plan::backup_delete,
+            restore::restore_source,
+            restore::restore_compare,
+            restore::restore_status,
+            restore::restore_stop,
+            restore::restore_clear,
+            restore::restore_apply,
+            restore::restore_reveal,
             deploy::deploy_inventory,
             deploy::deploy_ignore_file,
             deploy::deploy_source_read,

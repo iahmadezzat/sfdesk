@@ -1007,16 +1007,7 @@ struct WorkDir(PathBuf);
 
 impl WorkDir {
     fn new() -> R<Self> {
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or_default();
-        let dir =
-            std::env::temp_dir().join(format!("sfdesk-analyzer-{}-{nanos}", std::process::id()));
-        let mut b = std::fs::DirBuilder::new();
-        #[cfg(unix)]
-        std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o700);
-        b.create(&dir)?;
+        let dir = crate::commands::private_temp_dir("analyzer")?;
         if dir.to_string_lossy().contains(',') {
             return Err(bad(
                 "Code Analyzer can't write to a temporary folder whose path has a comma.",

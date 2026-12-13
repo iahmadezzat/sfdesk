@@ -12,6 +12,8 @@ import type { ConfigInput, Project, ReportKind } from './analyzer';
 import type { CheckResult, ExportInput, FileInfo, Plan, SaveWhich } from './dataio';
 import type { Direction, Item } from './deploy';
 import type { UserShow } from './users';
+import type { BackupPick, BackupPlan, BackupStatus } from './backup';
+import type { RestoreChoice, RestoreStatus } from './restore';
 
 export type SaveKind = 'csv' | 'json' | 'log' | 'svg';
 
@@ -260,6 +262,41 @@ export interface Backend {
   dataExportStart(input: ExportInput): Promise<Ran>;
   /** Downloads a finished export and saves it in Downloads. Result: ExportSaved. */
   dataExportFinish(id: string): Promise<Ran>;
+
+  /** The objects a backup can copy. Result: {objects: [{name, label, custom}]}. */
+  backupObjects(target: string): Promise<Ran>;
+  /** Counts the records of up to 25 objects in one request. Result: {counts: [{name, count, problem}]}. */
+  backupCount(target: string, names: string[]): Promise<Ran>;
+  /** Starts a backup into a new folder inside the plan's folder. Without `objects` the core lists and counts them itself. Result: the BackupStatus. */
+  backupStart(target: string, plan: BackupPlan, objects: BackupPick[] | null): Promise<Ran>;
+  /** The running backup, or the last one; null before the first. */
+  backupStatus(): Promise<BackupStatus | null>;
+  /** Stops the running backup. What it copied stays. */
+  backupStop(): Promise<void>;
+  /** A connection's plan: folder, objects left out, files, metadata, changes only, schedule, how many to keep. */
+  backupPlanGet(target: string): Promise<BackupPlan>;
+  backupPlanSet(target: string, plan: BackupPlan): Promise<BackupPlan>;
+  /** The backups sfDesk made in a folder, newest first. */
+  backupHistory(folder: string): Promise<unknown[]>;
+  /** One backup's backup.json. */
+  backupManifest(path: string): Promise<unknown>;
+  /** Shows a backup's folder in Finder or File Explorer. */
+  backupReveal(path: string): Promise<void>;
+  /** Deletes a backup's folder (only one sfDesk made, and not one being written). */
+  backupDelete(path: string): Promise<void>;
+  /** What a backup holds for a restore: the backups it reads and their objects. */
+  restoreSource(path: string): Promise<unknown>;
+  /** Starts comparing a backup's objects with an org (only reads). Result: the RestoreStatus. */
+  restoreCompare(input: { target: string; targetName: string; backup: string; objects: string[] }): Promise<RestoreStatus>;
+  /** The restore comparing or applying, or the last one; null when there's none. */
+  restoreStatus(): Promise<RestoreStatus | null>;
+  restoreStop(): Promise<void>;
+  /** Puts the last restore away. */
+  restoreClear(): Promise<void>;
+  /** Writes what was compared back into the org, as chosen. Production asks first (SfError kind production). */
+  restoreApply(input: { id: number; choices: RestoreChoice[]; confirmed: string | null }): Promise<RestoreStatus>;
+  /** Shows the restore's log folder in Finder or File Explorer. */
+  restoreReveal(): Promise<void>;
 
   /** Every component in the project's package folders. Result: {items, packageDirs}. */
   deployInventory(project: string): Promise<Ran>;
@@ -628,6 +665,24 @@ async function tauriBackend(): Promise<Backend> {
     dataResultsSave: (which, format, name, check) => invoke('data_results_save', { which, format, name, check: check ?? null }),
     dataExportStart: (input) => invoke('data_export_start', { input }),
     dataExportFinish: (id) => invoke('data_export_finish', { id }),
+    backupObjects: (target) => invoke('backup_objects', { target }),
+    backupCount: (target, names) => invoke('backup_count', { target, names }),
+    backupStart: (target, plan, objects) => invoke('backup_start', { input: { target, plan, objects } }),
+    backupStatus: () => invoke('backup_status'),
+    backupStop: () => invoke('backup_stop'),
+    backupPlanGet: (target) => invoke('backup_plan_get', { target }),
+    backupPlanSet: (target, plan) => invoke('backup_plan_set', { target, plan }),
+    backupHistory: (folder) => invoke('backup_history', { folder }),
+    backupManifest: (path) => invoke('backup_manifest', { path }),
+    backupReveal: (path) => invoke('backup_reveal', { path }),
+    backupDelete: (path) => invoke('backup_delete', { path }),
+    restoreSource: (path) => invoke('restore_source', { path }),
+    restoreCompare: (input) => invoke('restore_compare', { input }),
+    restoreStatus: () => invoke('restore_status'),
+    restoreStop: () => invoke('restore_stop'),
+    restoreClear: () => invoke('restore_clear'),
+    restoreApply: (input) => invoke('restore_apply', { input }),
+    restoreReveal: () => invoke('restore_reveal'),
     deployInventory: (project) => invoke('deploy_inventory', { project }),
     deployIgnoreFile: (project, file) => invoke('deploy_ignore_file', { project, file }),
     deploySourceRead: (project, kind, name) => invoke('deploy_source_read', { project, kind, name }),

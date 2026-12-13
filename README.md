@@ -6,7 +6,7 @@
 
 <p align="center">
   A free, open-source desktop app for the Salesforce CLI, on macOS and Windows.<br>
-  Work with your orgs, data, Apex, logs, jobs, deployments, packages, sandboxes and users using buttons instead of commands.
+  Work with your orgs, data, Apex, logs, jobs, deployments, packages, sandboxes, users and backups using buttons instead of commands.
 </p>
 
 <p align="center">
@@ -24,7 +24,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/github/license/iahmadezzat/sfdesk" alt="License: Apache 2.0"></a>
 </p>
 
-sfDesk is a GUI for the Salesforce CLI (`sf`, the tool that used to be called SFDX). It's for Salesforce admins, developers and release managers who would rather click than remember commands and flags. Sign in to your production orgs, sandboxes, scratch orgs and Developer Edition orgs once, then run SOQL queries, load CSV and Excel files, run anonymous Apex and Apex tests, read debug logs, keep an eye on scheduled and batch Apex jobs, compare and deploy metadata, scan code with Code Analyzer, build packages, create and refresh sandboxes, and look after users and their permission sets, without leaving the app.
+sfDesk is a GUI for the Salesforce CLI (`sf`, the tool that used to be called SFDX). It's for Salesforce admins, developers and release managers who would rather click than remember commands and flags. Sign in to your production orgs, sandboxes, scratch orgs and Developer Edition orgs once, then run SOQL queries, load CSV and Excel files, run anonymous Apex and Apex tests, read debug logs, keep an eye on scheduled and batch Apex jobs, compare and deploy metadata, scan code with Code Analyzer, build packages, create and refresh sandboxes, look after users and their permission sets, and back up an org's data, files and metadata on a schedule, without leaving the app.
 
 > sfDesk is a community project. It is not made by, endorsed by or affiliated with Salesforce.
 
@@ -82,6 +82,7 @@ sfDesk shows every Salesforce org your computer is signed in to, and gives you a
 | **Packages** | Build, release and install package versions | |
 | **Sandboxes** | Create, clone, refresh and delete sandboxes, and follow each copy | |
 | **Users** | Find a user, edit their fields, reset their password, freeze them, log in as them and manage their permission sets | |
+| **Backup** | Back up an org's records, and if you like its files and metadata, to a folder, now or every day or week, and put deleted or changed records back from a backup | |
 | **Org Info** | Check security health, limits, storage, licenses and installed packages, or compare two orgs | |
 
 Shortcuts are shown for macOS. On Windows, use Ctrl for ⌘, Alt for ⌥ and Enter for ↵. Page shortcuts follow the pages you show: ⌘1 to ⌘9, then ⌘0 for the tenth.
@@ -194,6 +195,25 @@ You need a production org with sandbox licenses, and the Manage Sandboxes permis
 - **Logins** lists their last 20 login attempts, with the result, app, browser and IP address.
 
 Every change asks first. On production, sfDesk checks with the org itself and says so before anything changes, as it does for Apex.
+
+### Backup
+
+- **Back up every record** of the active connection to a folder you choose. Each backup gets a folder of its own, with a CSV file for each object, exported with the Bulk API. sfDesk counts each object's records first, backs up everything that has some, and lets you leave out any object. Objects added to the org later are picked up by themselves.
+- **Files are opt-in.** Turn them on to download attachments, documents and the latest version of every Salesforce File, with a list that says which record each belongs to. They're off unless you ask, since they can take hours and a lot of disk space.
+- **Metadata too, if you like:** objects, fields, flows, Apex, layouts, profiles and the rest, retrieved with the Metadata API in a format you can deploy back.
+- **Every day or every week** at a time you pick, while sfDesk is open (even in the background). A backup missed while it was closed runs when it opens, and a system notification says how it went.
+- **Copy only what changed.** After a full backup, the next ones copy just the records created, changed or deleted since, which takes minutes instead of hours. A full backup is made again once a week.
+- **Keep the newest 3, 7, 14, 30 or 90** backups, or all of them. Older ones are deleted after a backup finishes, but the newest full backup and everything after it always stay.
+- **Zip each backup** into one `.zip` file if you like. Records shrink a lot zipped. History, comparing, copying only what changed and keeping the newest few all work the same with zipped backups.
+- **History** lists the backups in the folder with their size, records and how long they took. Open one to see what it copied object by object, or how many records each object gained or lost since the full backup before it.
+- **Follow a backup** from any page, and stop it when you like: what it copied so far stays. Objects Salesforce refuses, and files that wouldn't download, are listed with the reason.
+- **Restore** from any backup in History. Pick the org (the one backed up, or a sandbox copied from it) and the objects, and sfDesk compares the backup with the org first, only reading: how many records were deleted since, how many are still in the Recycle Bin, and how many changed, field by field. Then tick what to do per object:
+  - **Put back** deleted records: ones still in the Recycle Bin are undeleted with their Ids; the rest are inserted again, parents first, with lookups pointed at the new records and their attachments and files attached again. They keep their Created By and Created Date when your user may set audit fields (Setup › User Interface › “Set Audit Fields upon Record Creation”, plus that permission); otherwise they show you and the restore's date.
+  - **Roll back** changed records to the backup's values, in every field that differs or only the fields you pick.
+
+  A backup of changes is restored together with the full backup before it. Production asks first. Each restore writes a log next to the backup: a CSV per object with every record's old Id, new Id and what happened.
+
+Backups only read from the org; only a restore you confirm writes to it. Each backup has a `backup.json` describing what it holds, so it explains itself later.
 
 ### Org Info
 
@@ -349,6 +369,14 @@ Open **Users** and pick someone to see their permission sets, recent logins and 
   <img src="docs/screenshots/users-macos.webp" width="900" alt="The Users page in dark mode on macOS: a list of users with their last login, one locked out and one frozen, and Maya Chen picked, with her profile, role, license and five permission sets, one of them a group, and buttons to edit her, log in as her, reset her password or freeze her. The tabs above the list show 18 active, 1 frozen, 1 inactive and 19 users in all.">
 </p>
 
+### Back up an org
+
+Open **Backup**, choose a folder and press **Back up now**. sfDesk counts each object's records first, so you see what will be copied and can leave anything out. Turn on files or metadata if you want them, and pick **Every day** or **Every week** to keep it going. **History** shows every backup in the folder, and a backup's details compare it with the full one before it. To get records back, pick **Restore…** in a backup's menu, choose the org and objects, and press **Compare**: sfDesk shows what was deleted or changed since, and you tick what to put back or roll back.
+
+<p align="center">
+  <img src="docs/screenshots/backup-macos.webp" width="900" alt="The History tab of the Backup page on macOS: a week of daily 02:00 backups of a production org in one folder. Full backups of 2.3 million records, about 1.3 GB, alternate with backups of changes of about 23,000 records each; one finished with problems and one was stopped. Cards above show the last backup, the last full backup, the next one tomorrow at 02:00 and 3.62 GB in the folder.">
+</p>
+
 ### Check an org's health
 
 Open **Org Info** and choose **Health Check**. You get Salesforce's own score and the settings that fall short, with what sfDesk finds on top, worst first. Each finding lists the people, code or jobs behind it, and **Open in Setup** takes you to Salesforce's Health Check to fix settings.
@@ -390,7 +418,7 @@ See [SECURITY.md](SECURITY.md) for details and how to report a problem.
 <!-- faq:start -->
 ### What is sfDesk?
 
-A desktop app for the Salesforce CLI (`sf`). Each page runs real `sf` commands for you, so you can work with orgs, SOQL, data loads, Apex, debug logs, Apex jobs, deployments, Code Analyzer, packages, sandboxes and users without typing them.
+A desktop app for the Salesforce CLI (`sf`). Each page runs real `sf` commands for you, so you can work with orgs, SOQL, data loads, Apex, debug logs, Apex jobs, deployments, Code Analyzer, packages, sandboxes, users and backups without typing them.
 
 ### Is sfDesk free?
 
@@ -414,7 +442,7 @@ Yes. Deploy & Retrieve, Code Analyzer and Packages work on a Salesforce DX proje
 
 ### Is it safe to use with a production org?
 
-sfDesk stores no passwords or tokens: the Salesforce CLI keeps your sign-ins, as it does in a terminal. Queries only read, unless you tick records and confirm a delete. Production orgs ask before the first Apex run, before a record edit is saved, before a deploy, and before aborting jobs or changing a user. Refreshing or deleting a sandbox asks you to type its name first. [SECURITY.md](SECURITY.md) has the details.
+sfDesk stores no passwords or tokens: the Salesforce CLI keeps your sign-ins, as it does in a terminal. Queries and backups only read, unless you tick records and confirm a delete. Production orgs ask before the first Apex run, before a record edit is saved, before a deploy, before a restore, and before aborting jobs or changing a user. Refreshing or deleting a sandbox asks you to type its name first. [SECURITY.md](SECURITY.md) has the details.
 
 ### Does it send my data anywhere?
 
@@ -423,6 +451,10 @@ No. Your data goes between your computer and Salesforce, through the CLI. The on
 ### How is it different from Workbench, Salesforce Inspector or the VS Code extensions?
 
 Workbench and Salesforce Inspector work in a browser session for one org, and the Salesforce Extensions for VS Code live inside an editor. sfDesk is a desktop app on top of the Salesforce CLI: every org you're signed in to is in one list, and one window covers queries, data loads, Apex, logs, jobs, deployments, Code Analyzer, packages, sandboxes and users. It works next to any editor, or none.
+
+### Can sfDesk back up my org?
+
+Yes. The Backup page copies every record of an org to a folder on your computer as CSV files, with the Bulk API, and can add attachments and files and the org's metadata. It can run every day or week while sfDesk is open, copy only what changed since the last backup, and keep only the newest few. It restores too: it compares a backup with the org, then puts back deleted records (undeleting them, or inserting them again with their files and lookups) and rolls changed ones back to the backup's values, as you pick. The metadata folder deploys back with Deploy & Retrieve or `sf project deploy start --metadata-dir`.
 
 ### Is there a Linux version?
 
@@ -520,6 +552,9 @@ cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings &
 | `src-tauri/src/packages.rs` | Packages, versions, builds, releases and installs from a Dev Hub |
 | `src-tauri/src/sandboxes.rs` | A production org's sandboxes and their copies: creating, cloning, refreshing, activating, signing in and deleting |
 | `src-tauri/src/users.rs` | Users: finding and counting them, permission set assignments, freezing, password resets and logging in as them |
+| `src-tauri/src/backup.rs` | Backups: counting records, Bulk API exports, file downloads, backups of changes and `backup.json` |
+| `src-tauri/src/backup_plan.rs`, `backup_meta.rs`, `backup_zip.rs` | Each connection's backup plan and schedule, history and retention, the metadata part of a backup, and zipped backups |
+| `src-tauri/src/restore.rs` | Restoring from a backup: comparing it with the org, undeleting, inserting again with new Ids, re-pointing lookups, rolling back fields, and the log |
 | `src-tauri/src/orginfo.rs` | Org details, limits, licenses, installed packages and Digital Wallet |
 | `src-tauri/src/health.rs` | The Health Check: Salesforce's score and settings, and the checks sfDesk adds |
 | `src-tauri/src/records.rs` | Deleting the records picked in query results |
