@@ -41,6 +41,8 @@ import { CloseButton, IconButton, PrimaryButton, SecondaryButton, Spinner } from
 const LIST_POLL_MS = 5000;
 /** And while none does, so one started from sf, an IDE or a change set shows up. */
 const LIST_IDLE_MS = 15_000;
+/** Switching tabs reads the list again when it's older than this. */
+const FRESH_MS = 5000;
 const DETAIL_POLL_MS = 3000;
 const RETRY_MAX_MS = 30_000;
 
@@ -323,11 +325,20 @@ export function DeployStatusView({ org, visible, refreshKey, focus, onRunning }:
     load(true);
   });
 
-  const shown = useMemo(() => {
-    const base = list ? filterHistory(orderHistory(list), filter) : [];
-    const q = search.trim().toLowerCase();
-    return q ? base.filter((r) => `${deployKind(r)} ${r.createdBy ?? ''} ${r.id} ${deployStatusText(r.status, r.checkOnly)}`.toLowerCase().includes(q)) : base;
-  }, [list, filter, search]);
+  const shown = useMemo(() => (list ? inTab(list, filter, search) : []), [list, filter, search]);
+
+  // Another tab shows the list as it is now: it's read again unless it was just
+  // read. The open deployment closes when the new tab doesn't list it, and stays
+  // open when it does.
+  const pickFilter = (next: HistoryFilter) => {
+    if (next === filter) return;
+    setFilter(next);
+    if (picked && list && !inTab(list, next, search).some((r) => r.id === picked)) {
+      setPicked(null);
+      setDetailOnly(false);
+    }
+    if (rows && rows.org === who && Date.now() - rows.at >= FRESH_MS && !loading) load(true);
+  };
 
   // While something runs or waits, the list is in groups: running, waiting, finished.
   const groups = useMemo(() => {
@@ -349,7 +360,7 @@ export function DeployStatusView({ org, visible, refreshKey, focus, onRunning }:
       <Tabs<HistoryFilter>
         label="Show"
         value={filter}
-        onChange={setFilter}
+        onChange={pickFilter}
         items={[
           { key: 'all', label: 'All', count: list?.length },
           { key: 'running', label: 'In progress', count: counts.running },
@@ -519,6 +530,13 @@ export function DeployStatusView({ org, visible, refreshKey, focus, onRunning }:
       </div>
     </div>
   );
+}
+
+/** The deployments a tab lists, in order, that match the search. */
+function inTab(list: DeployRow[], filter: HistoryFilter, search: string): DeployRow[] {
+  const base = filterHistory(orderHistory(list), filter);
+  const q = search.trim().toLowerCase();
+  return q ? base.filter((r) => `${deployKind(r)} ${r.createdBy ?? ''} ${r.id} ${deployStatusText(r.status, r.checkOnly)}`.toLowerCase().includes(q)) : base;
 }
 
 const STAGES: DeployStage[] = ['running', 'waiting', 'finished'];
