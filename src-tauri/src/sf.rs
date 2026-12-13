@@ -592,18 +592,30 @@ fn push_double_quoted(s: &mut String, a: &str) {
 // Validation of values that come from the UI
 // ---------------------------------------------------------------------------
 
-/// Aliases: letters, digits, dot, dash and underscore, not starting with a dash.
+/// Spaces may go inside a connection name but not at either end. sf takes
+/// aliases with spaces (`sf alias set` only warns), and people make them in
+/// Terminal or VS Code, like "Acme UAT". A name always reaches sf as one
+/// argument of its own, never through a shell, and on Windows Rust quotes it
+/// for sf.cmd, so a space can't split it into two.
+fn spaces_inside(v: &str) -> bool {
+    !v.starts_with(' ') && !v.ends_with(' ')
+}
+
+/// Aliases: letters, digits, dot, dash, underscore and spaces inside, not
+/// starting with a dash.
 pub fn check_alias(a: &str) -> Result<String, SfError> {
     let ok = !a.is_empty()
         && a.len() <= 80
         && !a.starts_with('-')
+        && spaces_inside(a)
         && a.chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'));
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | ' '));
     if ok {
         Ok(a.to_owned())
     } else {
         Err(SfError::Invalid(
-            "Use only letters, numbers, dots, dashes and underscores in a connection name.".into(),
+            "Use only letters, numbers, spaces, dots, dashes and underscores in a connection name."
+                .into(),
         ))
     }
 }
@@ -613,8 +625,9 @@ pub fn check_target(t: &str) -> Result<String, SfError> {
     let ok = !t.is_empty()
         && t.len() <= 255
         && !t.starts_with('-')
+        && spaces_inside(t)
         && t.chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '@' | '+'));
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '@' | '+' | ' '));
     if ok {
         Ok(t.to_owned())
     } else {
@@ -1259,9 +1272,18 @@ mod tests {
         assert!(check_alias("acme.uat_2").is_ok());
         assert!(check_alias("").is_err());
         assert!(check_alias("-rf").is_err());
-        assert!(check_alias("a b").is_err());
         assert!(check_alias("x&calc").is_err());
         assert!(check_alias("x%PATH%").is_err());
+        // Spaces inside a name, like ones made in Terminal or VS Code.
+        assert!(check_alias("MMHD XP").is_ok());
+        assert!(check_alias("Acme  UAT 2").is_ok());
+        assert!(check_alias(" acme").is_err());
+        assert!(check_alias("acme ").is_err());
+        assert!(check_alias(" ").is_err());
+        assert!(check_alias("- rf").is_err());
+        assert!(check_alias("a\tb").is_err());
+        assert!(check_alias("a\nb").is_err());
+        assert!(check_alias("a b&calc").is_err());
     }
 
     #[test]
@@ -1270,6 +1292,26 @@ mod tests {
         assert!(check_target("--json").is_err());
         assert!(check_target("a|b").is_err());
         assert!(check_target("a\"b").is_err());
+        assert!(check_target("MMHD XP").is_ok());
+        assert!(check_target(" MMHD XP").is_err());
+        assert!(check_target("MMHD XP ").is_err());
+        assert!(check_target("- -json").is_err());
+        assert!(check_target("a\tb").is_err());
+        assert!(check_target("a b|c").is_err());
+        assert!(check_target("a b\"c").is_err());
+    }
+
+    /// A name with a space reaches sf as one argument, and the shown command
+    /// quotes it so a pasted copy does too.
+    #[test]
+    fn shows_spaced_names_quoted() {
+        let a: Vec<String> = ["org", "open", "--target-org", "MMHD XP"]
+            .map(String::from)
+            .to_vec();
+        assert_eq!(
+            display_command("sf", &a),
+            "sf org open --target-org \"MMHD XP\""
+        );
     }
 
     #[test]

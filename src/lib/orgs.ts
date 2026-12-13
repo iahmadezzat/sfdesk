@@ -2,6 +2,7 @@
 // Pure functions only, so they are easy to test.
 
 import { rankEntries } from './palette';
+import { shellArg } from './shell';
 import type { Kind, Org, Settings, StatusKey } from './types';
 
 export const DAY = 24 * 60 * 60 * 1000;
@@ -378,5 +379,5 @@ export const OPEN_PATH: Record<OpenPage, string> = {
 
 /** The `sf org open` command shown for opening a connection's page. */
 export function openCommand(target: string, page: OpenPage = 'home', priv = false): string {
-  return `sf org open --target-org ${target} --path ${OPEN_PATH[page]}${priv ? ' --private' : ''}`;
+  return `sf org open --target-org ${shellArg(target)} --path ${OPEN_PATH[page]}${priv ? ' --private' : ''}`;
 }

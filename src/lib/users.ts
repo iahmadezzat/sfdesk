@@ -3,6 +3,7 @@
 // shown for them. The Rust side is src-tauri/src/users.rs.
 
 import { parseSfTime } from './orginfo';
+import { shellArg } from './shell';
 import type { Org } from './types';
 
 /** Which users the list shows. */
@@ -389,15 +390,15 @@ export function friendlyError(message: string): string {
  * is where the connection's REST requests go, like services/data/v68.0.
  */
 export const usersCmd = {
-  counts: (target: string) => `sf data query --query "SELECT IsActive, COUNT(Id) n FROM User GROUP BY IsActive" --target-org ${target} --json`,
-  search: (target: string) => `sf data query --query "SELECT Id, Name, Username, Email, IsActive, Profile.Name, … FROM User WHERE … ORDER BY Name LIMIT 200" --target-org ${target} --json`,
-  detail: (target: string, id: string) => `sf data query --query "SELECT Id, Name, Username, Email, Profile.Name, UserRole.Name, … FROM User WHERE Id = '${id}'" --target-org ${target} --json`,
-  permsets: (target: string) => `sf data query --query "SELECT Id, Name, Label, NamespacePrefix, Description FROM PermissionSet WHERE IsOwnedByProfile = false AND PermissionSetGroupId = null ORDER BY Label LIMIT 2000" --target-org ${target} --json`,
-  assign: (target: string, api: string) => `sf api request rest ${api}/composite/sobjects --method POST --body @assignments.json --target-org ${target} --json`,
-  remove: (target: string, api: string, ids: string[]) => `sf api request rest "${api}/composite/sobjects?ids=${ids.join(',')}&allOrNone=false" --method DELETE --body @empty.txt --target-org ${target} --json`,
+  counts: (target: string) => `sf data query --query "SELECT IsActive, COUNT(Id) n FROM User GROUP BY IsActive" --target-org ${shellArg(target)} --json`,
+  search: (target: string) => `sf data query --query "SELECT Id, Name, Username, Email, IsActive, Profile.Name, … FROM User WHERE … ORDER BY Name LIMIT 200" --target-org ${shellArg(target)} --json`,
+  detail: (target: string, id: string) => `sf data query --query "SELECT Id, Name, Username, Email, Profile.Name, UserRole.Name, … FROM User WHERE Id = '${id}'" --target-org ${shellArg(target)} --json`,
+  permsets: (target: string) => `sf data query --query "SELECT Id, Name, Label, NamespacePrefix, Description FROM PermissionSet WHERE IsOwnedByProfile = false AND PermissionSetGroupId = null ORDER BY Label LIMIT 2000" --target-org ${shellArg(target)} --json`,
+  assign: (target: string, api: string) => `sf api request rest ${api}/composite/sobjects --method POST --body @assignments.json --target-org ${shellArg(target)} --json`,
+  remove: (target: string, api: string, ids: string[]) => `sf api request rest "${api}/composite/sobjects?ids=${ids.join(',')}&allOrNone=false" --method DELETE --body @empty.txt --target-org ${shellArg(target)} --json`,
   login: (target: string, change: 'freeze' | 'unfreeze' | 'unlock') =>
-    `sf data update record --sobject UserLogin --record-id … --values ${change === 'freeze' ? 'IsFrozen=true' : change === 'unfreeze' ? 'IsFrozen=false' : 'IsPasswordLocked=false'} --target-org ${target} --json`,
-  reset: (target: string, api: string, id: string) => `sf api request rest ${api}/sobjects/User/${id}/password --method DELETE --body @empty.txt --target-org ${target} --json`,
+    `sf data update record --sobject UserLogin --record-id … --values ${change === 'freeze' ? 'IsFrozen=true' : change === 'unfreeze' ? 'IsFrozen=false' : 'IsPasswordLocked=false'} --target-org ${shellArg(target)} --json`,
+  reset: (target: string, api: string, id: string) => `sf api request rest ${api}/sobjects/User/${id}/password --method DELETE --body @empty.txt --target-org ${shellArg(target)} --json`,
   open: (target: string, id: string, page: 'setup' | 'loginAs', priv: boolean) =>
-    `sf org open --target-org ${target} --path "${page === 'setup' ? `lightning/setup/ManageUsers/page?address=/${id}?noredirect=1` : `servlet/servlet.su?oid=…&suorgadminid=${id.slice(0, 15)}&retURL=/lightning/setup/ManageUsers/home&targetURL=/`}"${priv ? ' --private' : ''} --json`,
+    `sf org open --target-org ${shellArg(target)} --path "${page === 'setup' ? `lightning/setup/ManageUsers/page?address=/${id}?noredirect=1` : `servlet/servlet.su?oid=…&suorgadminid=${id.slice(0, 15)}&retURL=/lightning/setup/ManageUsers/home&targetURL=/`}"${priv ? ' --private' : ''} --json`,
 };
