@@ -39,15 +39,15 @@ https://github.com/user-attachments/assets/38d4e4f9-1e52-4e3f-93a6-b626cf09730b
 ## Download
 
 <!-- download:start -->
-**[sfDesk v1.0.0](https://github.com/iahmadezzat/sfdesk/releases/tag/v1.0.0)**, released 2026-12-10
+**[sfDesk v1.1.0](https://github.com/iahmadezzat/sfdesk/releases/tag/v1.1.0)**, released 2026-12-13
 
 | Your computer | Download |
 | --- | --- |
-| macOS, Apple silicon | [sfDesk_1.0.0_aarch64.dmg](https://github.com/iahmadezzat/sfdesk/releases/download/v1.0.0/sfDesk_1.0.0_aarch64.dmg) |
-| macOS, Intel | [sfDesk_1.0.0_x64.dmg](https://github.com/iahmadezzat/sfdesk/releases/download/v1.0.0/sfDesk_1.0.0_x64.dmg) |
-| Windows, x64 | [sfDesk_1.0.0_x64-setup.exe](https://github.com/iahmadezzat/sfdesk/releases/download/v1.0.0/sfDesk_1.0.0_x64-setup.exe) |
-| Windows, x64 (MSI) | [sfDesk_1.0.0_x64_en-US.msi](https://github.com/iahmadezzat/sfdesk/releases/download/v1.0.0/sfDesk_1.0.0_x64_en-US.msi) |
-| Windows, ARM | [sfDesk_1.0.0_arm64-setup.exe](https://github.com/iahmadezzat/sfdesk/releases/download/v1.0.0/sfDesk_1.0.0_arm64-setup.exe) |
+| macOS, Apple silicon | [sfDesk_1.1.0_aarch64.dmg](https://github.com/iahmadezzat/sfdesk/releases/download/v1.1.0/sfDesk_1.1.0_aarch64.dmg) |
+| macOS, Intel | [sfDesk_1.1.0_x64.dmg](https://github.com/iahmadezzat/sfdesk/releases/download/v1.1.0/sfDesk_1.1.0_x64.dmg) |
+| Windows, x64 | [sfDesk_1.1.0_x64-setup.exe](https://github.com/iahmadezzat/sfdesk/releases/download/v1.1.0/sfDesk_1.1.0_x64-setup.exe) |
+| Windows, x64 (MSI) | [sfDesk_1.1.0_x64_en-US.msi](https://github.com/iahmadezzat/sfdesk/releases/download/v1.1.0/sfDesk_1.1.0_x64_en-US.msi) |
+| Windows, ARM | [sfDesk_1.1.0_arm64-setup.exe](https://github.com/iahmadezzat/sfdesk/releases/download/v1.1.0/sfDesk_1.1.0_arm64-setup.exe) |
 
 Not sure which Mac you have? Apple menu → About This Mac: "Apple M…" means Apple silicon.
 <!-- download:end -->
@@ -477,11 +477,20 @@ The Windows installers aren't code-signed yet, so the first time you open one, M
 ## What's new
 
 <!-- whats-new:start -->
-**v1.0.0**
+**v1.1.0**
 
 #### Features
 
-* build a Microsoft Store package and release 1.0.0 ([#46](https://github.com/iahmadezzat/sfdesk/issues/46)) ([3adab67](https://github.com/iahmadezzat/sfdesk/commit/3adab6768a210a0bc9d5983e9fe4c7e1b1dc6730))
+* ⌘R (Ctrl+R) refreshes the page on screen, and Deployment status picks up new deploys ([#53](https://github.com/iahmadezzat/sfdesk/issues/53)) ([75c5682](https://github.com/iahmadezzat/sfdesk/commit/75c56822fabfaad66df1fe57b5d563755ef40874))
+* org backup page with schedules, changes-only backups, history, zip and restore ([#49](https://github.com/iahmadezzat/sfdesk/issues/49)) ([153f2ce](https://github.com/iahmadezzat/sfdesk/commit/153f2ce8d7dce2080793dd44a38d7d8924a020ab))
+* right-click a connection in the active connection picker ([#50](https://github.com/iahmadezzat/sfdesk/issues/50)) ([1a0b9fc](https://github.com/iahmadezzat/sfdesk/commit/1a0b9fc6c5a2332266ff8bb1d9ffa17ea649000b))
+* sort the Sandboxes list by clicking a column header ([#54](https://github.com/iahmadezzat/sfdesk/issues/54)) ([082a654](https://github.com/iahmadezzat/sfdesk/commit/082a6540925da484b0ee92ebf262e9c1ac3fda47))
+
+
+#### Bug Fixes
+
+* open and use connections whose names have spaces ([#52](https://github.com/iahmadezzat/sfdesk/issues/52)) ([da12cc1](https://github.com/iahmadezzat/sfdesk/commit/da12cc1e4a8d9e7a39f8656f30df50d6c2cd0613))
+* open orgs on their own landing page, and only scratch orgs on Home ([#55](https://github.com/iahmadezzat/sfdesk/issues/55)) ([f005670](https://github.com/iahmadezzat/sfdesk/commit/f005670e1c7991c71733d5a580d22ce474ac36be))
 <!-- whats-new:end -->
 
 The full history is in [CHANGELOG.md](CHANGELOG.md) and on the [releases page](https://github.com/iahmadezzat/sfdesk/releases).
