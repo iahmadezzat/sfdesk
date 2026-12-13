@@ -42,6 +42,7 @@ import {
   type TestLevel,
 } from '../lib/deploy';
 import { errorText, isSfError, type Org, type ProductionOrg } from '../lib/types';
+import { refreshProps } from '../lib/refresh';
 import { cmd, useRequest, useStore } from '../state/store';
 import { useUi } from '../theme/theme';
 import { useWidth } from './AnalyzerResults';
@@ -103,7 +104,7 @@ interface Compared {
 
 export function DeployView({ visible }: { visible: boolean }) {
   const { s, act } = useStore();
-  const { t } = useUi();
+  const { t, mac } = useUi();
   const copy = useCopy();
   const active = s.orgs.find((o) => o.username === s.settings.activeUsername) ?? null;
   const org = active?.username ?? null;
@@ -502,7 +503,7 @@ export function DeployView({ visible }: { visible: boolean }) {
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: 8, borderBottom: `1px solid ${t.divider}`, background: t.dlgFootSticky }}>
         {sourceTabs}
         <span style={{ flex: 1 }} />
-        <IconButton label={source === 'project' ? 'List the project’s components again' : 'Read the org’s types again'} onClick={() => (source === 'project' ? loadInventory() : (setMembers({ org: '', map: {} }), loadTypes()))} disabled={source === 'project' ? loadingInventory : loadingTypes} style={{ width: 28, height: 28 }}>
+        <IconButton label={source === 'project' ? 'List the project’s components again' : 'Read the org’s types again'} {...refreshProps(mac, source === 'project' ? 'List the project’s components again' : 'Read the org’s types again')} onClick={() => (source === 'project' ? loadInventory() : (setMembers({ org: '', map: {} }), loadTypes()))} disabled={source === 'project' ? loadingInventory : loadingTypes} style={{ width: 28, height: 28 }}>
           {(source === 'project' ? loadingInventory : loadingTypes) ? <Spinner size={14} /> : <RefreshCw size={14} strokeWidth={2} />}
         </IconButton>
       </div>

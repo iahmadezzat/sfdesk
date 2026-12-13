@@ -45,6 +45,7 @@ import {
 import { formatSeconds } from '../lib/logs';
 import { KINDS } from '../lib/orgs';
 import { errorText, isSfError, type Org, type ProductionOrg } from '../lib/types';
+import { refreshProps } from '../lib/refresh';
 import { cmd, useStore } from '../state/store';
 import { useUi } from '../theme/theme';
 import { Footer, Modal, Note } from './Dialogs';
@@ -77,7 +78,7 @@ interface Asked {
 
 export function JobsView({ visible }: { visible: boolean }) {
   const { s, act } = useStore();
-  const { t, switchStyle } = useUi();
+  const { t, mac, switchStyle } = useUi();
   const active = s.orgs.find((o) => o.username === s.settings.activeUsername) ?? null;
   const [prefs, savePrefs] = useRemembered<Prefs>('sfdesk.jobs', loadPrefs);
   const [list, setList] = useState<{ org: string; data: JobList } | null>(null);
@@ -184,7 +185,7 @@ export function JobsView({ visible }: { visible: boolean }) {
         <SwitchTrack on={prefs.auto} sw={switchStyle(prefs.auto)} />
         Auto refresh
       </button>
-      <IconButton label="Refresh" onClick={() => load()} disabled={loading} style={{ width: 32, height: 32, border: t.btnBorder, background: t.btnBg }}>
+      <IconButton label="Refresh" {...refreshProps(mac, 'Refresh', { what: 'Refresh the jobs' })} onClick={() => load()} disabled={loading} style={{ width: 32, height: 32, border: t.btnBorder, background: t.btnBg }}>
         {loading ? <Spinner size={14} /> : <RefreshCw size={15} strokeWidth={2} />}
       </IconButton>
     </div>

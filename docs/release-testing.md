@@ -197,7 +197,14 @@ Needs two published releases, N and N+1.
   without a folder leaves the page's folder as it was.
 - [ ] Deployment status: lists deploys started from Setup (a change set) and from
   the CLI, follows a running one, and cancels it after asking. Open in Setup
-  opens Deployment Status.
+  opens Deployment Status. With the tab open and nothing running, a deploy
+  started from the CLI shows up within 15 seconds without a click, then
+  updates every 5 seconds until it ends.
+- [ ] ⌘R (Ctrl+R and F5 on Windows) refreshes the page on screen on every page
+  with a refresh button, also with the caret in an editor, and never reloads
+  the whole app (on Windows the webview would otherwise). With the record panel
+  open it reloads the record; while editing the record it does nothing. ⌘K lists
+  the page's refresh with its keys.
 - [ ] Jobs: in a sandbox, start a batch job, a queueable and a future call from
   Anonymous Apex, and schedule an Apex class. Apex jobs and Scheduled jobs
   match Setup's Apex Jobs and Scheduled Jobs pages, with the class names, batch

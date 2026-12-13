@@ -42,6 +42,7 @@ import {
 } from '../lib/packages';
 import { shellArg } from '../lib/shell';
 import { errorText, isSfError, type Org, type ProductionOrg } from '../lib/types';
+import { refreshProps } from '../lib/refresh';
 import { devHubs, useLinkedProject, useStore } from '../state/store';
 import { useUi } from '../theme/theme';
 import { useWidth } from './AnalyzerResults';
@@ -97,7 +98,7 @@ const day = (text: string | null) => {
 
 export function PackagesView({ visible }: { visible: boolean }) {
   const { s, act } = useStore();
-  const { t } = useUi();
+  const { t, mac } = useUi();
   const [prefs, savePrefs] = useRemembered<Prefs>('sfdesk.packages', loadPrefs);
   const hubs = devHubs(s.orgs);
   const active = s.orgs.find((o) => o.username === s.settings.activeUsername) ?? null;
@@ -392,6 +393,7 @@ export function PackagesView({ visible }: { visible: boolean }) {
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <IconButton
             label="Refresh"
+            {...refreshProps(mac, 'Refresh', { what: 'Refresh the packages' })}
             onClick={() => {
               load();
               readBuilds(hub);

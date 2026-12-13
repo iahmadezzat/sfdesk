@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { CATS, DEFAULT_SORT, FILTERS, FIRST_DIR, KINDS, matches, nameList, plural, relTime, sortOrgs, type Sort, type SortKey } from '../lib/orgs';
 import { groupFamilies, OTHERS_KEY } from '../lib/families';
 import type { GroupBy, Org } from '../lib/types';
+import { refreshProps } from '../lib/refresh';
 import { devHubs, liveStatus, useStore } from '../state/store';
 import { useUi } from '../theme/theme';
 import { Chip, IconButton, KindAvatar, PrimaryButton, SecondaryButton, Spinner, StatusPill, srOnly } from './ui';
@@ -27,7 +28,7 @@ export function useVisibleOrgs(): Org[] {
 
 export function Header() {
   const { s, act } = useStore();
-  const { t } = useUi();
+  const { t, mac } = useUi();
   const active = s.orgs.find((o) => o.username === s.settings.activeUsername);
   const pad = useHeaderPad(12);
   const [picker, pickFile] = useImportPicker();
@@ -80,7 +81,7 @@ export function Header() {
         onClick={() => act.refresh()}
         disabled={s.refreshing || !s.loaded}
         aria-label="Refresh status"
-        title="Refresh status"
+        {...refreshProps(mac, 'Refresh status', { what: 'Check all connections' })}
         style={{ flex: '0 0 auto', width: 32, height: 32, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', borderRadius: t.btnRadius, border: t.btnBorder, background: t.btnBg, boxShadow: t.btnShadow, color: t.text }}
       >
         {s.refreshing ? <Spinner size={14} /> : <RefreshCw size={15} strokeWidth={2} aria-hidden />}

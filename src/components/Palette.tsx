@@ -6,6 +6,7 @@ import { ArrowLeftRight, Boxes, Check, Copy, Download, ExternalLink, FlaskConica
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { KINDS } from '../lib/orgs';
 import { commandsShortcut, groupEntries, highlightParts, openOrgShortcut, pushRecent, rankEntries, type PaletteEntry } from '../lib/palette';
+import { refreshShortcut } from '../lib/refresh';
 import { productionOrgs } from '../lib/sandboxes';
 import { firstLine, SNIPPET_KINDS, type SnippetKind } from '../lib/snippets';
 import type { Settings } from '../lib/types';
@@ -30,7 +31,8 @@ const RECENT_MAX = 5;
 /** Each saved kind opens on its page; the icon is that page's. */
 const pageIcon = (kind: SnippetKind) => PAGES.find((p) => p.view === SNIPPET_KINDS[kind].view)?.Icon;
 
-export function CommandPalette({ onClose }: { onClose: () => void }) {
+/** `refresh` is the page's refresh button, the one ⌘R presses, when it has one. */
+export function CommandPalette({ onClose, refresh }: { onClose: () => void; refresh: { what: string; run: () => void } | null }) {
   const { s, act } = useStore();
   const { t, mac, selBg } = useUi();
   const copy = useCopy();
@@ -100,6 +102,12 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
       out.push({ id: `org-setup:${o.username}`, group: 'Connections', title: `Open ${o.name} Setup`, subtitle: orgLine(o), keywords: `${o.username} salesforce web settings`, icon: icon(Settings2), run: () => act.openOrg(o, 'setup'), typedOnly: true });
     }
 
+    // The page's own refresh first: ⌘R does the same. On Connections it's "Check all connections", below.
+    const onConnections = s.view === 'connections';
+    if (refresh && !onConnections) {
+      const page = PAGES.find((p) => p.view === s.view);
+      out.push({ id: 'action:refresh-page', group: 'Actions', title: refresh.what, subtitle: page?.label, keywords: 'refresh reload again update', boost: 4, icon: icon(RefreshCw), meta: kbd(refreshShortcut(mac)), run: refresh.run });
+    }
     out.push({
       id: 'action:add',
       group: 'Actions',
@@ -125,7 +133,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
       });
     }
     if (productionOrgs(s.orgs).length) out.push({ id: 'action:sandbox', group: 'Actions', title: 'New sandbox', subtitle: 'Create or clone a sandbox of a production org', keywords: 'create clone copy refresh sandbox environment', icon: icon(Boxes), run: () => act.askPage({ what: 'newSandbox', view: 'sandboxes' }) });
-    if (s.orgs.length) out.push({ id: 'action:refresh', group: 'Actions', title: 'Check all connections', subtitle: 'Refreshes the status of every connection', keywords: 'refresh status reload', icon: icon(RefreshCw), run: () => act.refresh() });
+    if (s.orgs.length) out.push({ id: 'action:refresh', group: 'Actions', title: 'Check all connections', subtitle: 'Refreshes the status of every connection', keywords: 'refresh status reload', icon: icon(RefreshCw), meta: onConnections && refresh ? kbd(refreshShortcut(mac)) : undefined, run: () => act.refresh() });
     if (live.length) out.push({ id: 'action:export', group: 'Actions', title: 'Export connections…', keywords: 'save file share move computer', icon: icon(Upload), run: () => act.openExport() });
     if (activeOrg) {
       out.push({ id: 'action:tests', group: 'Actions', title: 'Run all tests', subtitle: `Apex tests on ${activeOrg.name}`, keywords: 'apex test run local', icon: icon(Play), run: () => act.askPage({ what: 'runAllTests', view: 'tests' }) });
@@ -179,7 +187,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
       });
     }
     return out;
-  }, [s.orgs, s.settings, s.snippets, lastCommand, mac, act, copy]);
+  }, [s.orgs, s.settings, s.snippets, s.view, refresh, lastCommand, mac, act, copy]);
 
   const typed = query.trim();
   const groups = useMemo(() => {

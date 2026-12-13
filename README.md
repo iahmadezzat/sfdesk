@@ -151,7 +151,7 @@ Production orgs ask before the first Apex run and before saving a record edit.
 - **Retrieve** writes the org's versions into your project and lists what was created and what changed.
 - **Edit an Apex class or trigger** from the project list, with completion for your org's objects and fields. Save writes the file; Save and deploy sends that file alone, with the same test choices. If the file changed on disk since you opened it, sfDesk asks before writing over it.
 - **A file sf can't read** (say, a field translation outside its object's folder) stops every deploy and retrieve in a project. sfDesk names it, says what's wrong, and can add it to the project's `.forceignore`.
-- **Deployment status** lists the org's recent deployments, from sfDesk, the CLI, change sets or any other tool, with who started each one, how long it took and what failed. The one running comes first, then the ones waiting their turn (Salesforce runs one at a time in an org), then the finished ones. Cancel one that's running, or quick deploy a validation that passed with tests in the last 10 days.
+- **Deployment status** lists the org's recent deployments, from sfDesk, the CLI, change sets or any other tool, with who started each one, how long it took and what failed. The one running comes first, then the ones waiting their turn (Salesforce runs one at a time in an org), then the finished ones. It updates every 5 seconds while one runs or waits, and checks every 15 seconds otherwise, so a deploy started from your IDE shows up by itself. Cancel one that's running, or quick deploy a validation that passed with tests in the last 10 days.
 
 Production orgs ask before a deploy or quick deploy. Validating doesn't change anything, so it doesn't ask.
 
@@ -227,6 +227,7 @@ Backups only read from the org; only a restore you confirm writes to it. Each ba
 ### Everywhere
 
 - **⌘K** switches connection, opens an org, goes to a page, runs an action or loads something you saved.
+- **⌘R** (Ctrl+R or F5 on Windows) refreshes the page you're on, as in a browser: it presses the page's refresh button, or the record panel's when that's open.
 - **Code colors.** Every editor colors SOQL, Apex and GraphQL. Pick the colors in Settings → Appearance: sfDesk, Visual Studio Code, GitHub, One Light and One Dark, Xcode and Solarized follow light and dark mode; Dracula, Monokai, Nord and Tokyo Night stay dark.
 - **Saved queries and scripts.** Every editor has a **Saved** menu (⌘S saves), plus **Format** (⇧⌥F) and **Copy**. Saved items work on any org and stay on your computer.
 - **Editor shortcuts, as in IntelliJ.** ⌘/ comments the line or the selected lines in and out: `//` in Apex and SOQL, `#` in GraphQL. In Apex, ⌥⌘/ (Ctrl+Shift+/ on Windows) adds a `/* */` block comment. ⌘D duplicates the line, ⌥⇧↑ and ⌥⇧↓ move lines, Tab and ⇧Tab indent every selected line, and ⌘⌫ deletes the line on macOS. Salesforce doesn't allow comments in SOQL, so sfDesk takes them out before a query runs.

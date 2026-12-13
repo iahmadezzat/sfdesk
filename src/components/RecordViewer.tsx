@@ -10,6 +10,7 @@ import { createPortal } from 'react-dom';
 import { changesOf, copyText, draftOf, editKind, fieldMatches, groupFields, isEmpty, keyPrefix, placeErrors, prefixMap, recordTitle, saveOutcome, saveRequest, shownValue, type Change, type Draft } from '../lib/record-view';
 import type { FieldInfo, ObjectInfo } from '../lib/soql';
 import { errorText, isSfError, type Org, type ProductionOrg, type SfError } from '../lib/types';
+import { refreshProps } from '../lib/refresh';
 import { cmd, useStore, type Actions } from '../state/store';
 import { useUi } from '../theme/theme';
 import { Footer, Modal, Note } from './Dialogs';
@@ -436,7 +437,7 @@ export function RecordViewer({ org, start, overlay, onClose, onSaved }: { org: O
               </SecondaryButton>
             )}
             <span style={{ flex: 1 }} />
-            <IconButton label="Reload the record" onClick={() => setReloads((x) => x + 1)} disabled={loading || editing} style={{ width: 28, height: 28 }}>
+            <IconButton label="Reload the record" {...refreshProps(mac, 'Reload the record')} onClick={() => setReloads((x) => x + 1)} disabled={loading || editing} style={{ width: 28, height: 28 }}>
               <RefreshCw size={14} strokeWidth={2} aria-hidden />
             </IconButton>
           </div>

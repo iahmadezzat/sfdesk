@@ -23,6 +23,7 @@ import { PoolsDialog, ReminderBanner } from './components/Pools';
 import { ActivePicker, BulkBar, LastCommand, SettingsPopover, Toast, UpdatesPopover } from './components/Overlays';
 import { CommandPalette } from './components/Palette';
 import { isCommandsShortcut, isOpenOrgShortcut, isPaletteShortcut } from './lib/palette';
+import { isRefreshShortcut, refreshButton, refreshWhat } from './lib/refresh';
 import { Sidebar, SidebarToggle, isSidebarShortcut, pageForShortcut, shownPages, sidebarWidth } from './components/Sidebar';
 import { AppIcon } from './components/ui';
 import { getBackend } from './lib/backend';
@@ -132,19 +133,30 @@ function Shell() {
   // Command-K (Ctrl+K) opens or closes the command palette, from anywhere: also from a
   // code editor or a field that keeps its keys to itself, so it listens before them.
   // Shift-Command-period (Ctrl+Shift+period) shows or hides the sf commands.
-  const [palette, setPalette] = useState(false);
-  const closePalette = useCallback(() => setPalette(false), []);
+  const [palette, setPalette] = useState<{ refresh: { what: string; run: () => void } | null } | null>(null);
+  const closePalette = useCallback(() => setPalette(null), []);
   const showCommands = s.settings.showCommands;
   useEffect(() => {
     if (s.firstRun) return;
     const onKey = (e: KeyboardEvent) => {
       if (isPaletteShortcut(e, mac)) {
         e.preventDefault();
-        if (palette) setPalette(false);
+        if (palette) setPalette(null);
         // Not over another dialog: that one finishes first.
         else if (!s.dialog && !document.querySelector('[aria-modal="true"]')) {
           act.set({ pop: null });
-          setPalette(true);
+          // The page's refresh button, found before the palette covers it.
+          const b = refreshButton();
+          setPalette({
+            refresh: b
+              ? {
+                  what: refreshWhat(b),
+                  run: () => {
+                    if (b.isConnected && !b.disabled) b.click();
+                  },
+                }
+              : null,
+          });
         }
         return;
       }
@@ -157,6 +169,21 @@ function Shell() {
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, [s.firstRun, s.dialog, mac, palette, showCommands, act]);
+
+  // Command-R (Ctrl+R or F5 on Windows) presses the refresh button on screen, as a
+  // browser reloads the page, also from a code editor or a field. The webview never
+  // gets these keys: on Windows it would reload sfDesk itself.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!isRefreshShortcut(e, mac)) return;
+      e.preventDefault();
+      if (e.repeat) return;
+      const b = refreshButton();
+      if (b && !b.disabled) b.click();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [mac]);
 
   // Escape or a click outside closes the open popover.
   useEffect(() => {
@@ -332,7 +359,7 @@ function Shell() {
       {s.dialog === 'about' && <AboutDialog />}
       {s.dialog === 'export' && <ExportDialog />}
       {s.dialog === 'import' && <ImportDialog />}
-      {palette && !s.firstRun && <CommandPalette onClose={closePalette} />}
+      {palette && !s.firstRun && <CommandPalette onClose={closePalette} refresh={palette.refresh} />}
       <PoolsDialog />
       {s.firstRun && <Toast />}
     </div>
