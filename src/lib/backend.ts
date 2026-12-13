@@ -36,8 +36,8 @@ export interface Backend {
 
   orgList(checkStatus: boolean): Promise<Ran>;
   orgDisplay(target: string): Promise<Ran>;
-  /** Opens the org in the browser: its home page, a Setup page, or the record `recordId` (page 'record'). */
-  orgOpen(target: string, page: 'home' | 'setup' | 'health' | 'deploys' | 'sandboxes' | 'record', privateWindow: boolean, recordId?: string): Promise<Ran>;
+  /** Opens the org in the browser: its landing page, its home page, a Setup page, or the record `recordId` (page 'record'). */
+  orgOpen(target: string, page: 'landing' | 'home' | 'setup' | 'health' | 'deploys' | 'sandboxes' | 'record', privateWindow: boolean, recordId?: string): Promise<Ran>;
   /** With stopWaiting, an earlier sf sign-in still waiting on the port is stopped first. */
   orgLoginWeb(instanceUrl: string, alias: string | null, setDefault: boolean, stopWaiting?: boolean): Promise<Ran>;
   orgLoginCancel(): Promise<void>;
