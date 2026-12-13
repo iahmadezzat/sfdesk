@@ -260,6 +260,7 @@ export function mockBackend(): Backend {
       needCli();
       return signedIn(target);
     },
+    productionCheck: (o, confirmed, message) => productionCheck(o as MockOrg, confirmed, message),
     ran,
     fail,
   });

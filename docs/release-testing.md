@@ -258,6 +258,21 @@ Needs two published releases, N and N+1.
   its zip size, Details and Delete work on it, and the next Copy only what
   changed backup builds on it. Stop one while it zips: it stays a folder. On
   Windows, use a folder whose path has spaces and an ampersand.
+- [ ] Restore, on a Developer Edition org or sandbox (never production): back up
+  Account, Contact, Opportunity, Attachment and a custom object, with files on.
+  Then delete an Account with a Contact and an Opportunity under it, delete
+  another record and empty it from the Recycle Bin, and edit a few fields on
+  other records. Pick Restore… on the backup and compare those objects: the
+  deleted, in-the-bin and changed counts match, and the changed fields are
+  named. Put back and roll back one field only: records in the bin come back
+  with their old Ids; the emptied one comes back with a new Id, its children
+  point at the new parent and its attachment is attached again; only the picked
+  field changes back. The log folder next to the backup has a CSV per object
+  (old Id, new Id, action, problem) and restore.json. Restore from a backup of
+  changes (it reads the full one before it too), and from a zipped backup. A
+  record a validation rule refuses shows in the refused list with its reason.
+  Stop one halfway: what was written stays and the log says so. Restoring into
+  a production org shows the production warning first.
 - [ ] Settings: hiding Packages removes it from the sidebar and ⌘K, and the page
   shortcuts still match the sidebar. Hiding pools removes Pools and the "In pool"
   label from Connections.

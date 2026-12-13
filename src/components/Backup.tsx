@@ -2,10 +2,11 @@
 // and metadata, into a folder on this computer, now or on a schedule. The Back up
 // tab sets up the connection's plan (folder, objects, files, metadata, schedule,
 // changes only, how many backups to keep) and follows a running backup; History
-// lists the backups in the folder, with what each copied, and compares two full
-// ones. The core does the work (src-tauri/src/backup.rs, backup_plan.rs).
+// lists the backups in the folder, with what each copied, compares two full
+// ones, and restores records from one (Restore.tsx). The core does the work
+// (src-tauri/src/backup.rs, backup_plan.rs, restore.rs).
 
-import { CalendarClock, DatabaseBackup, FileArchive, FolderOpen, History as HistoryIcon, MoreHorizontal, RefreshCw, Square } from 'lucide-react';
+import { CalendarClock, DatabaseBackup, FileArchive, FolderOpen, History as HistoryIcon, MoreHorizontal, RefreshCw, Square, Undo2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { getBackend } from '../lib/backend';
 import {
@@ -60,15 +61,18 @@ import {
   type RowGroup,
 } from '../lib/backup';
 import { formatBytes } from '../lib/logs';
+import { restoreBusy, restoreLine } from '../lib/restore';
 import { errorText, type Org } from '../lib/types';
 import { cmd, useStore } from '../state/store';
 import { useUi } from '../theme/theme';
+import { DialogTitle, Fold, Problem } from './BackupParts';
 import { Hint, Note, Step, Steps } from './DataIO';
 import { Footer, Modal } from './Dialogs';
 import { useTick } from './Overlays';
 import { ErrorAlert, MenuButton, NoConnection, PageShell, Placeholder, RunError, SignInAgain, useRemembered, needsSignIn } from './Page';
 import { ago, Badge, Meter, SearchField, Select, StatCard, Tabs } from './Panels';
-import { CloseButton, PrimaryButton, SecondaryButton, Spinner, Switch } from './ui';
+import { RestorePanel, useRestoreStatus } from './Restore';
+import { PrimaryButton, SecondaryButton, Spinner, Switch } from './ui';
 
 export function BackupView({ visible }: { visible: boolean }) {
   const { s } = useStore();
@@ -637,30 +641,6 @@ function RunPanel({ run, org, onStop }: { run: BackupStatus; org: Org; onStop: (
   );
 }
 
-/** A short list under a heading that opens. */
-function Fold({ title, count, tone, children }: { title: string; count: number; tone?: 'amber' | 'red'; children: ReactNode }) {
-  const { t, tone: toneOf } = useUi();
-  if (!count) return null;
-  return (
-    <details style={{ borderRadius: t.cardRadius, border: `1px solid ${t.divider}`, background: t.contentBg }}>
-      <summary style={{ padding: '8px 12px', fontSize: 13, fontWeight: 600, cursor: 'pointer', color: tone ? toneOf(tone)[1] : t.text }}>
-        {title} ({count.toLocaleString()})
-      </summary>
-      <div style={{ maxHeight: 240, overflowY: 'auto', padding: '0 12px 10px', display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12.5, lineHeight: 1.45, userSelect: 'text', WebkitUserSelect: 'text' }}>{children}</div>
-    </details>
-  );
-}
-
-function Problem({ name, children }: { name: string; children: ReactNode }) {
-  const { t } = useUi();
-  return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(120px, 200px) minmax(0, 1fr)', gap: 10 }}>
-      <strong style={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{name}</strong>
-      <span style={{ color: t.text2, overflowWrap: 'anywhere' }}>{children}</span>
-    </div>
-  );
-}
-
 function Finished({ run, org, onReveal, onAgain, onHistory }: { run: BackupStatus; org: Org; onReveal: () => void; onAgain: () => void; onHistory: () => void }) {
   const { mac } = useUi();
   const missing = notBackedUp(run);
@@ -736,6 +716,16 @@ function HistoryPanel({ visible, org, plan, status }: { visible: boolean; org: O
   const [round, setRound] = useState(0);
   const [details, setDetails] = useState<PastBackup | null>(null);
   const [removing, setRemoving] = useState<PastBackup | null>(null);
+  const [restoring, setRestoring] = useState<PastBackup | null>(null);
+  const [restore, refreshRestore] = useRestoreStatus(visible);
+  // A restore from one of these backups opens by itself once, e.g. after leaving the page while it ran.
+  const opened = useRef(new Set<number>());
+  useEffect(() => {
+    if (!restore || !list || opened.current.has(restore.id)) return;
+    opened.current.add(restore.id);
+    const p = list.find((x) => x.path === restore.backup);
+    if (p) setRestoring(p);
+  }, [restore, list]);
   // Read again when a backup starts or ends.
   const runKey = status ? `${status.id}:${status.state}` : '';
   useEffect(() => {
@@ -755,6 +745,20 @@ function HistoryPanel({ visible, org, plan, status }: { visible: boolean; org: O
   }, [visible, plan.folder, org.username, runKey, round]);
 
   if (!visible) return null;
+  if (restoring) {
+    return (
+      <RestorePanel
+        org={org}
+        past={restoring}
+        status={restore}
+        refresh={refreshRestore}
+        onBack={() => {
+          setRestoring(null);
+          setRound((n) => n + 1);
+        }}
+      />
+    );
+  }
   if (!plan.folder) {
     return (
       <Placeholder>
@@ -773,6 +777,7 @@ function HistoryPanel({ visible, org, plan, status }: { visible: boolean; org: O
   const next = nextRun(plan.schedule, new Date());
   const total = (list ?? []).reduce((n, p) => n + (p.zipBytes ?? p.bytes), 0);
   const lastFull = finished.find((p) => p.kind === 'full' && p.state === 'done');
+  const restoreFrom = restore ? ((list ?? []).find((p) => p.path === restore.backup) ?? null) : null;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16, maxWidth: 1100, padding: '20px 18px 48px' }}>
@@ -789,6 +794,17 @@ function HistoryPanel({ visible, org, plan, status }: { visible: boolean; org: O
           Refresh
         </SecondaryButton>
       </div>
+      {restore && (restoreFrom || restoreBusy(restore)) && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', padding: '10px 14px', borderRadius: t.cardRadius, border: `1px solid ${t.divider}`, background: t.contentBg, fontSize: 13 }}>
+          {restoreBusy(restore) ? <Spinner size={12} /> : <Undo2 size={14} strokeWidth={2} aria-hidden style={{ color: t.text2 }} />}
+          <span style={{ flex: '1 1 240px' }}>{restoreLine(restore)}</span>
+          {restoreFrom && (
+            <SecondaryButton onClick={() => setRestoring(restoreFrom)} style={{ height: 28, fontSize: 12.5 }}>
+              Open
+            </SecondaryButton>
+          )}
+        </div>
+      )}
       {error !== null && <ErrorAlert>Couldn’t read the folder: {errorText(error)}</ErrorAlert>}
       {!list && error === null && (
         <Hint>
@@ -811,6 +827,7 @@ function HistoryPanel({ visible, org, plan, status }: { visible: boolean; org: O
                   iconOnly
                   items={[
                     { label: 'Details', onPick: () => setDetails(p) },
+                    { label: 'Restore…', onPick: () => setRestoring(p), disabled: p.state === 'running' || p.state === 'stopping' },
                     { label: mac ? 'Show in Finder' : 'Show in File Explorer', onPick: () => reveal(p) },
                     { label: 'Delete…', onPick: () => setRemoving(p), danger: true, disabled: p.state === 'running' || p.state === 'stopping' },
                   ]}
@@ -820,8 +837,23 @@ function HistoryPanel({ visible, org, plan, status }: { visible: boolean; org: O
           ))}
         </div>
       )}
-      <Hint>Each backup is a folder with a CSV file per object in data/, the files in files/ with files/files.csv saying where each belongs, the metadata in metadata/, and backup.json describing it all. A zipped backup holds that same folder in one .zip. A backup of changes holds only records created, changed or deleted since the one before (deleted ones have IsDeleted true).</Hint>
-      {details && <DetailsDialog past={details} list={list ?? []} onClose={() => setDetails(null)} onReveal={() => reveal(details)} />}
+      <Hint>Each backup is a folder with a CSV file per object in data/, the files in files/ with files/files.csv saying where each belongs, the metadata in metadata/, and backup.json describing it all. A zipped backup holds that same folder in one .zip. A backup of changes holds only records created, changed or deleted since the one before (deleted ones have IsDeleted true). To put records back, pick Restore… in a backup’s menu.</Hint>
+      {details && (
+        <DetailsDialog
+          past={details}
+          list={list ?? []}
+          onClose={() => setDetails(null)}
+          onReveal={() => reveal(details)}
+          onRestore={
+            details.state === 'running' || details.state === 'stopping'
+              ? undefined
+              : () => {
+                  setDetails(null);
+                  setRestoring(details);
+                }
+          }
+        />
+      )}
       {removing && (
         <DeleteDialog
           past={removing}
@@ -896,25 +928,10 @@ function HistoryRow({ header, past, onOpen, menu }: { header?: boolean; past?: P
   );
 }
 
-function DialogTitle({ id, title, sub, onClose }: { id: string; title: string; sub?: ReactNode; onClose: () => void }) {
-  const { t } = useUi();
-  return (
-    <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, padding: '18px 24px 14px' }}>
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <h2 id={id} style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>
-          {title}
-        </h2>
-        {sub && <div style={{ marginTop: 4, fontSize: 12.5, lineHeight: 1.45, color: t.text2 }}>{sub}</div>}
-      </div>
-      <CloseButton onClick={onClose} />
-    </div>
-  );
-}
-
 type DetailsTab = 'objects' | 'compare';
 
 /** One backup: what it copied, object by object, and how its records compare with the full backup before it. */
-function DetailsDialog({ past, list, onClose, onReveal }: { past: PastBackup; list: PastBackup[]; onClose: () => void; onReveal: () => void }) {
+function DetailsDialog({ past, list, onClose, onReveal, onRestore }: { past: PastBackup; list: PastBackup[]; onClose: () => void; onReveal: () => void; onRestore?: () => void }) {
   const { t, mac, tone } = useUi();
   const [mine, setMine] = useState<ManifestObject[] | null>(null);
   const [before, setBefore] = useState<ManifestObject[] | null>(null);
@@ -1044,6 +1061,12 @@ function DetailsDialog({ past, list, onClose, onReveal }: { past: PastBackup; li
           <FolderOpen size={14} strokeWidth={2} aria-hidden />
           {mac ? 'Show in Finder' : 'Show in File Explorer'}
         </SecondaryButton>
+        {onRestore && (
+          <SecondaryButton onClick={onRestore}>
+            <Undo2 size={14} strokeWidth={2} aria-hidden />
+            Restore…
+          </SecondaryButton>
+        )}
         <PrimaryButton onClick={onClose}>Done</PrimaryButton>
       </Footer>
     </Modal>

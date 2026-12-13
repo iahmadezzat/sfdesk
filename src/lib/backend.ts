@@ -13,6 +13,7 @@ import type { CheckResult, ExportInput, FileInfo, Plan, SaveWhich } from './data
 import type { Direction, Item } from './deploy';
 import type { UserShow } from './users';
 import type { BackupPick, BackupPlan, BackupStatus } from './backup';
+import type { RestoreChoice, RestoreStatus } from './restore';
 
 export type SaveKind = 'csv' | 'json' | 'log' | 'svg';
 
@@ -283,6 +284,19 @@ export interface Backend {
   backupReveal(path: string): Promise<void>;
   /** Deletes a backup's folder (only one sfDesk made, and not one being written). */
   backupDelete(path: string): Promise<void>;
+  /** What a backup holds for a restore: the backups it reads and their objects. */
+  restoreSource(path: string): Promise<unknown>;
+  /** Starts comparing a backup's objects with an org (only reads). Result: the RestoreStatus. */
+  restoreCompare(input: { target: string; targetName: string; backup: string; objects: string[] }): Promise<RestoreStatus>;
+  /** The restore comparing or applying, or the last one; null when there's none. */
+  restoreStatus(): Promise<RestoreStatus | null>;
+  restoreStop(): Promise<void>;
+  /** Puts the last restore away. */
+  restoreClear(): Promise<void>;
+  /** Writes what was compared back into the org, as chosen. Production asks first (SfError kind production). */
+  restoreApply(input: { id: number; choices: RestoreChoice[]; confirmed: string | null }): Promise<RestoreStatus>;
+  /** Shows the restore's log folder in Finder or File Explorer. */
+  restoreReveal(): Promise<void>;
 
   /** Every component in the project's package folders. Result: {items, packageDirs}. */
   deployInventory(project: string): Promise<Ran>;
@@ -662,6 +676,13 @@ async function tauriBackend(): Promise<Backend> {
     backupManifest: (path) => invoke('backup_manifest', { path }),
     backupReveal: (path) => invoke('backup_reveal', { path }),
     backupDelete: (path) => invoke('backup_delete', { path }),
+    restoreSource: (path) => invoke('restore_source', { path }),
+    restoreCompare: (input) => invoke('restore_compare', { input }),
+    restoreStatus: () => invoke('restore_status'),
+    restoreStop: () => invoke('restore_stop'),
+    restoreClear: () => invoke('restore_clear'),
+    restoreApply: (input) => invoke('restore_apply', { input }),
+    restoreReveal: () => invoke('restore_reveal'),
     deployInventory: (project) => invoke('deploy_inventory', { project }),
     deployIgnoreFile: (project, file) => invoke('deploy_ignore_file', { project, file }),
     deploySourceRead: (project, kind, name) => invoke('deploy_source_read', { project, kind, name }),

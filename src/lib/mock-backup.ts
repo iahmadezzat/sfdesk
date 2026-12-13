@@ -11,15 +11,17 @@
 
 import type { Backend } from './backend';
 import { normalizePlan, type BackupPick, type BackupPlan, type BackupState, type BackupStatus, type ObjectStatus } from './backup';
+import { mockRestoreCalls, type RestoreCalls } from './mock-restore';
 import type { Ran } from './types';
 
 interface Host {
   signedIn(target: string): { username: string; alias?: string | null; orgId?: string; isSandbox?: boolean; scratch?: boolean };
+  productionCheck(o: unknown, confirmed: string | null, message: string): Promise<void>;
   ran(command: string, ms: number, result?: unknown): Promise<Ran>;
   fail(message: string, name?: string): never;
 }
 
-type BackupCalls = Pick<Backend, 'backupObjects' | 'backupCount' | 'backupStart' | 'backupStatus' | 'backupStop' | 'backupPlanGet' | 'backupPlanSet' | 'backupHistory' | 'backupManifest' | 'backupReveal' | 'backupDelete'>;
+type BackupCalls = Pick<Backend, 'backupObjects' | 'backupCount' | 'backupStart' | 'backupStatus' | 'backupStop' | 'backupPlanGet' | 'backupPlanSet' | 'backupHistory' | 'backupManifest' | 'backupReveal' | 'backupDelete'> & RestoreCalls;
 
 const HOME = '/Users/alex';
 export const MOCK_BACKUP_FOLDER = `${HOME}/Backups/Salesforce`;
@@ -461,6 +463,7 @@ export function mockBackupCalls(host: Host): BackupCalls {
   const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
   return {
+    ...mockRestoreCalls(host, disk),
     async backupObjects(target) {
       host.signedIn(target);
       const objects = OBJECTS.map(([name, label]) => ({ name, label, custom: name.endsWith('__c') }));

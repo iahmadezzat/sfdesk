@@ -82,7 +82,7 @@ sfDesk shows every Salesforce org your computer is signed in to, and gives you a
 | **Packages** | Build, release and install package versions | |
 | **Sandboxes** | Create, clone, refresh and delete sandboxes, and follow each copy | |
 | **Users** | Find a user, edit their fields, reset their password, freeze them, log in as them and manage their permission sets | |
-| **Backup** | Back up an org's records, and if you like its files and metadata, to a folder, now or every day or week | |
+| **Backup** | Back up an org's records, and if you like its files and metadata, to a folder, now or every day or week, and put deleted or changed records back from a backup | |
 | **Org Info** | Check security health, limits, storage, licenses and installed packages, or compare two orgs | |
 
 Shortcuts are shown for macOS. On Windows, use Ctrl for ⌘, Alt for ⌥ and Enter for ↵. Page shortcuts follow the pages you show: ⌘1 to ⌘9, then ⌘0 for the tenth.
@@ -207,8 +207,13 @@ Every change asks first. On production, sfDesk checks with the org itself and sa
 - **Zip each backup** into one `.zip` file if you like. Records shrink a lot zipped. History, comparing, copying only what changed and keeping the newest few all work the same with zipped backups.
 - **History** lists the backups in the folder with their size, records and how long they took. Open one to see what it copied object by object, or how many records each object gained or lost since the full backup before it.
 - **Follow a backup** from any page, and stop it when you like: what it copied so far stays. Objects Salesforce refuses, and files that wouldn't download, are listed with the reason.
+- **Restore** from any backup in History. Pick the org (the one backed up, or a sandbox copied from it) and the objects, and sfDesk compares the backup with the org first, only reading: how many records were deleted since, how many are still in the Recycle Bin, and how many changed, field by field. Then tick what to do per object:
+  - **Put back** deleted records: ones still in the Recycle Bin are undeleted with their Ids; the rest are inserted again, parents first, with lookups pointed at the new records and their attachments and files attached again.
+  - **Roll back** changed records to the backup's values, in every field that differs or only the fields you pick.
 
-Backups only read from the org. Each one has a `backup.json` describing what it holds, so it explains itself later.
+  A backup of changes is restored together with the full backup before it. Production asks first. Each restore writes a log next to the backup: a CSV per object with every record's old Id, new Id and what happened.
+
+Backups only read from the org; only a restore you confirm writes to it. Each backup has a `backup.json` describing what it holds, so it explains itself later.
 
 ### Org Info
 
@@ -366,7 +371,7 @@ Open **Users** and pick someone to see their permission sets, recent logins and 
 
 ### Back up an org
 
-Open **Backup**, choose a folder and press **Back up now**. sfDesk counts each object's records first, so you see what will be copied and can leave anything out. Turn on files or metadata if you want them, and pick **Every day** or **Every week** to keep it going. **History** shows every backup in the folder, and a backup's details compare it with the full one before it.
+Open **Backup**, choose a folder and press **Back up now**. sfDesk counts each object's records first, so you see what will be copied and can leave anything out. Turn on files or metadata if you want them, and pick **Every day** or **Every week** to keep it going. **History** shows every backup in the folder, and a backup's details compare it with the full one before it. To get records back, pick **Restore…** in a backup's menu, choose the org and objects, and press **Compare**: sfDesk shows what was deleted or changed since, and you tick what to put back or roll back.
 
 <p align="center">
   <img src="docs/screenshots/backup-macos.webp" width="900" alt="The History tab of the Backup page on macOS: a week of daily 02:00 backups of a production org in one folder. Full backups of 2.3 million records, about 1.3 GB, alternate with backups of changes of about 23,000 records each; one finished with problems and one was stopped. Cards above show the last backup, the last full backup, the next one tomorrow at 02:00 and 3.62 GB in the folder.">
@@ -437,7 +442,7 @@ Yes. Deploy & Retrieve, Code Analyzer and Packages work on a Salesforce DX proje
 
 ### Is it safe to use with a production org?
 
-sfDesk stores no passwords or tokens: the Salesforce CLI keeps your sign-ins, as it does in a terminal. Queries and backups only read, unless you tick records and confirm a delete. Production orgs ask before the first Apex run, before a record edit is saved, before a deploy, and before aborting jobs or changing a user. Refreshing or deleting a sandbox asks you to type its name first. [SECURITY.md](SECURITY.md) has the details.
+sfDesk stores no passwords or tokens: the Salesforce CLI keeps your sign-ins, as it does in a terminal. Queries and backups only read, unless you tick records and confirm a delete. Production orgs ask before the first Apex run, before a record edit is saved, before a deploy, before a restore, and before aborting jobs or changing a user. Refreshing or deleting a sandbox asks you to type its name first. [SECURITY.md](SECURITY.md) has the details.
 
 ### Does it send my data anywhere?
 
@@ -449,7 +454,7 @@ Workbench and Salesforce Inspector work in a browser session for one org, and th
 
 ### Can sfDesk back up my org?
 
-Yes. The Backup page copies every record of an org to a folder on your computer as CSV files, with the Bulk API, and can add attachments and files and the org's metadata. It can run every day or week while sfDesk is open, copy only what changed since the last backup, and keep only the newest few. It doesn't restore yet: the CSV files can be loaded back with Import & Export, and `sf project deploy start --metadata-dir` deploys the metadata folder.
+Yes. The Backup page copies every record of an org to a folder on your computer as CSV files, with the Bulk API, and can add attachments and files and the org's metadata. It can run every day or week while sfDesk is open, copy only what changed since the last backup, and keep only the newest few. It restores too: it compares a backup with the org, then puts back deleted records (undeleting them, or inserting them again with their files and lookups) and rolls changed ones back to the backup's values, as you pick. The metadata folder deploys back with Deploy & Retrieve or `sf project deploy start --metadata-dir`.
 
 ### Is there a Linux version?
 
@@ -549,6 +554,7 @@ cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings &
 | `src-tauri/src/users.rs` | Users: finding and counting them, permission set assignments, freezing, password resets and logging in as them |
 | `src-tauri/src/backup.rs` | Backups: counting records, Bulk API exports, file downloads, backups of changes and `backup.json` |
 | `src-tauri/src/backup_plan.rs`, `backup_meta.rs`, `backup_zip.rs` | Each connection's backup plan and schedule, history and retention, the metadata part of a backup, and zipped backups |
+| `src-tauri/src/restore.rs` | Restoring from a backup: comparing it with the org, undeleting, inserting again with new Ids, re-pointing lookups, rolling back fields, and the log |
 | `src-tauri/src/orginfo.rs` | Org details, limits, licenses, installed packages and Digital Wallet |
 | `src-tauri/src/health.rs` | The Health Check: Salesforce's score and settings, and the checks sfDesk adds |
 | `src-tauri/src/records.rs` | Deleting the records picked in query results |
