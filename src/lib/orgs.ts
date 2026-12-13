@@ -362,14 +362,15 @@ export function searchOrgs(orgs: readonly Org[], query: string): { org: Org; hit
 }
 
 /** Pages `sf org open` goes to for a connection. */
-export type OpenPage = 'home' | 'setup' | 'health' | 'deploys' | 'sandboxes';
+export type OpenPage = 'landing' | 'home' | 'setup' | 'health' | 'deploys' | 'sandboxes';
 
 /**
- * The `--path` for each page, the same as `open_path` in the Rust core. "home"
- * names the Lightning home page, because without `--path` Salesforce picks the
- * landing page itself and scratch orgs usually open in Setup.
+ * The `--path` for each page, the same as `open_path` in the Rust core. "landing"
+ * sends none, so Salesforce opens the org's own landing page (the default app the
+ * user picked). "home" names the Lightning home page.
  */
-export const OPEN_PATH: Record<OpenPage, string> = {
+export const OPEN_PATH: Record<OpenPage, string | null> = {
+  landing: null,
   home: 'lightning/page/home',
   setup: 'lightning/setup/SetupOneHome/home',
   health: 'lightning/setup/HealthCheck/home',
@@ -377,7 +378,17 @@ export const OPEN_PATH: Record<OpenPage, string> = {
   sandboxes: 'lightning/setup/DataManagementCreateTestInstance/home',
 };
 
+/**
+ * The page "Open in browser" goes to. Scratch orgs ask for the Lightning home
+ * page, because left to Salesforce they usually open in Setup. Every other org
+ * opens on its own landing page.
+ */
+export function startPage(o: Pick<Org, 'kind'>): OpenPage {
+  return o.kind === 'scratch' ? 'home' : 'landing';
+}
+
 /** The `sf org open` command shown for opening a connection's page. */
-export function openCommand(target: string, page: OpenPage = 'home', priv = false): string {
-  return `sf org open --target-org ${shellArg(target)} --path ${OPEN_PATH[page]}${priv ? ' --private' : ''}`;
+export function openCommand(target: string, page: OpenPage = 'landing', priv = false): string {
+  const path = OPEN_PATH[page];
+  return `sf org open --target-org ${shellArg(target)}${path ? ` --path ${path}` : ''}${priv ? ' --private' : ''}`;
 }

@@ -80,7 +80,7 @@ export function ConnectionMenu({ org, x, y, onClose, inPicker = false }: { org: 
   const items: Item[] = [
     { label: 'Open in browser', ...openKeys, disabled: expired, run: () => open() },
     { label: 'Open Setup', disabled: expired, run: () => open('setup') },
-    { label: 'Open in a private window', disabled: expired, run: () => open('home', true) },
+    { label: 'Open in a private window', disabled: expired, run: () => open(undefined, true) },
     'separator',
     { label: 'Copy username', run: () => copy(org.username, 'the username') },
     {

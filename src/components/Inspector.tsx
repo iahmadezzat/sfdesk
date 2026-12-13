@@ -36,7 +36,7 @@ export function Inspector({ o, overlay }: { o: Org; overlay: boolean }) {
 
   const actions = [
     { key: 'setup', label: 'Open Setup', icon: <Gear size={16} strokeWidth={1.8} />, cmd: cmd.open(o, 'setup'), disabled: expired || busy, run: () => act.openOrg(o, 'setup') },
-    { key: 'private', label: 'Open in a private window', icon: <EyeOff size={16} strokeWidth={1.8} />, cmd: cmd.open(o, 'home', true), disabled: expired || busy, run: () => act.openOrg(o, 'home', true) },
+    { key: 'private', label: 'Open in a private window', icon: <EyeOff size={16} strokeWidth={1.8} />, cmd: cmd.open(o, undefined, true), disabled: expired || busy, run: () => act.openOrg(o, undefined, true) },
     {
       key: 'active',
       label: isActive ? 'This is the active connection' : 'Make this the active connection',

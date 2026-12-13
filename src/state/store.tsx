@@ -4,7 +4,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { getBackend, type Backend, type SaveKind } from '../lib/backend';
 import { linkOf, parseSandboxes, type SandboxLinks } from '../lib/families';
-import { mergeKnownStatus, nameList, normalizeOrgs, openCommand, plural, slug, STATUS, statusFromDisplay, type FilterKey, type OpenPage } from '../lib/orgs';
+import { mergeKnownStatus, nameList, normalizeOrgs, openCommand, plural, slug, startPage, STATUS, statusFromDisplay, type FilterKey, type OpenPage } from '../lib/orgs';
 import { shellArg } from '../lib/shell';
 import { oneLine, type Cell, type ObjectInfo } from '../lib/soql';
 import { exportable, importRows, MAX_FILE, passwordProblem, toTransfer, transferName, type Exported, type ImportRow } from '../lib/transfer';
@@ -247,7 +247,7 @@ const data = (target: string) => `services/data/v${apiSeen.get(target) ?? LATEST
 export const restBase = data;
 
 export const cmd = {
-  open: (o: Org, page: OpenPage = 'home', priv = false) => openCommand(o.target, page, priv),
+  open: (o: Org, page: OpenPage = startPage(o), priv = false) => openCommand(o.target, page, priv),
   login: (url: string, alias: string | null, setDefault = false) =>
     `sf org login web --instance-url ${url}${alias ? ` --alias ${alias}` : ''}${setDefault ? ' --set-default' : ''}`,
   logout: (o: Org) => `sf org logout --target-org ${shellArg(o.target)} --no-prompt`,
@@ -654,10 +654,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         await loadOrgs(false);
       },
 
-      async openOrg(o, page = 'home', priv = false) {
+      async openOrg(o, page = startPage(o), priv = false) {
         const line = cmd.open(o, page, priv);
         started(line);
-        const where = { setup: 'Setup', health: 'Health Check', deploys: 'Deployment Status', sandboxes: 'Sandboxes', home: null }[page];
+        const where = { setup: 'Setup', health: 'Health Check', deploys: 'Deployment Status', sandboxes: 'Sandboxes', home: null, landing: null }[page];
         toast(where ? `Opening ${where} in ${o.name}` : priv ? `Opening ${o.name} in a private window` : `Opening ${o.name} in your browser`);
         try {
           record(await b().orgOpen(o.target, page, priv));

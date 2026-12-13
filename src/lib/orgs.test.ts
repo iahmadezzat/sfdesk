@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canSignInAgain, connectionStatus, mergeKnownStatus, nameBreaks, nameList, normalizeOrgs, openCommand, relTime, searchOrgs, slug, sortOrgs, DAY } from './orgs';
+import { canSignInAgain, connectionStatus, mergeKnownStatus, nameBreaks, nameList, normalizeOrgs, openCommand, relTime, searchOrgs, slug, sortOrgs, startPage, DAY } from './orgs';
 import type { Org } from './types';
 
 const NOW = new Date(2026, 10, 30, 12, 0, 0).getTime(); // Nov 30, 2026, local time
@@ -224,8 +224,10 @@ describe('searchOrgs', () => {
 });
 
 describe('openCommand', () => {
-  it('always names the page, so an org opens on its home page and not in Setup', () => {
-    expect(openCommand('dev')).toBe('sf org open --target-org dev --path lightning/page/home');
+  it('leaves the landing page to Salesforce, and names the home page when asked', () => {
+    expect(openCommand('dev')).toBe('sf org open --target-org dev');
+    expect(openCommand('dev', 'landing', true)).toBe('sf org open --target-org dev --private');
+    expect(openCommand('dev', 'home')).toBe('sf org open --target-org dev --path lightning/page/home');
     expect(openCommand('dev', 'home', true)).toBe('sf org open --target-org dev --path lightning/page/home --private');
   });
   it('opens the Setup pages it is asked for', () => {
@@ -234,6 +236,18 @@ describe('openCommand', () => {
     expect(openCommand('dev', 'deploys')).toBe('sf org open --target-org dev --path lightning/setup/DeployStatus/home');
   });
   it('quotes a connection name with a space, so a pasted copy still works', () => {
-    expect(openCommand('MMHD XP')).toBe('sf org open --target-org "MMHD XP" --path lightning/page/home');
+    expect(openCommand('MMHD XP')).toBe('sf org open --target-org "MMHD XP"');
+    expect(openCommand('MMHD XP', 'home')).toBe('sf org open --target-org "MMHD XP" --path lightning/page/home');
+  });
+});
+
+describe('startPage', () => {
+  it('opens scratch orgs on the home page, so they skip Setup', () => {
+    expect(startPage({ kind: 'scratch' })).toBe('home');
+  });
+  it('opens every other org on its own landing page', () => {
+    expect(startPage({ kind: 'prod' })).toBe('landing');
+    expect(startPage({ kind: 'sandbox' })).toBe('landing');
+    expect(startPage({ kind: 'dev' })).toBe('landing');
   });
 });
