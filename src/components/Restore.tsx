@@ -13,6 +13,7 @@ import {
   canPutBack,
   chainText,
   choiceList,
+  createdText,
   defaultChoices,
   deletedOf,
   normalizeSource,
@@ -542,7 +543,7 @@ function ConfirmDialog({ s, choices, onClose, onStarted }: { s: RestoreStatus; c
           {totals.undelete > 0 && <li style={item}>Undeletes {recordsText(totals.undelete)} from the Recycle Bin. They keep their Ids.</li>}
           {totals.insert > 0 && (
             <li style={item}>
-              Inserts {recordsText(totals.insert)} again{totals.files ? `, with their ${filesText(totals.files)}` : ''}. They get new Ids: sfDesk points lookups at them, and the log maps each old Id to its new one. Created By and Created Date will show you and today.
+              Inserts {recordsText(totals.insert)} again{totals.files ? `, with their ${filesText(totals.files)}` : ''}. They get new Ids: sfDesk points lookups at them, and the log maps each old Id to its new one. {createdText(totals)}
             </li>
           )}
           {totals.update > 0 && <li style={item}>Rolls back {recordsText(totals.update)}: their fields get the backup’s values, replacing changes made since.</li>}

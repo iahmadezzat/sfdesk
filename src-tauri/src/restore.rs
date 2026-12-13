@@ -56,13 +56,14 @@ const SHOWN_PROBLEMS: usize = 30;
 /// How long one request may take.
 const REQUEST_TIME: Duration = Duration::from_secs(5 * 60);
 
-/// Fields never sent back: Salesforce sets them.
+/// Fields never sent back: Salesforce sets them. The audit fields (CreatedDate,
+/// CreatedById, LastModifiedDate, LastModifiedById) aren't here: they're
+/// createable on insert when the org turned on "Set Audit Fields upon Record
+/// Creation" and the user has that permission, and then records put back keep them.
 const SYSTEM_FIELDS: &[&str] = &[
     "Id",
     "IsDeleted",
     "SystemModstamp",
-    "LastModifiedDate",
-    "LastModifiedById",
     "LastViewedDate",
     "LastReferencedDate",
     "LastActivityDate",
@@ -366,6 +367,15 @@ pub struct Meta {
     pub fields: HashMap<String, FieldMeta>,
 }
 
+impl Meta {
+    /// Whether the user may set Created By and Created Date on insert.
+    pub fn keeps_created(&self) -> bool {
+        ["CreatedDate", "CreatedById"]
+            .iter()
+            .all(|n| self.fields.get(*n).is_some_and(|f| f.createable))
+    }
+}
+
 /// What a describe says about an object and its fields.
 pub fn meta(describe: &Value) -> Meta {
     let flag = |v: &Value, k: &str| v.get(k).and_then(Value::as_bool).unwrap_or(false);
@@ -509,6 +519,9 @@ pub struct ObjectStatus {
     pub can_insert: bool,
     pub can_undelete: bool,
     pub can_update: bool,
+    /// Records inserted again keep the backup's Created By and Created Date
+    /// (the user may set audit fields), instead of the user and now.
+    pub keeps_created: bool,
     /// What applying does, and what it did.
     pub put_back: bool,
     pub roll_back: bool,
@@ -786,6 +799,7 @@ pub(crate) async fn compare_start(state: &AppState, input: CompareInput) -> R<St
                 fields: Vec::new(),
                 whole: false,
                 bin_unknown: false,
+                keeps_created: false,
                 can_insert: false,
                 can_undelete: false,
                 can_update: false,
@@ -998,6 +1012,7 @@ async fn compare_all(run: Arc<Run>, members: Vec<Member>, names: Vec<String>) {
                                 o.can_insert = m.createable;
                                 o.can_update = m.updateable;
                                 o.can_undelete = m.undeletable;
+                                o.keeps_created = m.keeps_created();
                             });
                             metas.insert(name.clone(), m);
                         }
@@ -2961,6 +2976,95 @@ mod tests {
             Value::Object(rec),
             json!({ "attributes": { "type": "Account" }, "ParentId": null })
         );
+    }
+
+    /// With "Set Audit Fields upon Record Creation", Salesforce makes the audit
+    /// fields createable, and records put back keep who made them and when.
+    #[test]
+    fn keeps_created_by_when_the_user_may_set_audit_fields() {
+        let audit = |createable: bool| {
+            let mut d = describe();
+            let fields = d["fields"].as_array_mut().unwrap();
+            for (name, kind) in [
+                ("CreatedDate", "datetime"),
+                ("CreatedById", "reference"),
+                ("LastModifiedDate", "datetime"),
+                ("LastModifiedById", "reference"),
+            ] {
+                fields.push(json!({ "name": name, "type": kind, "referenceTo": ["User"], "createable": createable, "updateable": false, "nillable": false }));
+            }
+            meta(&d)
+        };
+        let header: Vec<String> = [
+            "Id",
+            "Name",
+            "CreatedDate",
+            "CreatedById",
+            "LastModifiedDate",
+            "LastModifiedById",
+            "SystemModstamp",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        let user = "005000000000001AAA";
+        let row: Vec<String> = [
+            D,
+            "Delta",
+            "2024-03-01T09:00:00.000Z",
+            user,
+            "2025-01-02T10:00:00.000Z",
+            user,
+            "2025-01-02T10:00:00.000Z",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        let insert = |m: &Meta| {
+            record_json(
+                "Account",
+                m,
+                &header,
+                &row,
+                Mode::Insert,
+                &Ids::default(),
+                &mut Vec::new(),
+            )
+            .unwrap()
+        };
+        let allowed = audit(true);
+        assert!(allowed.keeps_created());
+        assert_eq!(
+            Value::Object(insert(&allowed)),
+            json!({
+                "attributes": { "type": "Account" },
+                "Name": "Delta",
+                "CreatedDate": "2024-03-01T09:00:00.000Z",
+                "CreatedById": user,
+                "LastModifiedDate": "2025-01-02T10:00:00.000Z",
+                "LastModifiedById": user,
+            })
+        );
+        // Without the permission they aren't createable, and nothing is sent.
+        let not = audit(false);
+        assert!(!not.keeps_created());
+        assert!(!meta(&describe()).keeps_created());
+        assert_eq!(
+            Value::Object(insert(&not)),
+            json!({ "attributes": { "type": "Account" }, "Name": "Delta" })
+        );
+        // A roll back never writes them: they aren't updateable.
+        let rec = record_json(
+            "Account",
+            &allowed,
+            &header,
+            &row,
+            Mode::Update(None),
+            &Ids::default(),
+            &mut Vec::new(),
+        )
+        .unwrap();
+        assert!(!rec.contains_key("CreatedDate") && !rec.contains_key("LastModifiedById"));
     }
 
     #[test]

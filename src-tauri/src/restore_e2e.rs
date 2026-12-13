@@ -457,6 +457,15 @@ async fn scenario(state: &AppState, org: &Org, stamp: &str, folder: &Path) -> Re
         )
         .await?;
     let (c1, c2) = (contacts[0].clone(), contacts[1].clone());
+    let c2_made = org
+        .query(
+            &format!("SELECT CreatedDate, CreatedById FROM Contact WHERE Id = '{c2}'"),
+            false,
+        )
+        .await?
+        .first()
+        .cloned()
+        .unwrap_or_default();
     let opp = org
         .insert(
             "Opportunity",
@@ -667,6 +676,29 @@ async fn scenario(state: &AppState, org: &Org, stamp: &str, folder: &Path) -> Re
         c2_new["Email"] == "c2@example.com",
         "C2 should have its email back"
     );
+    // With "Set Audit Fields upon Record Creation" it keeps who made it and when.
+    let c2_now = org
+        .query(
+            &format!(
+                "SELECT CreatedDate, CreatedById FROM Contact WHERE Id = '{}'",
+                id(c2_new)
+            ),
+            false,
+        )
+        .await?
+        .first()
+        .cloned()
+        .unwrap_or_default();
+    if object(&s, "Contact")["keepsCreated"] == true {
+        ensure!(
+            c2_now["CreatedDate"] == c2_made["CreatedDate"]
+                && c2_now["CreatedById"] == c2_made["CreatedById"],
+            "C2 should keep its Created By and Created Date: was {c2_made}, now {c2_now}"
+        );
+        println!("  C2 kept its Created By and Created Date");
+    } else {
+        println!("  audit fields can't be set here, so C2 shows the restore as created");
+    }
     let opps = org
         .query(
             &format!("SELECT Id FROM Opportunity WHERE Id = '{opp}'"),

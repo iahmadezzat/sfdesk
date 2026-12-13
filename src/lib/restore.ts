@@ -45,6 +45,8 @@ export interface RestoreObject {
   canInsert: boolean;
   canUndelete: boolean;
   canUpdate: boolean;
+  /** Records inserted again keep the backup's Created By and Created Date (the user may set audit fields). */
+  keepsCreated?: boolean;
   putBack: boolean;
   rollBack: boolean;
   undeleted: number;
@@ -148,24 +150,39 @@ export function rollBackCount(o: RestoreObject, fields: string[] | null): number
 }
 
 /** What applying the choices does, in numbers. */
-export function planTotals(s: RestoreStatus, choices: Choices): { undelete: number; insert: number; update: number; objects: number; files: number } {
+export function planTotals(
+  s: RestoreStatus,
+  choices: Choices,
+): { undelete: number; insert: number; update: number; objects: number; files: number; keepCreated: number } {
   let undelete = 0;
   let insert = 0;
   let update = 0;
   let files = 0;
+  let keepCreated = 0;
   const list = choiceList(s, choices);
   for (const c of list) {
     const o = s.objects.find((x) => x.name === c.object);
     if (!o) continue;
     if (c.putBack) {
       const bin = o.canUndelete ? o.bin : 0;
+      const inserted = o.gone + (o.bin - bin);
       undelete += bin;
-      insert += o.gone + (o.bin - bin);
-      if (o.name === 'Attachment' || o.name === 'ContentVersion' || o.name === 'Document') files += o.gone + (o.bin - bin);
+      insert += inserted;
+      if (o.keepsCreated) keepCreated += inserted;
+      if (o.name === 'Attachment' || o.name === 'ContentVersion' || o.name === 'Document') files += inserted;
     }
     if (c.rollBack) update += rollBackCount(o, c.fields);
   }
-  return { undelete, insert, update, objects: list.length, files };
+  return { undelete, insert, update, objects: list.length, files, keepCreated };
+}
+
+/** What records inserted again show as Created By and Created Date. */
+export function createdText(t: { insert: number; keepCreated: number }): string {
+  if (t.insert > 0 && t.keepCreated >= t.insert) return 'They keep their Created By and Created Date from the backup.';
+  const how =
+    'To keep the backup’s, turn on “Set Audit Fields upon Record Creation” in Setup › User Interface, give yourself that permission (and “Update Records with Inactive Owners” for records made by people no longer active), then compare again.';
+  if (t.keepCreated > 0) return `Some keep their Created By and Created Date from the backup; the others will show you and today. ${how}`;
+  return `Created By and Created Date will show you and today. ${how}`;
 }
 
 /** "the full backup of Thu, Dec 10 and 2 backups of changes after it" */

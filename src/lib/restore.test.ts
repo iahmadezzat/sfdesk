@@ -3,6 +3,7 @@ import {
   canPutBack,
   chainText,
   choiceList,
+  createdText,
   defaultChoices,
   deletedOf,
   normalizeSource,
@@ -128,12 +129,21 @@ describe('choices', () => {
   it('counts what applying does', () => {
     const c = defaultChoices(s);
     c.Contact = { putBack: false, rollBack: true, fields: null };
-    expect(planTotals(s, c)).toEqual({ undelete: 6, insert: 4, update: 5, objects: 2, files: 0 });
+    expect(planTotals(s, c)).toEqual({ undelete: 6, insert: 4, update: 5, objects: 2, files: 0, keepCreated: 0 });
   });
 
   it('inserts what can’t be undeleted', () => {
     const t = status({ objects: [obj('Attachment', { gone: 2, bin: 3, canUndelete: false })] });
-    expect(planTotals(t, defaultChoices(t))).toEqual({ undelete: 0, insert: 5, update: 0, objects: 1, files: 5 });
+    expect(planTotals(t, defaultChoices(t))).toEqual({ undelete: 0, insert: 5, update: 0, objects: 1, files: 5, keepCreated: 0 });
+  });
+
+  it('says whether records put back keep who created them', () => {
+    const t = status({ objects: [obj('Account', { gone: 2, keepsCreated: true }), obj('Contact', { gone: 3 })] });
+    const totals = planTotals(t, defaultChoices(t));
+    expect(totals.keepCreated).toBe(2);
+    expect(createdText(totals)).toMatch(/^Some keep their Created By/);
+    expect(createdText({ insert: 2, keepCreated: 2 })).toBe('They keep their Created By and Created Date from the backup.');
+    expect(createdText({ insert: 3, keepCreated: 0 })).toMatch(/^Created By and Created Date will show you and today\. .*Set Audit Fields upon Record Creation/);
   });
 
   it('knows when records can come back', () => {
