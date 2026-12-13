@@ -7,9 +7,10 @@
 //   ?backup=new      acme-prod has no plan yet (no folder chosen)
 //   ?backup=running  a backup of acme-prod is halfway through its records
 //   ?backup=done     the last backup finished, with a few problems
+//   &zip=1           acme-prod's backups are zipped (and the plan zips them)
 
 import type { Backend } from './backend';
-import { normalizePlan, type BackupPick, type BackupPlan, type BackupStatus, type ObjectStatus } from './backup';
+import { normalizePlan, type BackupPick, type BackupPlan, type BackupState, type BackupStatus, type ObjectStatus } from './backup';
 import type { Ran } from './types';
 
 interface Host {
@@ -145,6 +146,9 @@ function manifest(s: BackupStatus): Record<string, unknown> {
   };
 }
 
+/** About how big a backup gets zipped: records shrink a lot, files hardly. */
+const zipSize = (bytes: number, files: number) => Math.round((bytes - files) * 0.16 + files * 0.93);
+
 /** What backup_history lists for a backup.json. */
 function past(path: string, m: Record<string, unknown>) {
   const objects = (m.objects as { state: string }[]) ?? [];
@@ -165,6 +169,7 @@ function past(path: string, m: Record<string, unknown>) {
     failed: objects.filter((o) => o.state === 'failed').length,
     files: m.files,
     metadata: m.metadata,
+    zipBytes: path.endsWith('.zip') ? zipSize(m.bytes as number, ((m.files as { bytes?: number } | null)?.bytes ?? 0) as number) : null,
   };
 }
 
@@ -190,20 +195,30 @@ function blankStatus(id: number, username: string, orgName: string, parent: stri
     signIn: false,
     filesWanted: plan.files,
     metadataWanted: plan.metadata,
+    zipWanted: plan.zip,
     objects: [],
     uncounted: [],
     files: { total: 0, done: 0, failed: 0, bytes: 0, totalBytes: 0, failures: [] },
     metadata: { state: 'waiting', components: 0, parts: 0, partsDone: 0, problems: [], problemCount: 0, message: null },
+    zip: { state: 'waiting', done: 0, total: 0, size: 0, message: null },
     removed: 0,
   };
+}
+
+/** The backup packed into its zip. */
+function zipped(s: BackupStatus) {
+  const bytes = s.objects.reduce((n, o) => n + o.bytes, 0) + s.files.bytes;
+  s.zip = { state: 'done', done: bytes, total: bytes, size: zipSize(bytes, s.files.bytes), message: null };
+  s.folder += '.zip';
+  s.folderName += '.zip';
 }
 
 const objectStatus = (name: string, expected: number | null): ObjectStatus => ({ name, expected, state: 'waiting', records: 0, bytes: 0, message: null, rest: false, ms: 0, since: null });
 
 /** A finished backup of acme-prod, `days` ago: a full one, or only what changed since the day before. */
-function seededBackup(days: number, kind: 'full' | 'changes', trigger: 'manual' | 'schedule', opts: { failed?: string; stopped?: boolean; metadata?: boolean } = {}): BackupStatus {
+function seededBackup(days: number, kind: 'full' | 'changes', trigger: 'manual' | 'schedule', opts: { failed?: string; stopped?: boolean; metadata?: boolean; zip?: boolean } = {}): BackupStatus {
   const started = trigger === 'schedule' ? at2(days) : at2(days) + 13.4 * 3_600_000;
-  const plan = normalizePlan({ metadata: opts.metadata ?? true });
+  const plan = normalizePlan({ metadata: opts.metadata ?? true, zip: opts.zip && !opts.stopped });
   const s = blankStatus(0, 'admin@acme.example', 'acme-prod', MOCK_BACKUP_FOLDER, started, plan, trigger);
   s.kind = kind;
   // A little growth each day, so comparing two backups shows changes.
@@ -241,30 +256,33 @@ function seededBackup(days: number, kind: 'full' | 'changes', trigger: 'manual' 
   s.finished = iso(started + (opts.stopped ? took * 0.4 : took));
   s.state = opts.stopped ? 'stopped' : 'done';
   s.phase = 'summary';
+  if (s.zipWanted) zipped(s);
   return s;
 }
 
 export function mockBackupCalls(host: Host): BackupCalls {
-  const mode = new URLSearchParams(window.location.search).get('backup');
+  const params = new URLSearchParams(window.location.search);
+  const mode = params.get('backup');
+  const zip = params.get('zip') === '1';
   const plans = new Map<string, BackupPlan>();
   if (mode !== 'new') {
     plans.set(
       'admin@acme.example',
-      normalizePlan({ folder: MOCK_BACKUP_FOLDER, leaveOut: ['LoginHistory', 'AsyncApexJob'], metadata: true, changes: true, schedule: { every: 'day', at: '02:00', day: 0 }, keep: 14, name: 'acme-prod', orgId: '00D5j00000A1cmEEAR', lastAuto: iso(at2(0)) }),
+      normalizePlan({ folder: MOCK_BACKUP_FOLDER, leaveOut: ['LoginHistory', 'AsyncApexJob'], metadata: true, changes: true, zip, schedule: { every: 'day', at: '02:00', day: 0 }, keep: 14, name: 'acme-prod', orgId: '00D5j00000A1cmEEAR', lastAuto: iso(at2(0)) }),
     );
   }
   /** Backups on "disk", by folder path: their backup.json. */
   const disk = new Map<string, Record<string, unknown>>();
   const keep = (s: BackupStatus) => disk.set(s.folder, manifest(s));
   if (mode !== 'new') {
-    keep(seededBackup(7, 'full', 'schedule'));
-    keep(seededBackup(6, 'changes', 'schedule'));
-    keep(seededBackup(5, 'changes', 'schedule'));
-    keep(seededBackup(4, 'full', 'manual', { stopped: true, metadata: false }));
-    keep(seededBackup(3, 'changes', 'schedule', { failed: 'EmailMessage' }));
-    keep(seededBackup(2, 'full', 'schedule'));
-    keep(seededBackup(1, 'changes', 'schedule'));
-    keep(seededBackup(0, 'changes', 'schedule'));
+    keep(seededBackup(7, 'full', 'schedule', { zip }));
+    keep(seededBackup(6, 'changes', 'schedule', { zip }));
+    keep(seededBackup(5, 'changes', 'schedule', { zip }));
+    keep(seededBackup(4, 'full', 'manual', { stopped: true, metadata: false, zip }));
+    keep(seededBackup(3, 'changes', 'schedule', { failed: 'EmailMessage', zip }));
+    keep(seededBackup(2, 'full', 'schedule', { zip }));
+    keep(seededBackup(1, 'changes', 'schedule', { zip }));
+    keep(seededBackup(0, 'changes', 'schedule', { zip }));
   }
 
   let current: BackupStatus | null = null;
@@ -272,6 +290,15 @@ export function mockBackupCalls(host: Host): BackupCalls {
   let timer: ReturnType<typeof setInterval> | null = null;
   /** Each object's own pace, in ticks. */
   const work = new Map<string, number>();
+  /** How the backup ended, while it is being zipped. */
+  let ending: BackupState = 'done';
+
+  const end = (s: BackupStatus) => {
+    s.state = ending;
+    keep(s);
+    if (timer) clearInterval(timer);
+    timer = null;
+  };
 
   const finish = (s: BackupStatus) => {
     s.phase = 'summary';
@@ -281,16 +308,33 @@ export function mockBackupCalls(host: Host): BackupCalls {
       s.metadata.message = 'The backup ended first.';
     }
     s.finished = iso(Date.now());
-    s.state = s.error ? 'failed' : s.state === 'stopping' ? 'stopped' : 'done';
-    keep(s);
-    if (timer) clearInterval(timer);
-    timer = null;
+    ending = s.error ? 'failed' : s.state === 'stopping' ? 'stopped' : 'done';
+    if (s.zipWanted && ending === 'stopped') s.zip = { ...s.zip, state: 'skipped', message: 'Not zipped, since you stopped the backup.' };
+    else if (s.zipWanted) {
+      s.phase = 'zip';
+      s.zip = { ...s.zip, state: 'zipping', done: 0, total: s.objects.reduce((n, o) => n + o.bytes, 0) + s.files.bytes };
+      return;
+    }
+    end(s);
   };
 
   /** One step of the pretend backup, every 250 ms. */
   const tick = () => {
     const s = current;
     if (!s || (s.state !== 'running' && s.state !== 'stopping')) return;
+    if (s.phase === 'zip') {
+      if (s.state === 'stopping') {
+        s.zip = { ...s.zip, state: 'skipped', message: 'Not zipped, since you stopped it. The backup is kept as a folder.' };
+        end(s);
+        return;
+      }
+      s.zip.done = Math.min(s.zip.total, s.zip.done + Math.ceil(s.zip.total / 8));
+      if (s.zip.done >= s.zip.total) {
+        zipped(s);
+        end(s);
+      }
+      return;
+    }
     if (s.state === 'stopping') {
       finish(s);
       return;

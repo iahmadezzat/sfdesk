@@ -252,8 +252,12 @@ Needs two published releases, N and N+1.
   open it again, and the missed one runs about two minutes later. Keep 3, then
   back up until older ones are deleted, and check the newest full backup stays.
   History lists them, Details compares two full backups, Show in Finder or File
-  Explorer opens the folder, and Delete removes one after asking. On Windows,
-  use a folder whose path has spaces and an ampersand.
+  Explorer opens the folder, and Delete removes one after asking. Turn on Zip
+  each backup and back up again: the folder becomes one .zip that Finder or File
+  Explorer opens (one folder inside, backup.json first), History lists it with
+  its zip size, Details and Delete work on it, and the next Copy only what
+  changed backup builds on it. Stop one while it zips: it stays a folder. On
+  Windows, use a folder whose path has spaces and an ampersand.
 - [ ] Settings: hiding Packages removes it from the sidebar and ⌘K, and the page
   shortcuts still match the sidebar. Hiding pools removes Pools and the "In pool"
   label from Connections.

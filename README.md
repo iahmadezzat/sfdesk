@@ -204,6 +204,7 @@ Every change asks first. On production, sfDesk checks with the org itself and sa
 - **Every day or every week** at a time you pick, while sfDesk is open (even in the background). A backup missed while it was closed runs when it opens, and a system notification says how it went.
 - **Copy only what changed.** After a full backup, the next ones copy just the records created, changed or deleted since, which takes minutes instead of hours. A full backup is made again once a week.
 - **Keep the newest 3, 7, 14, 30 or 90** backups, or all of them. Older ones are deleted after a backup finishes, but the newest full backup and everything after it always stay.
+- **Zip each backup** into one `.zip` file if you like. Records shrink a lot zipped. History, comparing, copying only what changed and keeping the newest few all work the same with zipped backups.
 - **History** lists the backups in the folder with their size, records and how long they took. Open one to see what it copied object by object, or how many records each object gained or lost since the full backup before it.
 - **Follow a backup** from any page, and stop it when you like: what it copied so far stays. Objects Salesforce refuses, and files that wouldn't download, are listed with the reason.
 
@@ -547,7 +548,7 @@ cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings &
 | `src-tauri/src/sandboxes.rs` | A production org's sandboxes and their copies: creating, cloning, refreshing, activating, signing in and deleting |
 | `src-tauri/src/users.rs` | Users: finding and counting them, permission set assignments, freezing, password resets and logging in as them |
 | `src-tauri/src/backup.rs` | Backups: counting records, Bulk API exports, file downloads, backups of changes and `backup.json` |
-| `src-tauri/src/backup_plan.rs`, `backup_meta.rs` | Each connection's backup plan and schedule, history and retention, and the metadata part of a backup |
+| `src-tauri/src/backup_plan.rs`, `backup_meta.rs`, `backup_zip.rs` | Each connection's backup plan and schedule, history and retention, the metadata part of a backup, and zipped backups |
 | `src-tauri/src/orginfo.rs` | Org details, limits, licenses, installed packages and Digital Wallet |
 | `src-tauri/src/health.rs` | The Health Check: Salesforce's score and settings, and the checks sfDesk adds |
 | `src-tauri/src/records.rs` | Deleting the records picked in query results |

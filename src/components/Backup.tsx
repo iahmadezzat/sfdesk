@@ -5,7 +5,7 @@
 // lists the backups in the folder, with what each copied, and compares two full
 // ones. The core does the work (src-tauri/src/backup.rs, backup_plan.rs).
 
-import { CalendarClock, DatabaseBackup, FolderOpen, History as HistoryIcon, MoreHorizontal, RefreshCw, Square } from 'lucide-react';
+import { CalendarClock, DatabaseBackup, FileArchive, FolderOpen, History as HistoryIcon, MoreHorizontal, RefreshCw, Square } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { getBackend } from '../lib/backend';
 import {
@@ -365,6 +365,9 @@ function BackupPanel({
           </div>
         )}
         <Hint>Each backup gets a folder of its own in it, named after the connection and the time. An external drive, or a folder your cloud drive or {mac ? 'Time Machine' : 'File History'} also keeps, is a good place.</Hint>
+        <div style={{ maxWidth: 620 }}>
+          <Switch on={plan.zip} onClick={() => update({ zip: !plan.zip })} title="Zip each backup" hint="Packs each finished backup into one .zip file instead of a folder. Records take far less space zipped; attachments and files barely shrink. sfDesk still lists, compares and cleans up zipped backups." />
+        </div>
       </Step>
 
       <Step n={2} title="What to back up" done={!counting && !nothing} off={busy}>
@@ -669,7 +672,9 @@ function Finished({ run, org, onReveal, onAgain, onHistory }: { run: BackupStatu
         <strong>{summaryText(run)}</strong> Took {tookText(run.started, run.finished)}.
         {run.kind === 'changes' && unchanged ? ` ${objectsText(unchanged)} had no changes.` : ''}
         {run.removed ? ` Deleted ${backupsText(run.removed)} to keep only the newest ones.` : ''}
+        {run.zipWanted && run.zip.state === 'done' ? ` Saved as one ${formatBytes(run.zip.size)} zip.` : ''}
       </Note>
+      {run.zipWanted && run.zip.message && (run.zip.state === 'skipped' ? <Hint>{run.zip.message}</Hint> : <Note tone="amber">{run.zip.message}</Note>)}
       {run.error && (
         <ErrorAlert action={run.signIn && run.username === org.username && org.kind !== 'scratch' ? <SignInAgain org={org} /> : undefined}>
           {run.error}
@@ -766,7 +771,7 @@ function HistoryPanel({ visible, org, plan, status }: { visible: boolean; org: O
   const finished = (list ?? []).filter((p) => p.state !== 'running' && p.state !== 'stopping');
   const last = finished[0] ?? null;
   const next = nextRun(plan.schedule, new Date());
-  const total = (list ?? []).reduce((n, p) => n + p.bytes, 0);
+  const total = (list ?? []).reduce((n, p) => n + (p.zipBytes ?? p.bytes), 0);
   const lastFull = finished.find((p) => p.kind === 'full' && p.state === 'done');
 
   return (
@@ -815,7 +820,7 @@ function HistoryPanel({ visible, org, plan, status }: { visible: boolean; org: O
           ))}
         </div>
       )}
-      <Hint>Each backup is a folder with a CSV file per object in data/, the files in files/ with files/files.csv saying where each belongs, the metadata in metadata/, and backup.json describing it all. A backup of changes holds only records created, changed or deleted since the one before (deleted ones have IsDeleted true).</Hint>
+      <Hint>Each backup is a folder with a CSV file per object in data/, the files in files/ with files/files.csv saying where each belongs, the metadata in metadata/, and backup.json describing it all. A zipped backup holds that same folder in one .zip. A backup of changes holds only records created, changed or deleted since the one before (deleted ones have IsDeleted true).</Hint>
       {details && <DetailsDialog past={details} list={list ?? []} onClose={() => setDetails(null)} onReveal={() => reveal(details)} />}
       {removing && (
         <DeleteDialog
@@ -877,8 +882,9 @@ function HistoryRow({ header, past, onOpen, menu }: { header?: boolean; past?: P
       <span role="cell" style={{ ...cell, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
         {past.records.toLocaleString()}
       </span>
-      <span role="cell" style={{ ...cell, textAlign: 'right', fontVariantNumeric: 'tabular-nums', color: t.text2 }}>
-        {formatBytes(past.bytes)}
+      <span role="cell" title={past.zipBytes !== null ? `Zipped: ${formatBytes(past.zipBytes)} on disk, ${formatBytes(past.bytes)} unzipped` : undefined} style={{ ...cell, display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 5, fontVariantNumeric: 'tabular-nums', color: t.text2 }}>
+        {past.zipBytes !== null && <FileArchive size={12} strokeWidth={2} aria-label="Zipped" style={{ flex: '0 0 auto' }} />}
+        {formatBytes(past.zipBytes ?? past.bytes)}
       </span>
       <span role="cell" style={{ ...cell, color: t.text2 }}>
         {past.finished ? tookText(past.started, past.finished) : '–'}
@@ -952,7 +958,8 @@ function DetailsDialog({ past, list, onClose, onReveal }: { past: PastBackup; li
           <>
             {recordsText(past.records)} from {objectsText(past.objects)}, {formatBytes(past.bytes)}
             {past.files ? `, ${(past.files.saved ?? 0).toLocaleString()} of ${filesText(past.files.total ?? 0)}` : ''}
-            {past.metadata?.state === 'done' ? `, ${componentsText(past.metadata.components ?? 0)} of metadata` : ''}. {pastState(past).label}
+            {past.metadata?.state === 'done' ? `, ${componentsText(past.metadata.components ?? 0)} of metadata` : ''}
+            {past.zipBytes !== null ? `, zipped to ${formatBytes(past.zipBytes)}` : ''}. {pastState(past).label}
             {past.finished ? `, took ${tookText(past.started, past.finished)}` : ''}.
           </>
         }
@@ -1065,7 +1072,7 @@ function DeleteDialog({ past, later, onClose, onDone }: { past: PastBackup; late
       <DialogTitle id="od-bkdel-title" title="Delete this backup?" sub={past.folderName} onClose={onClose} />
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: '0 24px', fontSize: 13, lineHeight: 1.5 }}>
         <span>
-          sfDesk deletes the folder and everything in it: {recordsText(past.records)}, {formatBytes(past.bytes)}. It doesn’t go to the {navigator.userAgent.includes('Mac') ? 'Trash' : 'Recycle Bin'}, and it can’t be undone.
+          sfDesk deletes {past.zipBytes !== null ? 'the zip' : 'the folder and everything in it'}: {recordsText(past.records)}, {formatBytes(past.zipBytes ?? past.bytes)}. It doesn’t go to the {navigator.userAgent.includes('Mac') ? 'Trash' : 'Recycle Bin'}, and it can’t be undone.
         </span>
         {past.kind === 'full' && later > 0 && <Note tone="amber">{`${backupsText(later)} of changes came after it. Without a full backup before them, they only hold what changed.`}</Note>}
         {error !== null && <ErrorAlert>{errorText(error)}</ErrorAlert>}

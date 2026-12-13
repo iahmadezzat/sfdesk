@@ -2,6 +2,7 @@ mod analyzer;
 mod backup;
 mod backup_meta;
 mod backup_plan;
+mod backup_zip;
 mod chrome;
 mod commands;
 mod dataio;

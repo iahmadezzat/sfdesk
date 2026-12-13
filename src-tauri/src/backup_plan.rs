@@ -5,6 +5,7 @@
 //!
 //! Plans live in backup-plans.json in the app's config folder, by username.
 
+use crate::backup_zip::{is_zip, read_manifest, remove_backup};
 use crate::commands::{join_err, AppState, R};
 use crate::sf::{self, SfError};
 use chrono::{DateTime, Datelike, Duration as Days, Local, NaiveTime, TimeZone, Utc};
@@ -60,6 +61,8 @@ pub struct Plan {
     pub metadata: bool,
     /// Copy only records changed since the last backup in the folder.
     pub changes: bool,
+    /// Pack each finished backup into one .zip instead of leaving a folder.
+    pub zip: bool,
     pub schedule: Schedule,
     /// Keep this many backups of the connection in the folder; 0 keeps all.
     pub keep: u32,
@@ -159,6 +162,7 @@ pub fn clean(p: Plan) -> Plan {
         files: p.files,
         metadata: p.metadata,
         changes: p.changes,
+        zip: p.zip,
         schedule,
         keep: p.keep.min(999),
         name: p
@@ -330,6 +334,8 @@ pub struct Past {
     pub failed: u64,
     pub files: Option<Value>,
     pub metadata: Option<Value>,
+    /// The size of the zip, when the backup is one.
+    pub zip_bytes: Option<u64>,
 }
 
 /// What a backup.json says, when sfDesk wrote it.
@@ -389,20 +395,20 @@ pub fn read_past(path: &Path, json: &Value) -> Option<Past> {
         failed: objects.iter().filter(|o| state_of(o) == "failed").count() as u64,
         files: json.get("files").filter(|v| !v.is_null()).cloned(),
         metadata: json.get("metadata").filter(|v| !v.is_null()).cloned(),
+        zip_bytes: (path.is_file() && is_zip(path))
+            .then(|| std::fs::metadata(path).map(|m| m.len()).unwrap_or(0)),
     })
 }
 
-/// The backups sfDesk made in `folder`, newest first.
+/// The backups sfDesk made in `folder`, folders and zips, newest first.
 pub fn read_history(folder: &Path) -> Vec<Past> {
     let Ok(entries) = std::fs::read_dir(folder) else {
         return Vec::new();
     };
     let mut out: Vec<Past> = entries
         .flatten()
-        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
         .filter_map(|e| {
-            let text = std::fs::read_to_string(e.path().join("backup.json")).ok()?;
-            let json: Value = serde_json::from_str(&text).ok()?;
+            let json = read_manifest(&e.path())?;
             read_past(&e.path(), &json)
         })
         .collect();
@@ -411,15 +417,14 @@ pub fn read_history(folder: &Path) -> Vec<Past> {
     out
 }
 
-/// The folder of a backup sfDesk made: a real folder with sfDesk's backup.json.
+/// A backup sfDesk made: a real folder, or a zip, with sfDesk's backup.json.
 fn backup_dir(path: &str) -> R<(PathBuf, Value)> {
     let p = PathBuf::from(path);
     let gone = || invalid("That backup isn't there any more.");
-    if !p.is_absolute() || !p.is_dir() {
+    if !p.is_absolute() {
         return Err(gone());
     }
-    let text = std::fs::read_to_string(p.join("backup.json")).map_err(|_| gone())?;
-    let json: Value = serde_json::from_str(&text).map_err(|_| gone())?;
+    let json = read_manifest(&p).ok_or_else(gone)?;
     read_past(&p, &json)
         .ok_or_else(|| invalid("sfDesk didn't make that folder, so it leaves it alone."))?;
     Ok((p, json))
@@ -443,7 +448,7 @@ pub fn backup_manifest(path: String) -> R<Value> {
     Ok(backup_dir(&path)?.1)
 }
 
-/// Shows a backup's folder in Finder or File Explorer.
+/// Shows a backup's folder or zip in Finder or File Explorer.
 #[tauri::command]
 pub fn backup_reveal(path: String) -> R<()> {
     let (p, _) = backup_dir(&path)?;
@@ -451,15 +456,15 @@ pub fn backup_reveal(path: String) -> R<()> {
         .map_err(|e| invalid(format!("Couldn't show the folder: {e}")))
 }
 
-/// Deletes a backup's folder, after the page asked. Only folders sfDesk made, and
-/// never the one being written.
+/// Deletes a backup's folder or zip, after the page asked. Only backups sfDesk
+/// made, and never the one being written.
 #[tauri::command]
 pub async fn backup_delete(state: State<'_, AppState>, path: String) -> R<()> {
     let (p, _) = backup_dir(&path)?;
     if crate::backup::running_folder(&state).is_some_and(|f| f == p) {
         return Err(invalid("That backup is still running. Stop it first."));
     }
-    tauri::async_runtime::spawn_blocking(move || std::fs::remove_dir_all(&p))
+    tauri::async_runtime::spawn_blocking(move || remove_backup(&p))
         .await
         .map_err(join_err)?
         .map_err(|e| invalid(format!("Couldn't delete the backup: {e}")))
@@ -632,6 +637,7 @@ mod tests {
             failed: 0,
             files: None,
             metadata: None,
+            zip_bytes: None,
         }
     }
 
@@ -677,9 +683,20 @@ mod tests {
             json!({ "createdBy": "sfDesk 1.0.0", "org": { "username": "a@x.com" }, "started": "2026-12-12T00:00:00Z", "state": "done", "kind": "changes", "trigger": "schedule" }),
         );
         write("other", json!({ "createdBy": "Someone else" }));
+        write(
+            "zipped",
+            json!({ "createdBy": "sfDesk 1.0.0", "org": { "username": "a@x.com" }, "started": "2026-12-13T00:00:00Z", "state": "done" }),
+        );
+        let z = crate::backup_zip::zip_backup(&dir.join("zipped"), &|| false, &|_, _| {}).unwrap();
+        std::fs::write(dir.join("half.zip.part"), "x").unwrap();
         std::fs::create_dir(dir.join("empty")).unwrap();
         let h = read_history(&dir);
-        assert_eq!(h.len(), 2);
+        assert_eq!(h.len(), 3);
+        assert_eq!(h[0].folder_name, "zipped.zip");
+        assert_eq!(h[0].zip_bytes, Some(z.size));
+        assert_eq!(h[1].zip_bytes, None);
+        assert!(backup_dir(&z.path.to_string_lossy()).is_ok());
+        let h = &h[1..];
         assert_eq!(h[0].folder_name, "new");
         assert_eq!(
             (h[0].kind.as_str(), h[0].trigger.as_str()),

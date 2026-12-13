@@ -619,6 +619,20 @@ pub struct FilesStatus {
     pub failures: Vec<FileFailure>,
 }
 
+/// Packing the finished backup into one zip.
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ZipStatus {
+    /// waiting, zipping, done, failed, or skipped (stopped first).
+    pub state: &'static str,
+    /// Bytes packed so far, and in all.
+    pub done: u64,
+    pub total: u64,
+    /// The zip's size once made.
+    pub size: u64,
+    pub message: Option<String>,
+}
+
 /// An object left out because Salesforce wouldn't count its records.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -633,7 +647,8 @@ pub struct Status {
     pub id: u64,
     pub username: String,
     pub org_name: String,
-    /// The plan's folder, and the backup's own folder in it.
+    /// The plan's folder, and the backup's own folder in it (its zip, once
+    /// zipped).
     pub parent: String,
     pub folder: String,
     pub folder_name: String,
@@ -645,7 +660,7 @@ pub struct Status {
     pub kind: &'static str,
     /// manual or schedule.
     pub trigger: &'static str,
-    /// objects, fields, records, files, metadata or summary.
+    /// objects, fields, records, files, metadata, summary or zip.
     pub phase: &'static str,
     /// Objects found and counted, while the backup works out what to copy.
     pub listed: u64,
@@ -657,10 +672,12 @@ pub struct Status {
     pub sign_in: bool,
     pub files_wanted: bool,
     pub metadata_wanted: bool,
+    pub zip_wanted: bool,
     pub objects: Vec<ObjectStatus>,
     pub uncounted: Vec<Uncounted>,
     pub files: FilesStatus,
     pub metadata: MetaStatus,
+    pub zip: ZipStatus,
     /// Older backups deleted to keep only the newest ones.
     pub removed: u64,
 }
@@ -798,7 +815,7 @@ pub fn folder_name(org: &str, at: DateTime<Local>) -> String {
 }
 
 /// Makes a new folder in `parent` named `base`, or `base (2)` and so on when that
-/// is taken.
+/// is taken, by a folder or by a zipped backup.
 fn new_folder(parent: &Path, base: &str) -> R<PathBuf> {
     for n in 1..=99 {
         let name = if n == 1 {
@@ -806,6 +823,9 @@ fn new_folder(parent: &Path, base: &str) -> R<PathBuf> {
         } else {
             format!("{base} ({n})")
         };
+        if parent.join(format!("{name}.zip")).exists() {
+            continue;
+        }
         let p = parent.join(name);
         match std::fs::create_dir(&p) {
             Ok(()) => return Ok(p),
@@ -977,12 +997,17 @@ async fn start_job(
         sign_in: false,
         files_wanted: plan.files,
         metadata_wanted: plan.metadata,
+        zip_wanted: plan.zip,
         objects: listed.clone().unwrap_or_default(),
         uncounted: Vec::new(),
         files: FilesStatus::default(),
         metadata: MetaStatus {
             state: "waiting",
             ..MetaStatus::default()
+        },
+        zip: ZipStatus {
+            state: "waiting",
+            ..ZipStatus::default()
         },
         removed: 0,
     };
@@ -997,7 +1022,7 @@ async fn start_job(
         api: version(&api).to_owned(),
         org_id: plan.org_id.clone(),
     };
-    write_manifest(&run, &info);
+    write_manifest(&run, &info, "running");
     backups(state)?.run = Some(run.clone());
     let ctx = Arc::new(Ctx {
         sf: s,
@@ -1072,20 +1097,16 @@ pub fn backup_stop(state: State<'_, AppState>) -> R<()> {
 
 /// When each object was last copied into the folder (the start of that backup,
 /// ten minutes early so nothing saved while it ran is missed), from earlier
-/// backups of `username`. By lowercase object name.
+/// backups of `username`, folders and zips. By lowercase object name.
 pub fn last_copies(folder: &Path, username: &str) -> HashMap<String, DateTime<Utc>> {
     let mut out: HashMap<String, DateTime<Utc>> = HashMap::new();
     let Ok(entries) = std::fs::read_dir(folder) else {
         return out;
     };
     for e in entries.flatten() {
-        let Ok(text) = std::fs::read_to_string(e.path().join("backup.json")) else {
-            continue;
-        };
-        let Ok(json) = serde_json::from_str::<Value>(&text) else {
-            continue;
-        };
-        copies_in(&json, username, &mut out);
+        if let Some(json) = crate::backup_zip::read_manifest(&e.path()) {
+            copies_in(&json, username, &mut out);
+        }
     }
     out
 }
@@ -1363,7 +1384,10 @@ fn apply_retention(run: &Run, parent: &Path, keep: u32) {
     let mut removed = 0;
     for path in crate::backup_plan::retention_victims(&history, &s.username, keep) {
         let p = PathBuf::from(&path);
-        if p != run.folder && p.parent() == Some(parent) && std::fs::remove_dir_all(&p).is_ok() {
+        if p != run.folder
+            && p.parent() == Some(parent)
+            && crate::backup_zip::remove_backup(&p).is_ok()
+        {
             removed += 1;
         }
     }
@@ -1446,6 +1470,7 @@ async fn run_backup(
         }
     }
     let by_person = run.by_person.load(Ordering::SeqCst);
+    let mut end = "done";
     run.update(|s| {
         s.phase = "summary";
         for o in s
@@ -1462,7 +1487,7 @@ async fn run_backup(
                 .get_or_insert_with(|| "The backup ended first.".into());
         }
         s.finished = Some(now());
-        s.state = if s.error.is_some() {
+        end = if s.error.is_some() {
             "failed"
         } else if by_person {
             "stopped"
@@ -1470,11 +1495,26 @@ async fn run_backup(
             "done"
         };
     });
-    write_manifest(&run, &info);
-    let s = run.snapshot();
-    if s.state == "done" && plan.keep > 0 {
+    // backup.json says how the backup ended, also while it is being zipped.
+    write_manifest(&run, &info, end);
+    if end == "done" && plan.keep > 0 {
         apply_retention(&run, &parent, plan.keep);
+        if run.snapshot().removed > 0 {
+            write_manifest(&run, &info, end);
+        }
     }
+    if plan.zip {
+        if by_person {
+            run.update(|s| {
+                s.zip.state = "skipped";
+                s.zip.message = Some("Not zipped, since you stopped the backup.".into());
+            });
+        } else {
+            zip_up(&run).await;
+        }
+    }
+    run.update(|s| s.state = end);
+    let s = run.snapshot();
     // A scheduled backup, or a long one, says how it went.
     if !by_person && (s.trigger == "schedule" || started.elapsed() > Duration::from_secs(120)) {
         let title = match s.state {
@@ -1492,6 +1532,58 @@ async fn run_backup(
         };
         notify(&app, &title, &body);
     }
+}
+
+/// Packs the finished backup into one zip. When that fails or is stopped, the
+/// backup stays a folder, complete, and the status says why.
+async fn zip_up(run: &Arc<Run>) {
+    run.update(|s| {
+        s.phase = "zip";
+        s.zip.state = "zipping";
+    });
+    let r = run.clone();
+    let folder = run.folder.clone();
+    let res = tauri::async_runtime::spawn_blocking(move || {
+        crate::backup_zip::zip_backup(&folder, &|| *r.stop.borrow(), &|done, total| {
+            r.update(|s| {
+                s.zip.done = done;
+                s.zip.total = total;
+            })
+        })
+    })
+    .await;
+    run.update(|s| match res {
+        Ok(Ok(z)) => {
+            s.zip.state = "done";
+            s.zip.size = z.size;
+            s.folder = z.path.to_string_lossy().into_owned();
+            s.folder_name = z
+                .path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            s.zip.message = z.left.map(|e| {
+                format!("Zipped, but the folder couldn't be removed: {e}. Delete it yourself.")
+            });
+        }
+        Ok(Err(crate::backup_zip::ZipError::Stopped)) => {
+            s.zip.state = "skipped";
+            s.zip.message =
+                Some("Not zipped, since you stopped it. The backup is kept as a folder.".into());
+        }
+        Ok(Err(crate::backup_zip::ZipError::Failed(e))) => {
+            s.zip.state = "failed";
+            s.zip.message = Some(format!(
+                "Couldn't zip the backup: {e}. It's kept as a folder."
+            ));
+        }
+        Err(e) => {
+            s.zip.state = "failed";
+            s.zip.message = Some(format!(
+                "Couldn't zip the backup: {e}. It's kept as a folder."
+            ));
+        }
+    });
 }
 
 /// Reads every object's fields, 10 objects to a request. Objects that can't be
@@ -2058,8 +2150,10 @@ pub fn manifest_json(s: &Status, app: &str, api: &str, org_id: Option<&str>) -> 
     })
 }
 
-fn write_manifest(run: &Run, info: &Manifest) {
-    let s = run.snapshot();
+/// Writes backup.json, saying the backup is in `state`.
+fn write_manifest(run: &Run, info: &Manifest, state: &'static str) {
+    let mut s = run.snapshot();
+    s.state = state;
     let v = manifest_json(&s, &info.app, &info.api, info.org_id.as_deref());
     if let Ok(text) = serde_json::to_string_pretty(&v) {
         let _ = std::fs::write(run.folder.join("backup.json"), text);
@@ -2238,6 +2332,7 @@ mod tests {
             failed: 0,
             files: None,
             metadata: None,
+            zip_bytes: None,
         };
         let now = t("2026-12-13T02:00:00Z");
         assert!(recent_full(
@@ -2561,6 +2656,11 @@ mod tests {
         let b = new_folder(&dir, "x backup").unwrap();
         assert!(a.ends_with("x backup"));
         assert!(b.ends_with("x backup (2)"));
+        // A zipped backup of the same minute takes its name too.
+        std::fs::write(dir.join("y backup.zip"), "zip").unwrap();
+        assert!(new_folder(&dir, "y backup")
+            .unwrap()
+            .ends_with("y backup (2)"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -2654,6 +2754,7 @@ mod tests {
             sign_in: false,
             files_wanted: false,
             metadata_wanted: false,
+            zip_wanted: false,
             objects,
             uncounted: vec![Uncounted {
                 name: "Thing__x".into(),
@@ -2661,6 +2762,7 @@ mod tests {
             }],
             files: FilesStatus::default(),
             metadata: MetaStatus::default(),
+            zip: ZipStatus::default(),
             removed: 2,
         };
         let m = manifest_json(&s, "1.0.0", "v68.0", Some("00D000000000001AAA"));

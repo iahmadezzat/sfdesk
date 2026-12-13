@@ -65,10 +65,12 @@ function status(p: Partial<BackupStatus> = {}): BackupStatus {
     signIn: false,
     filesWanted: false,
     metadataWanted: false,
+    zipWanted: false,
     objects: [],
     uncounted: [],
     files: { total: 0, done: 0, failed: 0, bytes: 0, totalBytes: 0, failures: [] },
     metadata: { state: 'waiting', components: 0, parts: 0, partsDone: 0, problems: [], problemCount: 0, message: null },
+    zip: { state: 'waiting', done: 0, total: 0, size: 0, message: null },
     removed: 0,
     ...p,
   };
@@ -77,6 +79,8 @@ function status(p: Partial<BackupStatus> = {}): BackupStatus {
 describe('backup plan', () => {
   it('reads a plan, keeping files off unless turned on', () => {
     expect(normalizePlan(null)).toEqual(DEFAULT_PLAN);
+    expect(DEFAULT_PLAN.zip).toBe(false);
+    expect(normalizePlan({ zip: true }).zip).toBe(true);
     expect(normalizePlan({ files: 'yes', schedule: { every: 'hourly', at: '25:00', day: 9 }, keep: -1, leaveOut: ['Account', 'bad name', 3] })).toEqual({ ...DEFAULT_PLAN, leaveOut: ['Account'] });
     const p = normalizePlan({ folder: '/b', files: true, metadata: true, changes: true, schedule: { every: 'week', at: '23:30', day: 6 }, keep: 7.8, name: 'acme', orgId: '00D', lastAuto: '2026-12-13T00:00:00Z' });
     expect(p).toMatchObject({ folder: '/b', files: true, metadata: true, changes: true, schedule: { every: 'week', at: '23:30', day: 6 }, keep: 7, name: 'acme', orgId: '00D' });
@@ -169,6 +173,7 @@ describe('a running backup', () => {
     expect(phaseText(status({ phase: 'files', files: { total: 10, done: 3, failed: 1, bytes: 1024, totalBytes: 4096, failures: [] } }))).toBe('Downloading files: 4 of 10 files (1.0 KB of 4.0 KB)');
     expect(phaseText(status({ phase: 'metadata', metadata: { state: 'retrieving', components: 9000, parts: 2, partsDone: 1, problems: [], problemCount: 0, message: null } }))).toBe('Retrieving metadata: part 2 of 2 (9,000 components)');
     expect(phaseText(status({ state: 'stopping' }))).toBe('Stopping…');
+    expect(phaseText(status({ phase: 'zip', zipWanted: true, zip: { state: 'zipping', done: 1024, total: 4096, size: 0, message: null } }))).toBe('Zipping the backup: 1.0 KB of 4.0 KB');
     expect(running(r)).toBe(true);
     expect(running(null)).toBe(false);
   });
@@ -184,6 +189,14 @@ describe('a running backup', () => {
     expect(files).toBeGreaterThan(0.5);
     expect(files).toBeLessThan(1);
     expect(overallProgress(status({ phase: 'summary' }))).toBe(1);
+    // Zipping is the last step: the summary isn't the end yet.
+    const zipping = { zipWanted: true, objects: [obj('A', 'done', 1)] };
+    const summary = overallProgress(status({ ...zipping, phase: 'summary' }));
+    const half = overallProgress(status({ ...zipping, phase: 'zip', zip: { state: 'zipping', done: 50, total: 100, size: 0, message: null } }));
+    expect(summary).toBeLessThan(1);
+    expect(half).toBeGreaterThan(summary);
+    expect(half).toBeLessThan(1);
+    expect(overallProgress(status({ ...zipping, phase: 'summary', zip: { state: 'skipped', done: 0, total: 0, size: 0, message: null } }))).toBe(1);
   });
 
   it('sums up a finished backup', () => {
@@ -196,6 +209,7 @@ describe('a running backup', () => {
     expect(summaryText(partly)).toBe('Stopped after backing up 1 record from 1 object (100 B), and 2 of 3 files (2.0 KB).');
     expect(summaryTone(partly)).toBe('amber');
     expect(notBackedUp(partly).map((o) => o.name)).toEqual(['C', 'B']);
+    expect(summaryTone({ ...done, zipWanted: true, zip: { state: 'failed', done: 0, total: 9, size: 0, message: 'Disk full' } })).toBe('amber');
     expect(summaryTone(status({ state: 'failed' }))).toBe('red');
     expect(summaryTone(status({ state: 'done', metadataWanted: true, metadata: { ...changes.metadata, problemCount: 2 } }))).toBe('amber');
     expect(tookText('2026-12-13T00:00:00Z', '2026-12-13T00:00:42Z')).toBe('42 s');
@@ -210,14 +224,15 @@ describe('backup history', () => {
     const list = normalizeHistory(
       [
         { path: '/b/1', username: 'admin@acme.example', started: '2026-12-11T02:00:00Z', state: 'done', kind: 'full', trigger: 'schedule', records: 10, bytes: 100, objects: 2, failed: 0, files: null, metadata: { state: 'done', components: 5 } },
-        { path: '/b/2', username: 'admin@acme.example', started: '2026-12-12T02:00:00Z', state: 'done', kind: 'changes', records: 1 },
+        { path: '/b/2.zip', username: 'admin@acme.example', started: '2026-12-12T02:00:00Z', state: 'done', kind: 'changes', records: 1, zipBytes: 40 },
         { path: '/b/3', username: 'other@acme.example', started: '2026-12-13T02:00:00Z', state: 'done' },
         { nope: true },
       ],
       'admin@acme.example',
     );
-    expect(list.map((p) => p.path)).toEqual(['/b/2', '/b/1']);
-    expect(list[0]).toMatchObject({ kind: 'changes', trigger: 'manual', records: 1, bytes: 0, files: null });
+    expect(list.map((p) => p.path)).toEqual(['/b/2.zip', '/b/1']);
+    expect(list[0]).toMatchObject({ kind: 'changes', trigger: 'manual', records: 1, bytes: 0, files: null, zipBytes: 40 });
+    expect(list[1].zipBytes).toBeNull();
     expect(list[1].metadata).toEqual({ state: 'done', components: 5 });
     expect(normalizeHistory(null, 'x')).toEqual([]);
     expect(pastState({ state: 'done', failed: 0 })).toEqual({ label: 'Done', tone: 'green' });

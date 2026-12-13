@@ -63,15 +63,27 @@ export interface MetaStatus {
   message: string | null;
 }
 
+/** Packing the finished backup into one zip. */
+export interface ZipStatus {
+  /** skipped: the backup was stopped first; it stays a folder. */
+  state: 'waiting' | 'zipping' | 'done' | 'failed' | 'skipped';
+  /** Bytes packed so far, and in all. */
+  done: number;
+  total: number;
+  /** The zip's size once made. */
+  size: number;
+  message: string | null;
+}
+
 export type BackupState = 'running' | 'stopping' | 'done' | 'stopped' | 'failed';
-export type BackupPhase = 'objects' | 'fields' | 'records' | 'files' | 'metadata' | 'summary';
+export type BackupPhase = 'objects' | 'fields' | 'records' | 'files' | 'metadata' | 'summary' | 'zip';
 
 /** A backup that is running, or the last one (backup_status). */
 export interface BackupStatus {
   id: number;
   username: string;
   orgName: string;
-  /** The plan's folder, and the backup's own folder inside it. */
+  /** The plan's folder, and the backup's own folder inside it (its zip, once zipped). */
   parent: string;
   folder: string;
   folderName: string;
@@ -89,10 +101,12 @@ export interface BackupStatus {
   signIn: boolean;
   filesWanted: boolean;
   metadataWanted: boolean;
+  zipWanted: boolean;
   objects: ObjectStatus[];
   uncounted: { name: string; message: string }[];
   files: FilesStatus;
   metadata: MetaStatus;
+  zip: ZipStatus;
   /** Older backups deleted to keep only the newest ones. */
   removed: number;
 }
@@ -115,6 +129,8 @@ export interface BackupPlan {
   files: boolean;
   metadata: boolean;
   changes: boolean;
+  /** Pack each finished backup into one .zip instead of a folder. */
+  zip: boolean;
   schedule: Schedule;
   /** Backups of the connection to keep in the folder; 0 keeps all. */
   keep: number;
@@ -140,6 +156,8 @@ export interface PastBackup {
   failed: number;
   files: { total?: number; saved?: number; failed?: number; bytes?: number } | null;
   metadata: { state?: string; components?: number; problems?: number; problem?: string | null } | null;
+  /** The zip's size, when the backup is one. */
+  zipBytes: number | null;
 }
 
 /** An object to back up, with the count the page has. */
@@ -172,6 +190,7 @@ export const DEFAULT_PLAN: BackupPlan = {
   files: false,
   metadata: false,
   changes: false,
+  zip: false,
   schedule: { every: 'off', at: '02:00', day: 0 },
   keep: 0,
   name: '',
@@ -202,6 +221,7 @@ export function normalizePlan(raw: unknown): BackupPlan {
     files: r.files === true,
     metadata: r.metadata === true,
     changes: r.changes === true,
+    zip: r.zip === true,
     schedule: { every, at, day },
     keep: typeof r.keep === 'number' && r.keep >= 0 ? Math.min(999, Math.floor(r.keep)) : 0,
     name: typeof r.name === 'string' ? r.name : '',
@@ -390,9 +410,10 @@ export function objectProgress(s: BackupStatus): { done: number; unchanged: numb
   return { done, unchanged, failed, total: s.objects.length, records, bytes, exporting };
 }
 
-/** How much of the whole backup is done, 0 to 1. Listing and fields are small first steps, then records, files and metadata. */
+/** How much of the whole backup is done, 0 to 1. Listing and fields are small first steps, then records, files and metadata, then zipping. */
 export function overallProgress(s: BackupStatus): number {
-  if (s.phase === 'summary') return 1;
+  const zipping = s.zipWanted && s.zip.state !== 'skipped';
+  if (s.phase === 'summary' && !zipping) return 1;
   const total = s.objects.length || 1;
   const p = objectProgress(s);
   const parts: [BackupPhase, number][] = [
@@ -401,6 +422,8 @@ export function overallProgress(s: BackupStatus): number {
     ['records', 0.6],
     ['files', s.filesWanted ? 0.3 : 0],
     ['metadata', s.metadataWanted ? 0.2 : 0],
+    ['summary', 0],
+    ['zip', zipping ? 0.1 : 0],
   ];
   const sum = parts.reduce((n, [, w]) => n + w, 0);
   const within: Record<BackupPhase, number> = {
@@ -410,6 +433,7 @@ export function overallProgress(s: BackupStatus): number {
     files: s.files.totalBytes > 0 ? s.files.bytes / s.files.totalBytes : s.files.total > 0 ? (s.files.done + s.files.failed) / s.files.total : 0,
     metadata: s.metadata.parts ? s.metadata.partsDone / s.metadata.parts : 0,
     summary: 1,
+    zip: s.zip.total ? Math.min(1, s.zip.done / s.zip.total) : 0,
   };
   let out = 0;
   for (const [phase, w] of parts) {
@@ -438,6 +462,7 @@ export function phaseText(s: BackupStatus): string {
     if (s.metadata.state === 'listing' || !s.metadata.parts) return 'Listing the org’s metadata… this can take a few minutes';
     return `Retrieving metadata: part ${Math.min(s.metadata.partsDone + 1, s.metadata.parts)} of ${s.metadata.parts} (${componentsText(s.metadata.components)})`;
   }
+  if (s.phase === 'zip') return s.zip.total ? `Zipping the backup: ${formatBytes(s.zip.done)} of ${formatBytes(s.zip.total)}` : 'Zipping the backup…';
   return 'Writing the summary…';
 }
 
@@ -478,7 +503,7 @@ export function summaryText(s: BackupStatus): string {
 /** The tone of the finished backup's note. */
 export function summaryTone(s: BackupStatus): 'green' | 'amber' | 'red' {
   if (s.state === 'failed') return 'red';
-  if (s.state === 'stopped' || notBackedUp(s).length || s.files.failed || (s.metadataWanted && (s.metadata.state === 'failed' || s.metadata.problemCount > 0))) return 'amber';
+  if (s.state === 'stopped' || notBackedUp(s).length || s.files.failed || (s.metadataWanted && (s.metadata.state === 'failed' || s.metadata.problemCount > 0)) || (s.zipWanted && s.zip.state === 'failed')) return 'amber';
   return 'green';
 }
 
@@ -507,6 +532,7 @@ export function normalizeHistory(list: unknown, username: string): PastBackup[] 
       failed: num(p.failed),
       files: p.files && typeof p.files === 'object' ? (p.files as PastBackup['files']) : null,
       metadata: p.metadata && typeof p.metadata === 'object' ? (p.metadata as PastBackup['metadata']) : null,
+      zipBytes: typeof p.zipBytes === 'number' && Number.isFinite(p.zipBytes) ? p.zipBytes : null,
     }))
     .filter((p) => p.username === username)
     .sort((a, b) => b.started.localeCompare(a.started));
