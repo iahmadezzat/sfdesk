@@ -39,6 +39,7 @@ import {
   type UserShow,
 } from '../lib/users';
 import { errorText, isSfError, type Org, type ProductionOrg } from '../lib/types';
+import { refreshProps } from '../lib/refresh';
 import { restBase, useStore } from '../state/store';
 import { useUi } from '../theme/theme';
 import { useWidth } from './AnalyzerResults';
@@ -84,7 +85,7 @@ const plural = (n: number, one: string, many: string) => `${n.toLocaleString()} 
 
 export function UsersView({ visible }: { visible: boolean }) {
   const { s, act } = useStore();
-  const { t } = useUi();
+  const { t, mac } = useUi();
   const org = s.orgs.find((o) => o.username === s.settings.activeUsername) ?? null;
   const who = org?.username ?? null;
   const whoRef = useRef(who);
@@ -260,7 +261,7 @@ export function UsersView({ visible }: { visible: boolean }) {
   const shownCounts = counts && counts.org === who ? counts.data : null;
 
   const right = (
-    <IconButton label="Refresh" onClick={refresh} disabled={listBusy !== null} style={{ width: 32, height: 32, border: t.btnBorder, background: t.btnBg }}>
+    <IconButton label="Refresh" {...refreshProps(mac, 'Refresh', { what: 'Refresh the users' })} onClick={refresh} disabled={listBusy !== null} style={{ width: 32, height: 32, border: t.btnBorder, background: t.btnBg }}>
       {listBusy !== null ? <Spinner size={14} /> : <RefreshCw size={15} strokeWidth={2} />}
     </IconButton>
   );

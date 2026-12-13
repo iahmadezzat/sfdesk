@@ -46,6 +46,7 @@ import {
   type TypeKey,
 } from '../lib/sandboxes';
 import { errorText, type Org } from '../lib/types';
+import { refreshProps } from '../lib/refresh';
 import { useUi } from '../theme/theme';
 import { useWidth } from './AnalyzerResults';
 import { Footer, Modal, Note } from './Dialogs';
@@ -83,7 +84,7 @@ type Dialog =
 
 export function SandboxesView({ visible }: { visible: boolean }) {
   const { s, act, native } = useStore();
-  const { t } = useUi();
+  const { t, mac } = useUi();
   const [prefs, savePrefs] = useRemembered<Prefs>('sfdesk.sandboxes', loadPrefs);
   const prods = productionOrgs(s.orgs);
   const active = s.orgs.find((o) => o.username === s.settings.activeUsername) ?? null;
@@ -350,7 +351,7 @@ export function SandboxesView({ visible }: { visible: boolean }) {
       </div>
       {prod && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <IconButton label="Refresh" onClick={() => read(prod, false)} disabled={loading === prod.username} style={{ width: 32, height: 32, border: t.btnBorder, background: t.btnBg }}>
+          <IconButton label="Refresh" {...refreshProps(mac, 'Refresh', { what: 'Refresh the sandboxes' })} onClick={() => read(prod, false)} disabled={loading === prod.username} style={{ width: 32, height: 32, border: t.btnBorder, background: t.btnBg }}>
             {loading === prod.username ? <Spinner size={14} /> : <RefreshCw size={15} strokeWidth={2} />}
           </IconButton>
           <SecondaryButton onClick={() => act.openOrg(prod, 'sandboxes')} title={`Open the sandbox list in ${prod.name}’s Setup`} style={{ height: 32 }}>

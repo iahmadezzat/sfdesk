@@ -37,6 +37,7 @@ import {
 import { FIELDS_MODES, loadDiagramSets, MAX_DIAGRAM, relatedObjects, type DiagramSets } from '../lib/schema-diagram';
 import { isApiName, TOOLING_OBJECTS, type FieldInfo, type ObjectInfo } from '../lib/soql';
 import { errorText, type Org } from '../lib/types';
+import { refreshProps } from '../lib/refresh';
 import { useStore } from '../state/store';
 import { useUi } from '../theme/theme';
 import { NoConnection, PageShell, Placeholder, RunError, useCopy, useFindShortcut, useRemembered } from './Page';
@@ -119,7 +120,7 @@ function useGrowing(step: number, reset: unknown) {
 
 export function SchemaView({ visible }: { visible: boolean }) {
   const { s, act } = useStore();
-  const { t, seg } = useUi();
+  const { t, mac, seg } = useUi();
   const active = s.orgs.find((o) => o.username === s.settings.activeUsername) ?? null;
   const [prefs, savePrefs] = useRemembered<Prefs>('sfdesk.schema', loadPrefs);
   const tooling = prefs.tooling;
@@ -300,7 +301,7 @@ export function SchemaView({ visible }: { visible: boolean }) {
           </button>
         ))}
       </div>
-      <IconButton label={tooling ? 'Refresh this object' : 'Refresh objects and fields'} onClick={refresh} disabled={busy} style={{ width: 32, height: 32, border: t.btnBorder, background: t.btnBg }}>
+      <IconButton label={tooling ? 'Refresh this object' : 'Refresh objects and fields'} {...refreshProps(mac, tooling ? 'Refresh this object' : 'Refresh objects and fields')} onClick={refresh} disabled={busy} style={{ width: 32, height: 32, border: t.btnBorder, background: t.btnBg }}>
         {busy ? <Spinner size={14} /> : <RefreshCw size={15} strokeWidth={2} />}
       </IconButton>
     </div>

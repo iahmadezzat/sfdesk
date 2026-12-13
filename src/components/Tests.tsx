@@ -31,6 +31,7 @@ import {
   type TestRow,
 } from '../lib/tests';
 import { errorText, type Org } from '../lib/types';
+import { refreshProps } from '../lib/refresh';
 import { cmd, useRequest, useStore } from '../state/store';
 import { useUi } from '../theme/theme';
 import { useTick } from './Overlays';
@@ -76,7 +77,7 @@ const clock = (ms: number) => {
 
 export function TestsView({ visible }: { visible: boolean }) {
   const { s, act } = useStore();
-  const { t } = useUi();
+  const { t, mac } = useUi();
   const active = s.orgs.find((o) => o.username === s.settings.activeUsername) ?? null;
   const org = active?.username ?? null;
   const orgRef = useRef(org);
@@ -291,7 +292,7 @@ export function TestsView({ visible }: { visible: boolean }) {
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: 8, borderBottom: `1px solid ${t.divider}`, background: t.dlgFootSticky }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <SearchField value={search} onChange={setSearch} placeholder="Find a test class" width="100%" />
-                <IconButton label="Find test classes again" onClick={loadClasses} disabled={loadingClasses} style={{ width: 28, height: 28 }}>
+                <IconButton label="Find test classes again" {...refreshProps(mac, 'Find test classes again')} onClick={loadClasses} disabled={loadingClasses} style={{ width: 28, height: 28 }}>
                   {loadingClasses ? <Spinner size={13} /> : <RefreshCw size={14} strokeWidth={2} />}
                 </IconButton>
               </div>
@@ -907,7 +908,7 @@ function SourceView({ src, name, pct, lines, onBack, org }: { src: Source | null
 }
 
 function CoverageView({ org, data, loading, error, onRefresh }: { org: Org; data: CoverageList | null; loading: boolean; error: unknown; onRefresh: () => void }) {
-  const { t } = useUi();
+  const { t, mac } = useUi();
   const [search, setSearch] = useState('');
   const [show, setShow] = useState<'all' | 'below' | 'classes' | 'triggers'>('all');
   const [sort, setSort] = useState<'lowest' | 'name' | 'gaps'>('lowest');
@@ -945,7 +946,7 @@ function CoverageView({ org, data, loading, error, onRefresh }: { org: Org; data
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: 8, borderBottom: `1px solid ${t.divider}`, background: t.dlgFootSticky }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <SearchField value={search} onChange={setSearch} placeholder="Find a class or trigger" width="100%" />
-              <IconButton label="Refresh coverage" onClick={onRefresh} disabled={loading} style={{ width: 28, height: 28 }}>
+              <IconButton label="Refresh coverage" {...refreshProps(mac, 'Refresh coverage')} onClick={onRefresh} disabled={loading} style={{ width: 28, height: 28 }}>
                 {loading ? <Spinner size={13} /> : <RefreshCw size={14} strokeWidth={2} />}
               </IconButton>
             </div>

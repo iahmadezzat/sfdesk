@@ -27,6 +27,7 @@ import {
   type HistoryFilter,
 } from '../lib/deploy';
 import { errorText, isSfError, type Org, type ProductionOrg } from '../lib/types';
+import { refreshProps } from '../lib/refresh';
 import { cmd, useStore } from '../state/store';
 import { useUi } from '../theme/theme';
 import { useWidth } from './AnalyzerResults';
@@ -36,7 +37,10 @@ import { Placeholder, RunError, useCopy } from './Page';
 import { Badge, SearchField, Tabs, ago, stamp } from './Panels';
 import { CloseButton, IconButton, PrimaryButton, SecondaryButton, Spinner } from './ui';
 
+/** How often the list is read again while a deployment runs or waits its turn. */
 const LIST_POLL_MS = 5000;
+/** And while none does, so one started from sf, an IDE or a change set shows up. */
+const LIST_IDLE_MS = 15_000;
 const DETAIL_POLL_MS = 3000;
 const RETRY_MAX_MS = 30_000;
 
@@ -144,11 +148,13 @@ export function useCancelDeploy(org: Org | null, onDone: (info: DeployInfo | nul
 
 export function DeployStatusView({ org, visible, refreshKey, focus, onRunning }: { org: Org; visible: boolean; refreshKey: number; focus: { id: string; n: number } | null; onRunning: (n: number) => void }) {
   const { act } = useStore();
-  const { t } = useUi();
+  const { t, mac } = useUi();
   const copy = useCopy();
   const [rows, setRows] = useState<{ org: string; list: DeployRow[]; at: number } | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  // A quiet read that failed while following the list; the next one tries again.
+  const [missed, setMissed] = useState<unknown>(null);
   const [filter, setFilter] = useState<HistoryFilter>('all');
   const [search, setSearch] = useState('');
   const [picked, setPicked] = useState<string | null>(null);
@@ -163,17 +169,33 @@ export function DeployStatusView({ org, visible, refreshKey, focus, onRunning }:
   whoRef.current = who;
   const wide = width >= 860;
 
+  // Only the newest read lands: an older one that comes back later (a slow
+  // read, or a click on Refresh while the list was being followed) is dropped,
+  // so it can't put older progress back.
+  const reads = useRef(0);
   const load = useCallback(
-    async (quiet = false) => {
+    async (quiet = false): Promise<DeployRow[] | null> => {
       const at = who;
-      if (!quiet) setLoading(true);
-      setError(null);
+      const n = ++reads.current;
+      if (!quiet) {
+        setLoading(true);
+        setError(null);
+      }
       try {
         const r = await act.tool(org, cmd.deployHistory(org.target), (b, target) => b.deployHistory(target), quiet);
-        if (whoRef.current !== at) return;
-        setRows({ org: at, list: normalizeHistory(r.result), at: Date.now() });
+        const list = normalizeHistory(r.result);
+        if (whoRef.current === at && reads.current === n) {
+          setRows({ org: at, list, at: Date.now() });
+          setError(null);
+          setMissed(null);
+        }
+        return list;
       } catch (e) {
-        if (whoRef.current === at && !quiet) setError(e);
+        if (whoRef.current === at && reads.current === n) {
+          if (!quiet) setError(e);
+          else setMissed(e);
+        }
+        return null;
       } finally {
         if (!quiet) setLoading(false);
       }
@@ -188,6 +210,7 @@ export function DeployStatusView({ org, visible, refreshKey, focus, onRunning }:
     setPicked(null);
     setDetail(null);
     setError(null);
+    setMissed(null);
   }, [who]);
   useEffect(() => {
     if (visible) load(rows?.org === who);
@@ -198,16 +221,43 @@ export function DeployStatusView({ org, visible, refreshKey, focus, onRunning }:
   const running = list ? list.filter((r) => deployRunning(r.status)).length : 0;
   useEffect(() => onRunning(running), [running, onRunning]);
 
-  // While something runs, the list follows it.
+  // While the tab shows, the list follows the org: every 5 seconds while a
+  // deployment runs or waits, and every 15 otherwise, so one started from sf, an
+  // IDE or a change set shows up without a click. Each read waits for the one
+  // before it; one that fails is tried again a little later each time. With
+  // nothing running and the window hidden, it doesn't read.
+  const busy = running > 0;
   useEffect(() => {
-    if (!visible || !running) return;
-    const id = window.setInterval(() => load(true), LIST_POLL_MS);
-    const tick = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => {
-      window.clearInterval(id);
-      window.clearInterval(tick);
+    if (!visible) return;
+    const every = busy ? LIST_POLL_MS : LIST_IDLE_MS;
+    let stop = false;
+    let timer = 0;
+    let misses = 0;
+    const step = async () => {
+      if (!busy && document.visibilityState === 'hidden') {
+        timer = window.setTimeout(step, every);
+        return;
+      }
+      const began = Date.now();
+      const list = await load(true);
+      if (stop) return;
+      misses = list ? 0 : misses + 1;
+      const wait = list ? every - (Date.now() - began) : Math.min(every * 2 ** misses, RETRY_MAX_MS);
+      timer = window.setTimeout(step, Math.max(1000, wait));
     };
-  }, [visible, running, load]);
+    timer = window.setTimeout(step, every);
+    return () => {
+      stop = true;
+      window.clearTimeout(timer);
+    };
+  }, [visible, busy, load]);
+
+  // Times and "updated … ago" keep up: by the second while something runs.
+  useEffect(() => {
+    if (!visible) return;
+    const tick = window.setInterval(() => setNow(Date.now()), busy ? 1000 : 15_000);
+    return () => window.clearInterval(tick);
+  }, [visible, busy]);
 
   // A deploy asked for from elsewhere on the page opens.
   useEffect(() => {
@@ -293,7 +343,7 @@ export function DeployStatusView({ org, visible, refreshKey, focus, onRunning }:
     [list],
   );
 
-  const freshness = rows && rows.org === who ? (running ? 'Updating every 5 seconds' : `Updated ${ago(new Date(rows.at).toISOString(), now)}`) : '';
+  const freshness = !rows || rows.org !== who ? '' : missed !== null ? 'Couldn’t reach Salesforce just now. Trying again' : running ? 'Updating every 5 seconds' : `Updated ${ago(new Date(rows.at).toISOString(), Math.max(now, rows.at))}`;
   const toolbar = (
     <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, padding: '0 18px 10px' }}>
       <Tabs<HistoryFilter>
@@ -310,8 +360,13 @@ export function DeployStatusView({ org, visible, refreshKey, focus, onRunning }:
       />
       <SearchField value={search} onChange={setSearch} placeholder="Find by name, person or ID" width={220} />
       <span style={{ flex: 1 }} />
-      {freshness && width >= 1060 && <span style={{ fontSize: 12, color: t.text2, whiteSpace: 'nowrap' }}>{freshness}</span>}
-      <IconButton label="Refresh" title={freshness ? `Refresh. ${freshness}.` : 'Refresh'} onClick={() => load()} disabled={loading} style={{ width: 30, height: 30, border: t.btnBorder, background: t.btnBg }}>
+      {freshness && width >= 1060 && (
+        <span role="status" title={missed !== null ? errorText(missed) : undefined} style={{ fontSize: 12, color: t.text2, whiteSpace: 'nowrap' }}>
+          {freshness}
+          {missed !== null ? '…' : ''}
+        </span>
+      )}
+      <IconButton label="Refresh" {...refreshProps(mac, 'Refresh', { what: 'Refresh the deployments', note: freshness || undefined })} onClick={() => load()} disabled={loading} style={{ width: 30, height: 30, border: t.btnBorder, background: t.btnBg }}>
         {loading ? <Spinner size={14} /> : <RefreshCw size={14} strokeWidth={2} />}
       </IconButton>
       {width >= 760 ? (

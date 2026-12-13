@@ -69,6 +69,7 @@ import {
 } from '../lib/orginfo';
 import { normalizeCoverage } from '../lib/tests';
 import type { Org, Ran } from '../lib/types';
+import { refreshProps } from '../lib/refresh';
 import { cmd, useRequest, useStore } from '../state/store';
 import { useUi } from '../theme/theme';
 import { useTick } from './Overlays';
@@ -149,7 +150,7 @@ function useOrgData<T>(org: Org | null, line: (target: string) => string, call: 
 
 export function OrgInfoView({ visible }: { visible: boolean }) {
   const { s } = useStore();
-  const { t } = useUi();
+  const { t, mac } = useUi();
   const active = s.orgs.find((o) => o.username === s.settings.activeUsername) ?? null;
   const [prefs, savePrefs] = useRemembered<Prefs>('sfdesk.orginfo', loadPrefs);
   const overview = useOrgData(active, cmd.orgOverview, (b, target) => b.orgOverview(target), normalizeOverview, false);
@@ -242,6 +243,7 @@ export function OrgInfoView({ visible }: { visible: boolean }) {
       />
       <IconButton
         label={Number.isFinite(updated) ? `Refresh (updated ${ago(new Date(updated).toISOString())})` : 'Refresh'}
+        {...refreshProps(mac, 'Refresh', { what: 'Refresh the org info', note: Number.isFinite(updated) ? `Updated ${ago(new Date(updated).toISOString())}` : undefined })}
         onClick={() => parts.forEach((p) => p.load())}
         disabled={loading}
         style={{ width: 32, height: 32, border: t.btnBorder, background: t.btnBg }}

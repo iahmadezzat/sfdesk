@@ -63,6 +63,7 @@ import {
 import { formatBytes } from '../lib/logs';
 import { restoreBusy, restoreLine } from '../lib/restore';
 import { errorText, type Org } from '../lib/types';
+import { refreshProps } from '../lib/refresh';
 import { cmd, useStore } from '../state/store';
 import { useUi } from '../theme/theme';
 import { DialogTitle, Fold, Problem } from './BackupParts';
@@ -452,7 +453,7 @@ const GROUP_HINT: Record<RowGroup, string> = {
 };
 
 function ObjectList({ org, rows, plan, update, objects, group, setGroup }: { org: Org; rows: BackupRow[]; plan: BackupPlan; update: (p: Partial<BackupPlan>) => void; objects: ReturnType<typeof useObjects>; group: RowGroup; setGroup: (g: RowGroup) => void }) {
-  const { t } = useUi();
+  const { t, mac } = useUi();
   const [search, setSearch] = useState('');
   const counts = groupCounts(rows);
   const shown = useMemo(() => filterRows(rows, group, search).sort((a, b) => (b.count ?? 0) - (a.count ?? 0) || a.label.localeCompare(b.label)), [rows, group, search]);
@@ -483,7 +484,7 @@ function ObjectList({ org, rows, plan, update, objects, group, setGroup }: { org
             <strong>{objectsText(totals.objects)}</strong> with <strong>{recordsText(totals.records)}</strong> picked
           </span>
         )}
-        <SecondaryButton onClick={objects.recount} disabled={objects.waiting > 0} title="Count every object’s records again" style={{ height: 28, fontSize: 12.5 }}>
+        <SecondaryButton onClick={objects.recount} disabled={objects.waiting > 0} {...refreshProps(mac, 'Count every object’s records again', { what: 'Count the records again' })} style={{ height: 28, fontSize: 12.5 }}>
           <RefreshCw size={13} strokeWidth={2} aria-hidden />
           Count again
         </SecondaryButton>
@@ -789,7 +790,7 @@ function HistoryPanel({ visible, org, plan, status }: { visible: boolean; org: O
       </div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
         <FolderBox path={plan.folder} />
-        <SecondaryButton onClick={() => setRound((n) => n + 1)} style={{ height: 28, fontSize: 12.5 }}>
+        <SecondaryButton onClick={() => setRound((n) => n + 1)} {...refreshProps(mac, 'Read the backups folder again', { what: 'Refresh the backup history' })} style={{ height: 28, fontSize: 12.5 }}>
           <RefreshCw size={13} strokeWidth={2} aria-hidden />
           Refresh
         </SecondaryButton>

@@ -48,6 +48,7 @@ import {
   traceTitle,
 } from '../lib/logs';
 import { errorText, type Org } from '../lib/types';
+import { refreshProps } from '../lib/refresh';
 import { cmd, useRequest, useStore } from '../state/store';
 import { useUi } from '../theme/theme';
 import { DebugLines, FullLog } from './Apex';
@@ -83,7 +84,7 @@ type Body = { id: string; state: 'loading' } | { id: string; state: 'ready'; tex
 
 export function LogsView({ visible }: { visible: boolean }) {
   const { s, act } = useStore();
-  const { t, switchStyle } = useUi();
+  const { t, mac, switchStyle } = useUi();
   const active = s.orgs.find((o) => o.username === s.settings.activeUsername) ?? null;
   const [prefs, savePrefs] = useRemembered<Prefs>('sfdesk.logs', loadPrefs);
   const [list, setList] = useState<{ org: string; data: LogList } | null>(null);
@@ -231,7 +232,7 @@ export function LogsView({ visible }: { visible: boolean }) {
         <SwitchTrack on={prefs.auto} sw={switchStyle(prefs.auto)} />
         Auto refresh
       </button>
-      <IconButton label="Refresh" onClick={() => load()} disabled={loading} style={{ width: 32, height: 32, border: t.btnBorder, background: t.btnBg }}>
+      <IconButton label="Refresh" {...refreshProps(mac, 'Refresh', { what: 'Refresh the debug logs' })} onClick={() => load()} disabled={loading} style={{ width: 32, height: 32, border: t.btnBorder, background: t.btnBg }}>
         {loading ? <Spinner size={14} /> : <RefreshCw size={15} strokeWidth={2} />}
       </IconButton>
       <PrimaryButton onClick={() => setLogging({ preset: null })} style={{ height: 32 }}>

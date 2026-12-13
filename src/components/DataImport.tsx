@@ -34,6 +34,7 @@ import {
 } from '../lib/dataio';
 import type { Cell, ObjectInfo } from '../lib/soql';
 import { errorText, isSfError, type Org, type ProductionOrg } from '../lib/types';
+import { refreshProps } from '../lib/refresh';
 import { cmd, useStore } from '../state/store';
 import { useUi } from '../theme/theme';
 import { Hint, Labeled, Note, ObjectPicker, Step, Steps, type DataPrefs } from './DataIO';
@@ -444,7 +445,7 @@ export function ImportPanel({ visible, org, prefs, save }: { visible: boolean; o
 
       <Step n={2} title="File" done={fileDone} off={busy}>
         {file ? (
-          <FileCard file={file} opening={opening} onSheet={(sheet) => open(file.path, sheet)} onReload={() => open(file.path, file.sheet)} onChoose={choose} onForget={forget} preview={preview} onPreview={() => setPreview((p) => !p)} />
+          <FileCard file={file} opening={opening} onSheet={(sheet) => open(file.path, sheet)} onReload={() => open(file.path, file.sheet)} reloadKey={run.at === 'idle' || run.at === 'confirm' || run.at === 'failed'} onChoose={choose} onForget={forget} preview={preview} onPreview={() => setPreview((p) => !p)} />
         ) : (
           <DropZone dragging={dragging} opening={opening} native={native} onChoose={choose} />
         )}
@@ -698,8 +699,9 @@ function DropZone({ dragging, opening, native, onChoose }: { dragging: boolean; 
   );
 }
 
-function FileCard({ file, opening, onSheet, onReload, onChoose, onForget, preview, onPreview }: { file: FileInfo; opening: boolean; onSheet: (s: string) => void; onReload: () => void; onChoose: () => void; onForget: () => void; preview: boolean; onPreview: () => void }) {
-  const { t, a } = useUi();
+/** `reloadKey`: ⌘R reads the file again too, but not over an import that runs or shows its results. */
+function FileCard({ file, opening, onSheet, onReload, reloadKey, onChoose, onForget, preview, onPreview }: { file: FileInfo; opening: boolean; onSheet: (s: string) => void; onReload: () => void; reloadKey: boolean; onChoose: () => void; onForget: () => void; preview: boolean; onPreview: () => void }) {
+  const { t, a, mac } = useUi();
   const [sort, setSort] = useState<TableSort>(null);
   const Icon = file.excel ? FileSpreadsheet : FileText;
   return (
@@ -730,7 +732,7 @@ function FileCard({ file, opening, onSheet, onReload, onChoose, onForget, previe
           <SecondaryButton onClick={onPreview} style={{ height: 28, fontSize: 12.5 }} aria-pressed={preview}>
             {preview ? 'Hide rows' : 'Show rows'}
           </SecondaryButton>
-          <SecondaryButton onClick={onReload} disabled={opening} title="Read the file again, after changing it" style={{ height: 28, fontSize: 12.5 }}>
+          <SecondaryButton onClick={onReload} disabled={opening} {...(reloadKey ? refreshProps(mac, 'Read the file again, after changing it', { what: 'Read the file again' }) : { title: 'Read the file again, after changing it' })} style={{ height: 28, fontSize: 12.5 }}>
             <RotateCw size={13} strokeWidth={2} aria-hidden />
             Read again
           </SecondaryButton>
