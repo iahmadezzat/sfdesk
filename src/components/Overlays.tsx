@@ -1,7 +1,7 @@
 import { Check, ChevronDown, ChevronUp, CircleAlert, Copy, ExternalLink, KeyRound, Search, SquareTerminal, Trash2, Upload, X } from 'lucide-react';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { canSignInAgain, KINDS, relTime, searchOrgs } from '../lib/orgs';
-import { commandsShortcut, highlightParts } from '../lib/palette';
+import { commandsShortcut, highlightParts, openPickedShortcut } from '../lib/palette';
 import { useStore } from '../state/store';
 import { ACCENTS, type AccentKey } from '../theme/tokens';
 import { CODE_THEME_KEYS, codePalette, codeThemeLabel, codeVars, type CodeThemeKey } from '../lib/code-themes';
@@ -9,6 +9,7 @@ import { highlightHtml } from '../lib/highlight';
 import { useCopy } from './Page';
 import { Select, Tabs } from './Panels';
 import { useUi } from '../theme/theme';
+import { ConnectionMenu } from './ConnectionMenu';
 import { sidebarPopLeft } from './Sidebar';
 import { APP_ICONS, AppIcon, KindAvatar, PopHeader, Popover, SecondaryButton, Spinner, srOnly, StatusDot, Switch } from './ui';
 import { REMINDER_CHOICES } from '../lib/reminders';
@@ -247,6 +248,8 @@ export function ActivePicker({ top, left }: { top: number; left: number }) {
  * so typing narrows the list, ↑ and ↓ move, Return picks and Escape clears the
  * search, then closes. Command-Return (Ctrl+Return) opens the highlighted org in the
  * browser without switching to it, as does the ↗ that shows on a row under the pointer.
+ * A right-click on a row (or Shift-F10 or the menu key) opens the menu the active
+ * connection has in the sidebar, for that row's connection.
  */
 function PickerList({ top, left }: { top: number; left: number }) {
   const { s, act } = useStore();
@@ -268,6 +271,20 @@ function PickerList({ top, left }: { top: number; left: number }) {
     setCursor(startFor(q));
   };
   const list = useRef<HTMLDivElement | null>(null);
+  const box = useRef<HTMLInputElement | null>(null);
+
+  // A row's right-click menu. The picker stays open under it, and the search box gets
+  // the focus back when it closes.
+  const [menu, setMenu] = useState<{ username: string; x: number; y: number } | null>(null);
+  const menuOrg = menu ? s.orgs.find((o) => o.username === menu.username) : undefined;
+  const closeMenu = useCallback(() => {
+    setMenu(null);
+    box.current?.focus();
+  }, []);
+  // A connection that's gone from the list takes its menu with it.
+  useEffect(() => {
+    if (menu && !menuOrg) closeMenu();
+  }, [menu, menuOrg, closeMenu]);
 
   useLayoutEffect(() => {
     list.current?.querySelector(`[data-i="${cursor}"]`)?.scrollIntoView({ block: 'nearest' });
@@ -306,7 +323,13 @@ function PickerList({ top, left }: { top: number; left: number }) {
     act.set({ pop: null });
     act.openOrg(shown[i].org);
   };
-  const openKeys = mac ? '⌘↵' : 'Ctrl+↵';
+  const openKeys = openPickedShortcut(mac);
+  /** Opens row `i`'s menu at (x, y), with the highlight on that row. */
+  const openMenu = (i: number, x: number, y: number) => {
+    if (!shown[i]) return;
+    if (usable(i)) setCursor(i);
+    setMenu({ username: shown[i].org.username, x, y });
+  };
 
   const typedText = query.trim();
   return (
@@ -317,6 +340,7 @@ function PickerList({ top, left }: { top: number; left: number }) {
         <Search size={13} strokeWidth={2} aria-hidden />
         <span style={srOnly}>Search connections</span>
         <input
+          ref={box}
           autoFocus
           role="combobox"
           aria-expanded
@@ -343,6 +367,11 @@ function PickerList({ top, left }: { top: number; left: number }) {
               }
               while (i >= 0 && i < shown.length && !usable(i)) i += down ? -1 : 1;
               if (usable(i)) setCursor(i);
+            } else if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
+              // The highlighted row's menu, under it.
+              e.preventDefault();
+              const r = list.current?.querySelector(`[data-i="${at}"]`)?.getBoundingClientRect();
+              if (r) openMenu(at, r.left + 8, r.bottom + 4);
             } else if ((e.key === 'Home' || e.key === 'End') && (e.metaKey || e.ctrlKey || !query)) {
               e.preventDefault();
               edge(e.key === 'End');
@@ -375,7 +404,9 @@ function PickerList({ top, left }: { top: number; left: number }) {
           const on = s.settings.activeUsername === o.username;
           const here = i === at;
           const off = o.status === 'expired';
-          const tint = here ? (on ? rgbaOf(a.rgb, dark ? 0.3 : 0.16) : 'rgba(127, 127, 127, 0.13)') : on ? rgbaOf(a.rgb, dark ? 0.22 : 0.1) : 'transparent';
+          // While a row's menu is open, only that row is lit.
+          const lit = menuOrg ? menuOrg.username === o.username : here;
+          const tint = lit ? (on ? rgbaOf(a.rgb, dark ? 0.3 : 0.16) : 'rgba(127, 127, 127, 0.13)') : on ? rgbaOf(a.rgb, dark ? 0.22 : 0.1) : 'transparent';
           return (
             <div
               key={o.username}
@@ -384,9 +415,14 @@ function PickerList({ top, left }: { top: number; left: number }) {
               role="option"
               aria-selected={here}
               aria-disabled={off || undefined}
-              onMouseMove={() => !here && !off && setCursor(i)}
+              onMouseMove={() => !menuOrg && !here && !off && setCursor(i)}
               onMouseDown={(e) => e.preventDefault()}
-              onClick={() => pick(i)}
+              // Control-click is a right-click on macOS: it opens the menu, not the connection.
+              onClick={(e) => !(mac && e.ctrlKey) && pick(i)}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                openMenu(i, e.clientX, e.clientY);
+              }}
               className="od-pickrow"
               style={{ flex: '0 0 auto', display: 'flex', alignItems: 'center', gap: 10, padding: '6px 8px', borderRadius: t.fieldRadius, background: tint, color: t.text, opacity: off ? 0.5 : 1, cursor: off ? 'default' : 'pointer' }}
             >
@@ -434,6 +470,7 @@ function PickerList({ top, left }: { top: number; left: number }) {
           </div>
         )}
       </div>
+      {menu && menuOrg && <ConnectionMenu org={menuOrg} x={menu.x} y={menu.y} inPicker onClose={closeMenu} />}
     </Popover>
   );
 }

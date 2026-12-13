@@ -1,11 +1,13 @@
-// The menu a right-click on the active connection opens, in the sidebar or its rail:
-// open the org in the browser (home, Setup or a private window), copy its username,
-// show its details or pick another connection.
+// The menu a right-click on a connection opens: on the active connection in the sidebar
+// or its rail, or on any row of the active connection picker. It opens the org in the
+// browser (home, Setup or a private window), copies its username, shows its details and
+// changes the active connection.
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { menuSpot } from '../lib/menu';
-import { openOrgShortcut } from '../lib/palette';
+import { openOrgShortcut, openPickedShortcut } from '../lib/palette';
+import type { OpenPage } from '../lib/orgs';
 import type { Org } from '../lib/types';
 import { useStore } from '../state/store';
 import { useUi } from '../theme/theme';
@@ -13,8 +15,13 @@ import { useCopy } from './Page';
 
 type Item = { label: string; keys?: string; aria?: string; disabled?: boolean; run: () => void } | 'separator';
 
-export function ConnectionMenu({ org, x, y, onClose }: { org: Org; x: number; y: number; onClose: (refocus: boolean) => void }) {
-  const { act } = useStore();
+/**
+ * `inPicker`: it opened on a row of the active connection picker. Its last item then
+ * makes that connection the active one, and opening the org closes the picker too, as
+ * the row's ↗ button does.
+ */
+export function ConnectionMenu({ org, x, y, onClose, inPicker = false }: { org: Org; x: number; y: number; onClose: (refocus: boolean) => void; inPicker?: boolean }) {
+  const { s, act } = useStore();
   const { t, mac } = useUi();
   const copy = useCopy();
   const menu = useRef<HTMLDivElement | null>(null);
@@ -56,10 +63,24 @@ export function ConnectionMenu({ org, x, y, onClose }: { org: Org; x: number; y:
     };
   }, [onClose]);
 
+  const open = (page?: OpenPage, priv?: boolean) => {
+    if (inPicker) act.set({ pop: null });
+    act.openOrg(org, page, priv);
+  };
+  // In the picker the open key is the one that opens its highlighted row, which the right-click moved here.
+  const openKeys = inPicker
+    ? { keys: openPickedShortcut(mac), aria: mac ? 'Meta+Enter' : 'Control+Enter' }
+    : { keys: openOrgShortcut(mac), aria: mac ? 'Shift+Meta+O' : 'Control+Shift+O' };
+  const change: Item[] = !inPicker
+    ? [{ label: 'Change connection…', run: () => act.set({ pop: 'picker' }) }]
+    : s.settings.activeUsername === org.username
+      ? []
+      : [{ label: 'Make active', disabled: expired, run: () => act.setActive(org.username) }];
+
   const items: Item[] = [
-    { label: 'Open in browser', keys: openOrgShortcut(mac), aria: mac ? 'Shift+Meta+O' : 'Control+Shift+O', disabled: expired, run: () => act.openOrg(org) },
-    { label: 'Open Setup', disabled: expired, run: () => act.openOrg(org, 'setup') },
-    { label: 'Open in a private window', disabled: expired, run: () => act.openOrg(org, 'home', true) },
+    { label: 'Open in browser', ...openKeys, disabled: expired, run: () => open() },
+    { label: 'Open Setup', disabled: expired, run: () => open('setup') },
+    { label: 'Open in a private window', disabled: expired, run: () => open('home', true) },
     'separator',
     { label: 'Copy username', run: () => copy(org.username, 'the username') },
     {
@@ -69,7 +90,7 @@ export function ConnectionMenu({ org, x, y, onClose }: { org: Org; x: number; y:
         act.set({ filter: 'all', query: '', inspect: org.username, aliasDraft: null });
       },
     },
-    { label: 'Change connection…', run: () => act.set({ pop: 'picker' }) },
+    ...change,
   ];
 
   return createPortal(
@@ -78,6 +99,9 @@ export function ConnectionMenu({ org, x, y, onClose }: { org: Org; x: number; y:
       role="menu"
       aria-label={`${org.name} options`}
       onContextMenu={(e) => e.preventDefault()}
+      // A press in the menu stays in it: the open popover (the picker, when the menu came
+      // from one of its rows) would otherwise take it for a click outside and close.
+      onMouseDown={(e) => e.stopPropagation()}
       onKeyDown={(e) => {
         const list = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')];
         const i = list.indexOf(document.activeElement as HTMLButtonElement);
