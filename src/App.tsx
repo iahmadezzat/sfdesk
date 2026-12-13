@@ -14,6 +14,7 @@ import { PackagesView } from './components/Packages';
 import { SandboxesView } from './components/Sandboxes';
 import { OrgInfoView } from './components/OrgInfo';
 import { UsersView } from './components/Users';
+import { BackupView } from './components/Backup';
 import { GraphqlView } from './components/GraphQL';
 import { QueryView } from './components/Query';
 import { DataIOView } from './components/DataIO';
@@ -310,6 +311,7 @@ function Shell() {
                 {opened.current.has('packages') && <PackagesView visible={s.view === 'packages'} />}
                 {opened.current.has('sandboxes') && <SandboxesView visible={s.view === 'sandboxes'} />}
                 {opened.current.has('users') && <UsersView visible={s.view === 'users'} />}
+                {opened.current.has('backup') && <BackupView visible={s.view === 'backup'} />}
                 {opened.current.has('org') && <OrgInfoView visible={s.view === 'org'} />}
                 <LastCommand />
                 {onConnections && <BulkBar />}

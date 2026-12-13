@@ -22,6 +22,7 @@ import { mockCoverageShift, mockLicenses, mockLimits, mockOverview, mockPackages
 import { mockPools, poolSeedOrgs } from './mock-pools';
 import { mockSandboxes } from './mock-sandboxes';
 import { mockUsersCalls } from './mock-users';
+import { MOCK_BACKUP_FOLDER, mockBackupCalls } from './mock-backup';
 import { runLine } from './analyzer';
 import { shellArg } from './shell';
 import { mockBuildList, mockBuildReport, mockInstallReport, mockPackageList, mockPromote, mockStartBuild, mockStartInstall, mockVersions } from './mock-packages';
@@ -254,6 +255,14 @@ export function mockBackend(): Backend {
     return { other: [], sandboxes: non.filter((o) => o.isSandbox), nonScratchOrgs: non, devHubs: non.filter((o) => o.isDevHub), scratchOrgs: scr };
   };
 
+  const backupCalls = mockBackupCalls({
+    signedIn: (target) => {
+      needCli();
+      return signedIn(target);
+    },
+    ran,
+    fail,
+  });
   const { userRecord, userSave, ...userCalls } = mockUsersCalls({
     signedIn: (target) => {
       needCli();
@@ -872,11 +881,12 @@ export function mockBackend(): Backend {
     ...pools.calls,
     ...sandboxes,
     ...userCalls,
+    ...backupCalls,
 
     homeDir: async () => MOCK_HOME,
-    async pickFolder() {
+    async pickFolder(title) {
       await wait(300);
-      return MOCK_PROJECT;
+      return /backup/i.test(title) ? MOCK_BACKUP_FOLDER : MOCK_PROJECT;
     },
     onFileDrop: async () => () => {},
     async projectInspect(path) {
