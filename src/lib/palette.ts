@@ -215,6 +215,8 @@ export function isOpenOrgShortcut(e: Keys, mac: boolean): boolean {
 export const paletteShortcut = (mac: boolean) => (mac ? '⌘K' : 'Ctrl+K');
 export const commandsShortcut = (mac: boolean) => (mac ? '⇧⌘.' : 'Ctrl+Shift+.');
 export const openOrgShortcut = (mac: boolean) => (mac ? '⇧⌘O' : 'Ctrl+Shift+O');
+/** Opens the highlighted connection of the active connection picker in the browser. */
+export const openPickedShortcut = (mac: boolean) => (mac ? '⌘↵' : 'Ctrl+↵');
 
 /** Recent picks, newest first, each once. */
 export function pushRecent(list: readonly string[], id: string, max = 8): string[] {
