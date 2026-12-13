@@ -578,8 +578,14 @@ async fn scenario(state: &AppState, org: &Org, stamp: &str, folder: &Path) -> Re
         fields.contains(&f1) && fields.contains(&f2),
         "Account: {f1} and {f2} should differ, got {fields:?}"
     );
+    // Records just emptied from the Recycle Bin still look deleted to queryAll
+    // for a while, so they can count as in the bin: the restore finds out when
+    // the undelete is refused, and inserts them again (checked in step 5).
     let con = object(&s, "Contact");
-    ensure!(num(con, "gone") >= 1, "Contact: C2 should be gone for good");
+    ensure!(
+        num(con, "gone") + num(con, "bin") >= 2,
+        "Contact: C2 should be gone and C1 in the Recycle Bin"
+    );
     ensure!(
         num(con, "bin") >= 1,
         "Contact: C1 should be in the Recycle Bin"
@@ -590,7 +596,7 @@ async fn scenario(state: &AppState, org: &Org, stamp: &str, folder: &Path) -> Re
     );
     if files {
         ensure!(
-            num(object(&s, "Attachment"), "gone") >= 1,
+            num(object(&s, "Attachment"), "gone") + num(object(&s, "Attachment"), "bin") >= 1,
             "Attachment: it should be gone for good"
         );
         ensure!(
@@ -746,7 +752,7 @@ async fn scenario(state: &AppState, org: &Org, stamp: &str, folder: &Path) -> Re
     );
     ensure!(s["whole"] == true, "a full backup starts the chain");
     ensure!(
-        num(object(&s, "Contact"), "gone") >= 1,
+        num(object(&s, "Contact"), "gone") + num(object(&s, "Contact"), "bin") >= 1,
         "Contact: C1 should be gone for good"
     );
     ensure!(

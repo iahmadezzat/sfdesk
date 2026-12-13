@@ -1757,7 +1757,12 @@ async fn send_collections<T: Send + Clone + 'static>(
     }
 }
 
-/// Anonymous Apex that undeletes records; each one succeeds or fails alone.
+/// What the undelete script writes to the debug log before the records
+/// Salesforce refused.
+const UNDELETE_MARK: &str = "sfDesk undelete: ";
+
+/// Anonymous Apex that undeletes records; each one succeeds or fails alone. The
+/// ones Salesforce refused go to the debug log as JSON, Id → "CODE: message".
 pub fn undelete_apex(ids: &[String]) -> String {
     let list: Vec<String> = ids
         .iter()
@@ -1765,9 +1770,42 @@ pub fn undelete_apex(ids: &[String]) -> String {
         .map(|i| format!("'{i}'"))
         .collect();
     format!(
-        "Database.undelete(new List<Id>{{{}}}, false);\n",
+        "List<Id> sfdeskIds = new List<Id>{{{}}};\n\
+         List<Database.UndeleteResult> sfdeskResults = Database.undelete(sfdeskIds, false);\n\
+         Map<String, String> sfdeskFailed = new Map<String, String>();\n\
+         for (Integer i = 0; i < sfdeskResults.size(); i++) {{\n    \
+             if (!sfdeskResults[i].isSuccess()) {{\n        \
+                 List<Database.Error> errs = sfdeskResults[i].getErrors();\n        \
+                 sfdeskFailed.put(String.valueOf(sfdeskIds[i]), errs.isEmpty() ? '' : String.valueOf(errs[0].getStatusCode()) + ': ' + errs[0].getMessage());\n    \
+             }}\n\
+         }}\n\
+         System.debug(LoggingLevel.ERROR, '{UNDELETE_MARK}' + JSON.serialize(sfdeskFailed));\n",
         list.join(", ")
     )
+}
+
+/// Why Salesforce refused each record, by 15-character Id, from the undelete
+/// script's debug log. None when sf sent no log with the line.
+pub fn undelete_failures(logs: &str) -> Option<HashMap<String, String>> {
+    let map = logs
+        .lines()
+        .filter(|l| l.contains("|USER_DEBUG|"))
+        .find_map(|l| l.split_once(UNDELETE_MARK))
+        .and_then(|(_, rest)| serde_json::from_str::<Value>(rest.trim()).ok())?;
+    Some(
+        map.as_object()?
+            .iter()
+            .map(|(id, m)| (key(id).to_owned(), m.as_str().unwrap_or("").to_owned()))
+            .collect(),
+    )
+}
+
+/// Whether Salesforce refused an undelete because the record isn't in the
+/// Recycle Bin. A record emptied from it still shows as deleted to queryAll for
+/// a while, so the compare counts it in the bin; it's inserted again instead.
+pub fn not_in_bin(message: &str) -> bool {
+    let m = message.to_ascii_lowercase();
+    m.contains("recycle bin") || m.starts_with("entity_is_deleted")
 }
 
 /// Which of `ids` are in the org now (not in the Recycle Bin), by a query.
@@ -1804,17 +1842,21 @@ async fn present(run: &Run, object: &str, ids: &[String]) -> R<HashSet<String>> 
 }
 
 /// Undeletes one object's Recycle Bin records, a chunk at a time, and checks
-/// which came back.
+/// which came back. Returns the ones Salesforce says aren't in the Recycle Bin
+/// any more (emptied since the compare looked), when `insertable`: they're
+/// inserted again like gone ones.
 async fn undelete(
     run: &Arc<Run>,
     object: &str,
     bin: &[(String, String)],
+    insertable: bool,
     log: &mut Vec<Logged>,
     ids: &mut Ids,
-) {
+) -> Vec<String> {
+    let mut emptied = Vec::new();
     for chunk in bin.chunks(UNDELETE_CHUNK) {
         if run.stopped() {
-            return;
+            return emptied;
         }
         let todo: Vec<String> = {
             let mut seen = HashSet::new();
@@ -1828,7 +1870,7 @@ async fn undelete(
             Ok(f) => f,
             Err(e) => {
                 run.halt(e.to_string(), false);
-                return;
+                return emptied;
             }
         };
         let target = run.target();
@@ -1844,8 +1886,17 @@ async fn undelete(
         let mut stop = run.stop.subscribe();
         let raw = until_stopped(&mut stop, run.sf.run_raw(&a, REQUEST_TIME)).await;
         drop(file);
+        let refused = raw
+            .as_ref()
+            .ok()
+            .filter(|r| r.ok)
+            .and_then(|r| r.json.as_ref())
+            .and_then(|j| j.pointer("/result/logs"))
+            .and_then(Value::as_str)
+            .and_then(undelete_failures)
+            .unwrap_or_default();
         let problem = match raw {
-            Err(SfError::Cancelled) => return,
+            Err(SfError::Cancelled) => return emptied,
             Err(e) => Some(clean_error(&e.to_string())),
             Ok(r) if r.ok => None,
             Ok(r) => Some(
@@ -1869,13 +1920,19 @@ async fn undelete(
                     back = Some(b);
                     break;
                 }
-                Err(SfError::Cancelled) => return,
+                Err(SfError::Cancelled) => return emptied,
                 Err(_) => tokio::time::sleep(Duration::from_secs(3)).await,
             }
         }
         let mut done = 0;
         let mut failed = Vec::new();
-        for (id, _) in chunk {
+        for (id, undelete) in chunk {
+            let why = refused.get(key(undelete)).filter(|m| !m.is_empty());
+            let back_now = back.as_ref().is_some_and(|b| b.contains(key(id)));
+            if !back_now && insertable && why.is_some_and(|m| not_in_bin(m)) {
+                emptied.push(id.clone());
+                continue;
+            }
             // Without the check, records the undelete ran on without an error count as back.
             let unchecked = back.is_none() && problem.is_none();
             if unchecked || back.as_ref().is_some_and(|b| b.contains(key(id))) {
@@ -1894,6 +1951,7 @@ async fn undelete(
             } else {
                 let m = problem
                     .clone()
+                    .or_else(|| why.map(|m| clean_error(m)))
                     .unwrap_or_else(|| "Salesforce didn't undelete it. It may have been emptied from the Recycle Bin.".into());
                 failed.push(Problem {
                     id: id.clone(),
@@ -1917,6 +1975,7 @@ async fn undelete(
             }
         });
     }
+    emptied
 }
 
 /// The files of a backup, by record Id: where each is in the backup.
@@ -2280,19 +2339,36 @@ async fn apply_all(run: Arc<Run>, picked: Vec<Choice>, log_dir: PathBuf) {
     // 1. The Recycle Bin: undeleting brings back what was deleted with them too.
     run.update(|s| s.phase = "undelete");
     for name in &order {
-        let Some(w) = works.get(name) else { continue };
+        let Some(w) = works.get_mut(name) else {
+            continue;
+        };
         if run.stopped() || w.bin.is_empty() {
             continue;
         }
         run.object(name, |o| o.state = "applying");
-        {
-            let mut log = Vec::new();
-            let mut i = std::mem::take(&mut *ids.lock().unwrap_or_else(|e| e.into_inner()));
-            undelete(&run, name, &w.bin, &mut log, &mut i).await;
-            *ids.lock().unwrap_or_else(|e| e.into_inner()) = i;
-            if let Some(l) = logs.get(name) {
-                l.lock().unwrap_or_else(|e| e.into_inner()).extend(log);
-            }
+        let mut log = Vec::new();
+        let mut i = std::mem::take(&mut *ids.lock().unwrap_or_else(|e| e.into_inner()));
+        let emptied = undelete(&run, name, &w.bin, w.meta.createable, &mut log, &mut i).await;
+        // Emptied from the Recycle Bin since the compare: inserted with the gone ones.
+        for id in &emptied {
+            i.pending.insert(key(id).to_owned());
+        }
+        *ids.lock().unwrap_or_else(|e| e.into_inner()) = i;
+        if let Some(l) = logs.get(name) {
+            l.lock().unwrap_or_else(|e| e.into_inner()).extend(log);
+        }
+        if !emptied.is_empty() {
+            let n = emptied.len();
+            run.object(name, |o| {
+                o.message.get_or_insert_with(|| {
+                    format!(
+                        "{n} {} emptied from the Recycle Bin, so {} inserted again.",
+                        if n == 1 { "record was" } else { "records were" },
+                        if n == 1 { "it was" } else { "they were" }
+                    )
+                });
+            });
+            w.gone_ids.extend(emptied);
         }
     }
 
@@ -2951,9 +3027,34 @@ mod tests {
             stamp("2026-12-12T00:00:00.000+0000").unwrap()
                 > stamp("2026-12-01T00:00:00.000Z").unwrap()
         );
+        let apex = undelete_apex(&[A.to_owned(), "bad' id".to_owned()]);
+        assert!(apex.starts_with(&format!("List<Id> sfdeskIds = new List<Id>{{'{A}'}};\n")));
+        assert!(apex.contains("Database.undelete(sfdeskIds, false)"));
+        assert!(!apex.contains("bad"));
+        assert!(apex.ends_with(&format!(
+            "System.debug(LoggingLevel.ERROR, '{UNDELETE_MARK}' + JSON.serialize(sfdeskFailed));\n"
+        )));
+    }
+
+    /// Records emptied from the Recycle Bin still look deleted to queryAll for a
+    /// while (seen on a sandbox: 9 minutes on), so the undelete is the first to
+    /// know, and they're inserted again.
+    #[test]
+    fn reads_why_records_werent_undeleted() {
+        let logs = format!(
+            "68.0 APEX_CODE,DEBUG\n\
+             02:10:00.1 (1)|USER_DEBUG|[9]|ERROR|sfDesk undelete: {{\"{A}\":\"UNDELETE_FAILED: Entity is not in the recycle bin\",\"{B}\":\"FIELD_CUSTOM_VALIDATION_EXCEPTION: Name is taken\"}}\n\
+             02:10:00.2 (2)|CODE_UNIT_FINISHED|execute_anonymous_apex\n"
+        );
+        let f = undelete_failures(&logs).unwrap();
+        assert_eq!(f.len(), 2);
+        assert!(not_in_bin(&f[key(A)]));
+        assert!(!not_in_bin(&f[key(B)]));
+        assert!(not_in_bin("ENTITY_IS_DELETED: entity is deleted"));
+        assert!(undelete_failures("no debug line").is_none());
         assert_eq!(
-            undelete_apex(&[A.to_owned(), "bad' id".to_owned()]),
-            format!("Database.undelete(new List<Id>{{'{A}'}}, false);\n")
+            undelete_failures("|USER_DEBUG|[9]|ERROR|sfDesk undelete: {}").map(|f| f.len()),
+            Some(0)
         );
     }
 }
