@@ -40,6 +40,7 @@ import {
   type PackageInfo,
   type VersionInfo,
 } from '../lib/packages';
+import { shellArg } from '../lib/shell';
 import { errorText, isSfError, type Org, type ProductionOrg } from '../lib/types';
 import { devHubs, useLinkedProject, useStore } from '../state/store';
 import { useUi } from '../theme/theme';
@@ -143,7 +144,7 @@ export function PackagesView({ visible }: { visible: boolean }) {
       if (!quiet) setLoading(true);
       setError(null);
       try {
-        const r = await act.tool(hub, `sf package list --target-dev-hub ${hub.target} --verbose --json`, (b, target) => b.packageList(target), quiet);
+        const r = await act.tool(hub, `sf package list --target-dev-hub ${shellArg(hub.target)} --verbose --json`, (b, target) => b.packageList(target), quiet);
         if (hubRef.current !== who) return;
         const list = normalizePackages(r.result);
         setPackages({ hub: who, list });
@@ -176,7 +177,7 @@ export function PackagesView({ visible }: { visible: boolean }) {
         setVersionsError(null);
       }
       try {
-        const r = await act.tool(hub, `sf package version list --target-dev-hub ${hub.target} --packages ${id} --verbose --json`, (b, target) => b.packageVersions(target, id), quiet);
+        const r = await act.tool(hub, `sf package version list --target-dev-hub ${shellArg(hub.target)} --packages ${id} --verbose --json`, (b, target) => b.packageVersions(target, id), quiet);
         setVersions((p) => ({ ...p, [id]: normalizeVersions(r.result) }));
       } catch (e) {
         if (!quiet) setVersionsError(e);
@@ -220,7 +221,7 @@ export function PackagesView({ visible }: { visible: boolean }) {
       looked.current[who] = Date.now();
       let list: BuildInfo[];
       try {
-        const r = await act.tool(org, `sf package version create list --target-dev-hub ${org.target} --created-last-days 7 --json`, (b, target) => b.packageBuilds(target), true);
+        const r = await act.tool(org, `sf package version create list --target-dev-hub ${shellArg(org.target)} --created-last-days 7 --json`, (b, target) => b.packageBuilds(target), true);
         list = (Array.isArray(r.result) ? r.result : []).map(normalizeBuild);
       } catch (e) {
         // Often the connection dropping for a moment: keep what's shown, and try
@@ -281,7 +282,7 @@ export function PackagesView({ visible }: { visible: boolean }) {
       if (fetchingErrors.current.has(b.id)) return;
       fetchingErrors.current.add(b.id);
       try {
-        const r = await act.tool(org, `sf package version create report --package-create-request-id ${b.id} --target-dev-hub ${org.target} --json`, (be, target) => be.packageBuildReport(target, b.id), true);
+        const r = await act.tool(org, `sf package version create report --package-create-request-id ${b.id} --target-dev-hub ${shellArg(org.target)} --json`, (be, target) => be.packageBuildReport(target, b.id), true);
         const errors = normalizeBuild(r.result).errors;
         setBuilds((p) => p.map((x) => (x.id === b.id ? { ...x, errors: errors.length ? errors : x.errors, errorsPending: false, errorsMissed: 0 } : x)));
       } catch {
@@ -863,7 +864,7 @@ function BuildRow({ b, hub, typical, showId, behind }: { b: Followed; hub: Org; 
   ]
     .filter(Boolean)
     .join(' · ');
-  const report = `sf package version create report --package-create-request-id ${b.id} --target-dev-hub ${hub.target}`;
+  const report = `sf package version create report --package-create-request-id ${b.id} --target-dev-hub ${shellArg(hub.target)}`;
   return (
     <tr>
       <td style={{ ...cell, paddingLeft: 16 }}>
@@ -1186,7 +1187,7 @@ function BuildDialog({ hub, pkg, prefs, savePrefs, onClose, onStarted }: { hub: 
       }
     : null;
   const line = input
-    ? `cd ${input.project} && sf package version create --package ${pkg.id} ${input.key ? '--installation-key <installation key>' : '--installation-key-bypass'}${input.versionNumber ? ` --version-number ${input.versionNumber}` : ''}${input.codeCoverage ? ' --code-coverage' : ''}${input.skipValidation ? ' --skip-validation' : ''}${input.asyncValidation ? ' --async-validation' : ''} --target-dev-hub ${hub.target} --wait 0 --json`
+    ? `cd ${input.project} && sf package version create --package ${pkg.id} ${input.key ? '--installation-key <installation key>' : '--installation-key-bypass'}${input.versionNumber ? ` --version-number ${input.versionNumber}` : ''}${input.codeCoverage ? ' --code-coverage' : ''}${input.skipValidation ? ' --skip-validation' : ''}${input.asyncValidation ? ' --async-validation' : ''} --target-dev-hub ${shellArg(hub.target)} --wait 0 --json`
     : '';
 
   const start = async () => {
@@ -1281,7 +1282,7 @@ function PromoteDialog({ hub, pkg, v, onClose, onDone }: { hub: Org; pkg: Packag
   const { s, act } = useStore();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const line = `sf package version promote --package ${v.versionId} --target-dev-hub ${hub.target} --no-prompt --json`;
+  const line = `sf package version promote --package ${v.versionId} --target-dev-hub ${shellArg(hub.target)} --no-prompt --json`;
   const go = async () => {
     setBusy(true);
     setError(null);
@@ -1343,7 +1344,7 @@ function InstallDialog({ org, pkg, v, onClose }: { org: Org | null; pkg: Package
   const unlocked = !pkg || pkg.type !== 'Managed';
   const what = pkg && v ? `${pkg.name} ${v.version ?? ''}`.trim() : 'the package';
   const problem = !org ? 'Choose a connection to install in.' : !idOk ? 'Enter a package version ID: it starts with 04t.' : argProblem(key, 'key');
-  const line = org ? `sf package install --package ${id.trim()} --target-org ${org.target}${key ? ' --installation-key <installation key>' : ''} --security-type ${security} --upgrade-type ${upgrade} --apex-compile ${compile} --wait 0 --no-prompt --json` : '';
+  const line = org ? `sf package install --package ${id.trim()} --target-org ${shellArg(org.target)}${key ? ' --installation-key <installation key>' : ''} --security-type ${security} --upgrade-type ${upgrade} --apex-compile ${compile} --wait 0 --no-prompt --json` : '';
 
   // Follow the install.
   useEffect(() => {
@@ -1353,7 +1354,7 @@ function InstallDialog({ org, pkg, v, onClose }: { org: Org | null; pkg: Package
     }, 1000);
     const poll = window.setInterval(() => {
       act
-        .tool(org, `sf package install report --request-id ${run.id} --target-org ${org.target} --json`, (b, target) => b.packageInstallReport(target, run.id), true)
+        .tool(org, `sf package install report --request-id ${run.id} --target-org ${shellArg(org.target)} --json`, (b, target) => b.packageInstallReport(target, run.id), true)
         .then((r) => {
           const next = normalizeInstall(r.result);
           setRun(next);
@@ -1498,7 +1499,7 @@ function CreateDialog({ hub, prefs, savePrefs, onClose, onCreated }: { hub: Org;
   const problem = !project ? 'Choose the project the package comes from.' : !name.trim() ? 'Give the package a name.' : !path.trim() ? 'Choose the folder it packages.' : (argProblem(name, 'name') ?? argProblem(description, 'description') ?? argProblem(path, 'folder'));
   const managedOff = kind === 'Managed';
   const input: CreateInput | null = project ? { hub: hub.username, project: project.path, name: name.trim(), kind, path: path.trim(), description: description.trim() || null, noNamespace: !managedOff && noNamespace, orgDependent: !managedOff && orgDependent, errorUsername: null } : null;
-  const line = input ? `cd ${input.project} && sf package create --name "${input.name}" --package-type ${kind} --path ${input.path}${input.noNamespace ? ' --no-namespace' : ''}${input.orgDependent ? ' --org-dependent' : ''} --target-dev-hub ${hub.target} --json` : '';
+  const line = input ? `cd ${input.project} && sf package create --name "${input.name}" --package-type ${kind} --path ${input.path}${input.noNamespace ? ' --no-namespace' : ''}${input.orgDependent ? ' --org-dependent' : ''} --target-dev-hub ${shellArg(hub.target)} --json` : '';
   const go = async () => {
     if (!input || problem) return;
     setBusy(true);

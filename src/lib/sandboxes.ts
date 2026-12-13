@@ -9,6 +9,7 @@
 
 import { myDomainOf, orgId15 } from './families';
 import { DAY, slug } from './orgs';
+import { shellArg } from './shell';
 import type { Org } from './types';
 
 export type TypeKey = 'DEVELOPER' | 'DEVELOPER_PRO' | 'PARTIAL' | 'FULL';
@@ -558,14 +559,14 @@ export function withStarted(list: readonly Sandbox[], started: Copy, info: Parti
 // ---------------------------------------------------------------------------
 
 export const sandboxCmd = {
-  list: (prod: string) => `sf data query --query "SELECT Id, SandboxName, LicenseType, Description, … FROM SandboxInfo" --target-org ${prod} --use-tooling-api --json`,
+  list: (prod: string) => `sf data query --query "SELECT Id, SandboxName, LicenseType, Description, … FROM SandboxInfo" --target-org ${shellArg(prod)} --use-tooling-api --json`,
   create: (prod: string, o: { name: string; type: string | null; source: string | null; alias: string | null; definition: boolean }) =>
-    `sf org create sandbox --name ${o.name || '<name>'}${o.source ? ` --source-sandbox-name ${o.source}` : ` --license-type ${typeInfo(o.type)?.flag ?? 'Developer'}`}${o.definition ? ' --definition-file sandbox-def.json' : ''}${o.alias ? ` --alias ${o.alias}` : ''} --target-org ${prod} --async --no-prompt --json`,
+    `sf org create sandbox --name ${o.name || '<name>'}${o.source ? ` --source-sandbox-name ${o.source}` : ` --license-type ${typeInfo(o.type)?.flag ?? 'Developer'}`}${o.definition ? ' --definition-file sandbox-def.json' : ''}${o.alias ? ` --alias ${o.alias}` : ''} --target-org ${shellArg(prod)} --async --no-prompt --json`,
   refresh: (prod: string, name: string, source: string | null, autoActivate: boolean) =>
-    `sf org refresh sandbox --name ${name}${source ? ` --source-sandbox-name ${source}` : ''}${autoActivate ? '' : ' --no-auto-activate'} --target-org ${prod} --async --no-prompt --json`,
-  signIn: (prod: string, name: string) => `sf org resume sandbox --name ${name} --target-org ${prod} --json`,
+    `sf org refresh sandbox --name ${name}${source ? ` --source-sandbox-name ${source}` : ''}${autoActivate ? '' : ' --no-auto-activate'} --target-org ${shellArg(prod)} --async --no-prompt --json`,
+  signIn: (prod: string, name: string) => `sf org resume sandbox --name ${name} --target-org ${shellArg(prod)} --json`,
   activate: (prod: string, copyId: string, activate: boolean) =>
-    `sf data update record --sobject SandboxProcess --record-id ${copyId} --values RefreshAction=${activate ? 'ACTIVATE' : 'DISCARD'} --use-tooling-api --target-org ${prod} --json`,
-  templates: (prod: string) => `sf data query --query "SELECT Id, Name, Description FROM PartitionLevelScheme ORDER BY Name" --target-org ${prod} --use-tooling-api --json`,
-  remove: (prod: string, id: string) => `sf data delete record --sobject SandboxInfo --record-id ${id} --use-tooling-api --target-org ${prod} --json`,
+    `sf data update record --sobject SandboxProcess --record-id ${copyId} --values RefreshAction=${activate ? 'ACTIVATE' : 'DISCARD'} --use-tooling-api --target-org ${shellArg(prod)} --json`,
+  templates: (prod: string) => `sf data query --query "SELECT Id, Name, Description FROM PartitionLevelScheme ORDER BY Name" --target-org ${shellArg(prod)} --use-tooling-api --json`,
+  remove: (prod: string, id: string) => `sf data delete record --sobject SandboxInfo --record-id ${id} --use-tooling-api --target-org ${shellArg(prod)} --json`,
 };

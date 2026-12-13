@@ -122,7 +122,9 @@ fn check_text(v: &str, max: usize, what: &str) -> R<String> {
 /// The alias prefix: a valid alias that a number can follow.
 pub fn check_prefix(p: &str) -> R<String> {
     let p = p.trim();
+    // No spaces: sfDesk names the orgs it makes the way sf recommends.
     let ok = sf::check_alias(p).is_ok()
+        && !p.contains(' ')
         && p.len() <= MAX_PREFIX
         && !p.ends_with('-')
         && !p.ends_with('.');

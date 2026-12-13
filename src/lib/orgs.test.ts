@@ -233,4 +233,7 @@ describe('openCommand', () => {
     expect(openCommand('dev', 'health')).toBe('sf org open --target-org dev --path lightning/setup/HealthCheck/home');
     expect(openCommand('dev', 'deploys')).toBe('sf org open --target-org dev --path lightning/setup/DeployStatus/home');
   });
+  it('quotes a connection name with a space, so a pasted copy still works', () => {
+    expect(openCommand('MMHD XP')).toBe('sf org open --target-org "MMHD XP" --path lightning/page/home');
+  });
 });
