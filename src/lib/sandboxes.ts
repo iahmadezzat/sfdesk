@@ -234,6 +234,55 @@ export function sectionOf(sb: Sandbox): Section {
 
 const section = (sb: Sandbox) => ['working', 'waiting', 'rest'].indexOf(sectionOf(sb));
 
+/** The columns people can sort the list by. */
+export type SandboxSortKey = 'name' | 'type' | 'status' | 'copied' | 'connection';
+export interface SandboxSort {
+  key: SandboxSortKey;
+  dir: 'asc' | 'desc';
+}
+export const SANDBOX_SORT_KEYS: SandboxSortKey[] = ['name', 'type', 'status', 'copied', 'connection'];
+/** The direction a column sorts in when first clicked: newest first for the copy date, smallest or A to Z otherwise. */
+export const SANDBOX_FIRST_DIR: Record<SandboxSortKey, 'asc' | 'desc'> = { name: 'asc', type: 'asc', status: 'asc', copied: 'desc', connection: 'asc' };
+
+/** Types smallest first; the ones sf can't create sit next to their kin, and unknown ones come last. */
+const TYPE_RANK: Record<string, number> = { DEVELOPER: 0, DEVELOPER_PRO: 1, ADVANCED_DEV: 2, PARTIAL: 3, FULL: 4, COURTESY_FULL: 4, ADVANCED_FULL: 5, FULL_PLUS: 6 };
+/** Ascending status order puts sandboxes waiting for the person first, then copies under way, then ready ones. */
+const PHASE_RANK: Record<Phase, number> = { stopped: 0, activate: 1, queued: 2, copying: 3, activating: 4, discarding: 5, deleting: 6, ready: 7, unknown: 8 };
+const byName = (a: Sandbox, b: Sandbox) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true });
+
+/**
+ * The list sorted by a column, or as given (the page's usual order) with no sort.
+ * Ties fall back to the name, A to Z. Sandboxes without a value (never copied, no
+ * connection) go last whichever way the column sorts. `connection` names the
+ * connection a sandbox is, for the Connection column.
+ */
+export function sortSandboxesBy(list: readonly Sandbox[], sort: SandboxSort | null, connection: (sb: Sandbox) => string | null = () => null): readonly Sandbox[] {
+  if (!sort) return list;
+  const flip = sort.dir === 'asc' ? 1 : -1;
+  const value = (sb: Sandbox): string | number | null => {
+    switch (sort.key) {
+      case 'name':
+        return sb.name;
+      case 'type':
+        return TYPE_RANK[typeKey(sb.type)] ?? 99;
+      case 'status':
+        // "Queued" and "Creating" before "Refresh queued" and "Refreshing", so each label stays together.
+        return PHASE_RANK[sb.phase] * 2 + (sb.refresh && (sb.phase === 'queued' || sb.phase === 'copying') ? 1 : 0);
+      case 'copied':
+        return copiedAt(sb);
+      case 'connection':
+        return connection(sb);
+    }
+  };
+  const keyed = list.map((sb) => ({ sb, v: value(sb) }));
+  keyed.sort((a, b) => {
+    if (a.v === null || b.v === null) return a.v === b.v ? byName(a.sb, b.sb) : a.v === null ? 1 : -1;
+    const d = typeof a.v === 'number' && typeof b.v === 'number' ? a.v - b.v : String(a.v).localeCompare(String(b.v), undefined, { sensitivity: 'base', numeric: true });
+    return flip * d || byName(a.sb, b.sb);
+  });
+  return keyed.map((k) => k.sb);
+}
+
 // ---------------------------------------------------------------------------
 // What to show
 // ---------------------------------------------------------------------------
