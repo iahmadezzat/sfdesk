@@ -126,6 +126,87 @@ export function scriptLine(stack: string | undefined): { line: number; column: n
   return m ? { line: Number(m[1]), column: Number(m[2]) } : null;
 }
 
+/** What Run sends when part of a script is selected. */
+export interface ApexPart {
+  /** The selection, after blank lines and spaces that put it on the same lines and columns as in the editor. */
+  code: string;
+  /** The first and last line with code on them, for "Runs lines 4–9". */
+  first: number;
+  last: number;
+  /** The blank lines added in front of the selection. */
+  padLines: number;
+  /** The spaces (and tabs) added where the selection's first line starts. */
+  padFirst: string;
+}
+
+const lineOf = (code: string, at: number) => {
+  let n = 1;
+  for (let i = code.indexOf('\n'); i >= 0 && i < at; i = code.indexOf('\n', i + 1)) n++;
+  return n;
+};
+
+/**
+ * The selected part of a script, to run on its own. Null when nothing but
+ * blank space is selected, or when the selection holds all of the script's
+ * code, so Run runs the whole script.
+ *
+ * Salesforce numbers lines from the start of what it's sent, so the selection
+ * goes after a blank line for each line above it, and spaces for what comes
+ * before it on its first line. Compile errors, exceptions and the debug log
+ * then name the same lines and columns as the editor.
+ */
+export function selectedPart(code: string, from: number, to: number): ApexPart | null {
+  const a = Math.max(0, Math.min(from, to));
+  const b = Math.min(code.length, Math.max(from, to));
+  const text = code.slice(a, b);
+  const lead = text.search(/\S/);
+  if (lead < 0) return null;
+  const end = text.trimEnd().length;
+  if (!code.slice(0, a).trim() && !code.slice(b).trim()) return null;
+  const padLines = lineOf(code, a) - 1;
+  const padFirst = code.slice(a === 0 ? 0 : code.lastIndexOf('\n', a - 1) + 1, a).replace(/[^\t]/g, ' ');
+  return { code: '\n'.repeat(padLines) + padFirst + text, first: lineOf(code, a + lead), last: lineOf(code, a + end - 1), padLines, padFirst };
+}
+
+/** "line 4" or "lines 4–9". */
+export const linesLabel = (p: { first: number; last: number }) => (p.first === p.last ? `line ${p.first}` : `lines ${p.first}–${p.last}`);
+
+/**
+ * A log of a selection's run without the padding `selectedPart` added: the log
+ * repeats the script at the top, one "Execute Anonymous:" line per line, and
+ * the blank ones and the spaces in front of the first line are sfDesk's, not
+ * the person's.
+ */
+export function unpadLog(log: string, part: Pick<ApexPart, 'padLines' | 'padFirst'>): string {
+  if (!part.padLines && !part.padFirst) return log;
+  const lines = log.split('\n');
+  const out: string[] = [];
+  let blanks = part.padLines;
+  let first = !!part.padFirst;
+  let i = 0;
+  for (; i < lines.length; i++) {
+    const raw = lines[i];
+    if (STAMP.test(raw.replace(/\r$/, ''))) break;
+    const m = /^Execute Anonymous: ?(.*?)(\r?)$/.exec(raw);
+    if (m && blanks > 0 && !m[1].trim()) {
+      blanks--;
+      continue;
+    }
+    if (m) {
+      blanks = 0;
+      if (first) {
+        first = false;
+        if (m[1].startsWith(part.padFirst)) {
+          out.push(`Execute Anonymous: ${m[1].slice(part.padFirst.length)}${m[2]}`);
+          continue;
+        }
+      }
+    }
+    out.push(raw);
+  }
+  return [...out, ...lines.slice(i)].join('\n');
+}
+
 /** Character offset of a 1-based line and column, for moving the caret there. */
 export function offsetOf(code: string, line: number, column: number): number {
   let at = 0;

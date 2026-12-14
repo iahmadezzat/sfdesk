@@ -122,6 +122,7 @@ Don't use scratch orgs much? Hide pools in Settings → General.
 ### Apex and tests
 
 - **Anonymous Apex in tabs.** Keep several scripts open, pin the ones you use often, and pick up where you left off. Autocomplete knows the org's objects and fields and your variables.
+- **Run just the lines you select.** With part of a script selected, **Run** becomes **Run selection**. Errors and the debug log still point at the lines in the editor.
 - **After a run** you see compile errors, any exception with its line, and the log. **Debug only** shows just your `System.debug` lines.
 - **Apex tests** run class by class, with failures and stack traces as they come in. Results show the pass rate, the slowest tests and coverage. Rerun the failures with one click.
 - **Code coverage** for the whole org, against the 75% production deploys need. See the classes below it, and the covered and missed lines of each.
@@ -280,7 +281,7 @@ Open **Import & Export** (⌘5), choose what to do and the object, and drop a CS
 
 ### Run Apex and read the log
 
-Open **Anonymous Apex** (⌘6), write a script with autocomplete, and press **Run** (⌘↵). Compile errors and exceptions show with their line, and **Debug only** keeps just your `System.debug` lines. Keep several scripts in tabs and pin the ones you use often.
+Open **Anonymous Apex** (⌘6), write a script with autocomplete, and press **Run** (⌘↵). Select a few lines first to run only those. Compile errors and exceptions show with their line, and **Debug only** keeps just your `System.debug` lines. Keep several scripts in tabs and pin the ones you use often.
 
 <p align="center">
   <img src="docs/screenshots/apex-macos.webp" width="900" alt="The Anonymous Apex page in dark mode on macOS: a five-line script that loops over accounts, a green banner saying it ran on acme-prod in 1.5 seconds, and the debug log filtered to its six debug lines with their time, line number and level.">

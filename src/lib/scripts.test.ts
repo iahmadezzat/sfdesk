@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { afterClose, debugText, filterLog, nextTitle, offsetOf, orderTabs, parseLog, scriptLine, type ApexTab } from './apex';
+import { afterClose, debugText, filterLog, linesLabel, nextTitle, offsetOf, orderTabs, parseLog, scriptLine, selectedPart, unpadLog, type ApexTab } from './apex';
 import { graphqlErrors, graphqlProblem, graphqlTables, graphqlWriteOperation } from './graphql';
 import { mockApex, mockGraphql } from './mock-scripts';
 
@@ -83,6 +83,74 @@ describe('Apex tabs', () => {
     expect(afterClose(list, 'c', 'c')).toBe('b');
     expect(afterClose(list, 'a', 'c')).toBe('c');
     expect(afterClose([tab('a')], 'a', 'a')).toBeNull();
+  });
+});
+
+describe('Running selected Apex', () => {
+  const code = "Account a = new Account();\nSystem.debug('one');\n    Integer x = 1 / 0;\n    System.debug('two');\n\nSystem.debug('three');\n";
+  const at = (s: string) => code.indexOf(s);
+  const three = code.indexOf("\nSystem.debug('three");
+
+  it('sends the selection on the lines and columns it has in the editor', () => {
+    // Lines 3 and 4, selected from the start of line 3 to the start of line 5.
+    const p = selectedPart(code, at('    Integer'), three);
+    expect(p).toMatchObject({ first: 3, last: 4, padLines: 2, padFirst: '' });
+    expect(p?.code).toBe("\n\n    Integer x = 1 / 0;\n    System.debug('two');\n");
+    expect(p && linesLabel(p)).toBe('lines 3–4');
+    // Same line count and line breaks up to the selection, so Salesforce's line numbers are the editor's.
+    expect(p?.code.split('\n')[2]).toBe(code.split('\n')[2]);
+  });
+
+  it('keeps the column of a selection that starts inside a line', () => {
+    const p = selectedPart(code, at('Integer'), at(' 1 / 0'));
+    expect(p).toMatchObject({ first: 3, last: 3, padLines: 2, padFirst: '    ' });
+    expect(p?.code).toBe('\n\n    Integer x =');
+    expect(p && linesLabel(p)).toBe('line 3');
+    const tabbed = selectedPart('a;\n\tb; c;\nd;', 7, 9);
+    expect(tabbed).toMatchObject({ code: '\n\t   c;', padFirst: '\t   ' });
+  });
+
+  it('counts only lines with code, and runs the whole script when nothing or everything is selected', () => {
+    // From the end of line 1 to the blank line 5: lines 2–4 have the code.
+    expect(selectedPart(code, at('();') + 3, three)).toMatchObject({ first: 2, last: 4, padFirst: ' '.repeat(26) });
+    expect(selectedPart(code, 5, 5)).toBeNull();
+    expect(selectedPart(code, at('\n\nSystem'), three + 1)).toBeNull();
+    expect(selectedPart(code, 0, code.length)).toBeNull();
+    expect(selectedPart(`\n  ${code}  \n`, 1, code.length + 3)).toBeNull();
+    // Backwards selections work too.
+    expect(selectedPart(code, at('System.debug'), 0)).toMatchObject({ first: 1, last: 1, padLines: 0 });
+  });
+
+  it('takes the padding back out of the log', () => {
+    const p = { padLines: 2, padFirst: '    ' };
+    const log = [
+      '65.0 APEX_CODE,FINEST',
+      'Execute Anonymous: ',
+      'Execute Anonymous: ',
+      'Execute Anonymous:     Integer x =',
+      'Execute Anonymous: ',
+      '14:05:00.001 (1812330)|EXECUTION_STARTED',
+      'Execute Anonymous: ',
+      '',
+    ].join('\n');
+    expect(unpadLog(log, p)).toBe(['65.0 APEX_CODE,FINEST', 'Execute Anonymous: Integer x =', 'Execute Anonymous: ', '14:05:00.001 (1812330)|EXECUTION_STARTED', 'Execute Anonymous: ', ''].join('\n'));
+    // Windows line breaks, and a log that doesn't repeat the blank lines.
+    expect(unpadLog('h\r\nExecute Anonymous:     x;\r\n', p)).toBe('h\r\nExecute Anonymous: x;\r\n');
+    expect(unpadLog(log, { padLines: 0, padFirst: '' })).toBe(log);
+  });
+
+  it('gives the preview runs the editor line of a failure', () => {
+    const p = selectedPart(code, at('    Integer'), code.length);
+    const r = p && mockApex(p.code, 'me@x.example');
+    expect(r).toMatchObject({ success: false, compiled: true, line: 3 });
+    expect(r?.exceptionStackTrace).toContain('line 3');
+    expect(unpadLog(r?.logs ?? '', p!).split('\n').filter((l) => l.startsWith('Execute Anonymous:'))).toEqual([
+      'Execute Anonymous:     Integer x = 1 / 0;',
+      "Execute Anonymous:     System.debug('two');",
+      'Execute Anonymous: ',
+      "Execute Anonymous: System.debug('three');",
+      'Execute Anonymous: ',
+    ]);
   });
 });
 
