@@ -135,7 +135,7 @@ export interface ApexPart {
   last: number;
   /** The blank lines added in front of the selection. */
   padLines: number;
-  /** The spaces (and tabs) added where the selection's first line starts. */
+  /** The spaces (and tabs) added where the selection's first line starts. That line always has code on it. */
   padFirst: string;
 }
 
@@ -156,16 +156,21 @@ const lineOf = (code: string, at: number) => {
  * then name the same lines and columns as the editor.
  */
 export function selectedPart(code: string, from: number, to: number): ApexPart | null {
-  const a = Math.max(0, Math.min(from, to));
+  // The offsets are the text area's, whose line breaks are always \n.
+  code = code.replace(/\r\n?/g, '\n');
+  let a = Math.max(0, Math.min(from, to));
   const b = Math.min(code.length, Math.max(from, to));
-  const text = code.slice(a, b);
-  const lead = text.search(/\S/);
+  const lead = code.slice(a, b).search(/\S/);
   if (lead < 0) return null;
-  const end = text.trimEnd().length;
   if (!code.slice(0, a).trim() && !code.slice(b).trim()) return null;
+  const lineStart = (i: number) => (i === 0 ? 0 : code.lastIndexOf('\n', i - 1) + 1);
+  // Blank space before the first line with code isn't sent, so the first line
+  // sent always has code on it.
+  a = Math.max(a, lineStart(a + lead));
+  const text = code.slice(a, b);
   const padLines = lineOf(code, a) - 1;
-  const padFirst = code.slice(a === 0 ? 0 : code.lastIndexOf('\n', a - 1) + 1, a).replace(/[^\t]/g, ' ');
-  return { code: '\n'.repeat(padLines) + padFirst + text, first: lineOf(code, a + lead), last: lineOf(code, a + end - 1), padLines, padFirst };
+  const padFirst = code.slice(lineStart(a), a).replace(/[^\t]/g, ' ');
+  return { code: '\n'.repeat(padLines) + padFirst + text, first: padLines + 1, last: lineOf(code, a + text.trimEnd().length - 1), padLines, padFirst };
 }
 
 /** "line 4" or "lines 4–9". */

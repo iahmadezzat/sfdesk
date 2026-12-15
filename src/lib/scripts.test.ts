@@ -112,11 +112,16 @@ describe('Running selected Apex', () => {
 
   it('counts only lines with code, and runs the whole script when nothing or everything is selected', () => {
     // From the end of line 1 to the blank line 5: lines 2–4 have the code.
-    expect(selectedPart(code, at('();') + 3, three)).toMatchObject({ first: 2, last: 4, padFirst: ' '.repeat(26) });
+    // The blank end of line 1 isn't sent, so the first line sent has code on it.
+    expect(selectedPart(code, at('();') + 3, three)).toMatchObject({ first: 2, last: 4, padLines: 1, padFirst: '' });
+    expect(selectedPart('if (x) {\n        System.debug(1);\n}\nx++;', 8, 35)).toMatchObject({ code: '\n        System.debug(1);\n}', padLines: 1, padFirst: '' });
     expect(selectedPart(code, 5, 5)).toBeNull();
     expect(selectedPart(code, at('\n\nSystem'), three + 1)).toBeNull();
     expect(selectedPart(code, 0, code.length)).toBeNull();
     expect(selectedPart(`\n  ${code}  \n`, 1, code.length + 3)).toBeNull();
+    // Offsets come from the text area, whose line breaks are \n, also for a script saved with \r\n.
+    const crlf = code.replace(/\n/g, '\r\n');
+    expect(selectedPart(crlf, at("System.debug('two"), at("System.debug('two") + 20)).toMatchObject({ code: "\n\n\n    System.debug('two');", first: 4, last: 4, padLines: 3, padFirst: '    ' });
     // Backwards selections work too.
     expect(selectedPart(code, at('System.debug'), 0)).toMatchObject({ first: 1, last: 1, padLines: 0 });
   });
