@@ -1,12 +1,13 @@
 // The Anonymous Apex page: scripts in tabs that can be pinned, run on the
-// active connection with `sf apex run`, and the debug log of the last run,
-// with a switch to show only System.debug lines.
+// active connection with `sf apex run` (all of it, or just the selected
+// lines), and the debug log of the last run, with a switch to show only
+// System.debug lines.
 
 import { CircleCheck, Copy, Download, Pin, PinOff, Plus, Search, SquareCode, TriangleAlert, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { completeApex, opensApexSuggestions } from '../lib/apex-complete';
 import { formatApex } from '../lib/format';
-import { afterClose, debugText, filterLog, isDebug, logName, nextTitle, offsetOf, orderTabs, parseLog, scriptLine, STARTER_APEX, type ApexResult, type ApexTab, type LogEntry } from '../lib/apex';
+import { afterClose, debugText, filterLog, isDebug, linesLabel, logName, nextTitle, offsetOf, orderTabs, parseLog, scriptLine, selectedPart, STARTER_APEX, unpadLog, type ApexPart, type ApexResult, type ApexTab, type LogEntry } from '../lib/apex';
 import { isSfError, type ProductionOrg } from '../lib/types';
 import { sameText, type Snippet } from '../lib/snippets';
 import { useRequest, useStore } from '../state/store';
@@ -31,7 +32,12 @@ interface Run {
   error: unknown;
   ms: number;
   org: string;
+  /** "lines 4–9" when only the selection ran. */
+  lines?: string | null;
 }
+
+/** Line breaks as the editor has them (\n), so selection offsets line up with the tab's code. */
+const unixLines = (code: string) => code.replace(/\r\n?/g, '\n');
 
 const newId = () => `t${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
@@ -40,7 +46,7 @@ function loadSaved(v: unknown): Saved {
   const tabs = Array.isArray(r.tabs)
     ? r.tabs
         .filter((x) => x && typeof x.id === 'string' && typeof x.code === 'string')
-        .map((x) => ({ id: x.id, title: typeof x.title === 'string' && x.title.trim() ? x.title.slice(0, 60) : 'Script', code: x.code, pinned: x.pinned === true }))
+        .map((x) => ({ id: x.id, title: typeof x.title === 'string' && x.title.trim() ? x.title.slice(0, 60) : 'Script', code: unixLines(x.code), pinned: x.pinned === true }))
         .slice(0, 50)
     : [];
   if (!tabs.length) tabs.push({ id: newId(), title: 'Script 1', code: STARTER_APEX, pinned: false });
@@ -56,7 +62,7 @@ function orgLabel(p: ProductionOrg): string {
 
 export function ApexView({ visible }: { visible: boolean }) {
   const { s, act } = useStore();
-  const { t, tone } = useUi();
+  const { t, tone, mac } = useUi();
   const copy = useCopy();
   const active = s.orgs.find((o) => o.username === s.settings.activeUsername) ?? null;
   const [saved, save] = useRemembered<Saved>('sfdesk.apex', loadSaved);
@@ -66,6 +72,8 @@ export function ApexView({ visible }: { visible: boolean }) {
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   /** The production org the core asked about, until the person confirms or cancels. */
   const [askProd, setAskProd] = useState<ProductionOrg | null>(null);
+  /** The selection that run was for (null: the whole script), so confirming runs that and nothing else. */
+  const [askPart, setAskPart] = useState<ApexPart | null>(null);
   const [search, setSearch] = useState('');
   const [savedFile, setSavedFile] = useState<string | null>(null);
   /** Confirmations this session: username → the org the person confirmed. */
@@ -79,6 +87,9 @@ export function ApexView({ visible }: { visible: boolean }) {
   const tabs = useMemo(() => orderTabs(saved.tabs), [saved.tabs]);
   const tab = tabs.find((x) => x.id === saved.activeId) ?? tabs[0];
   const run = runs[tab.id] ?? null;
+  /** The editor's selection. With code selected, Run runs just that. */
+  const [sel, setSel] = useState<{ tab: string; from: number; to: number } | null>(null);
+  const part = useMemo(() => (sel && sel.tab === tab.id ? selectedPart(tab.code, sel.from, sel.to) : null), [sel, tab.id, tab.code]);
   const entries = useMemo(() => (run?.result?.logs ? parseLog(run.result.logs) : []), [run]);
   const shown = useMemo(() => filterLog(entries, saved.debugOnly, search), [entries, saved.debugOnly, search]);
   const debugCount = useMemo(() => entries.filter(isDebug).length, [entries]);
@@ -113,10 +124,10 @@ export function ApexView({ visible }: { visible: boolean }) {
       save({ activeId: id });
     } else if (!tab.code.trim() && !runs[tab.id] && runningTab !== tab.id) {
       id = tab.id;
-      save((p) => ({ tabs: p.tabs.map((x) => (x.id === id ? { ...x, title, code: sn.text } : x)) }));
+      save((p) => ({ tabs: p.tabs.map((x) => (x.id === id ? { ...x, title, code: unixLines(sn.text) } : x)) }));
     } else {
       id = newId();
-      save((p) => ({ tabs: [...p.tabs, { id, title, code: sn.text, pinned: false }], activeId: id }));
+      save((p) => ({ tabs: [...p.tabs, { id, title, code: unixLines(sn.text), pinned: false }], activeId: id }));
     }
     setOrigins((o) => ({ ...o, [id]: sn.id }));
     setSearch('');
@@ -174,7 +185,14 @@ export function ApexView({ visible }: { visible: boolean }) {
     setRenaming(null);
   };
 
-  const execute = async () => {
+  /** Run and ⌘↵. With code selected, only the selection runs. It's read from the
+   * editor itself, so ⌘↵ right after selecting runs what's selected. */
+  const execute = () => {
+    const el = editor.current;
+    return runCode(el ? selectedPart(el.value, el.selectionStart, el.selectionEnd) : null);
+  };
+
+  const runCode = async (only: ApexPart | null) => {
     if (runningTab) return;
     if (!tab.code.trim()) {
       setRuns((r) => ({ ...r, [tab.id]: { result: null, error: { kind: 'invalid', message: 'Type some Apex first.', name: null }, ms: 0, org: active.name } }));
@@ -188,12 +206,17 @@ export function ApexView({ visible }: { visible: boolean }) {
     setRunningTab(tabId);
     setSavedFile(null);
     try {
-      const r = await act.runApex(active, tab.code, confirmed.current.get(active.username) ?? null);
+      const r = await act.runApex(active, only?.code ?? tab.code, confirmed.current.get(active.username) ?? null);
       if (id !== runId.current) return;
-      setRuns((x) => ({ ...x, [tabId]: { result: r.result as ApexResult, error: null, ms: r.ms, org: active.name } }));
+      const ran = r.result as ApexResult | null;
+      const result = only && ran?.logs ? { ...ran, logs: unpadLog(ran.logs, only) } : ran;
+      setRuns((x) => ({ ...x, [tabId]: { result, error: null, ms: r.ms, org: active.name, lines: only ? linesLabel(only) : null } }));
     } catch (e) {
       if (id !== runId.current) return;
-      if (isSfError(e) && e.kind === 'production' && e.production) setAskProd(e.production);
+      if (isSfError(e) && e.kind === 'production' && e.production) {
+        setAskProd(e.production);
+        setAskPart(only);
+      }
       else if (!(isSfError(e) && e.kind === 'cancelled')) setRuns((x) => ({ ...x, [tabId]: { result: null, error: e, ms: 0, org: active.name } }));
     } finally {
       if (id === runId.current) setRunningTab(null);
@@ -367,10 +390,21 @@ export function ApexView({ visible }: { visible: boolean }) {
               opensOn={opensApexSuggestions}
               placeholder={"System.debug('Hello from sfDesk');"}
               onSave={() => savedMenu.current?.save()}
+              onSelection={(from, to) => setSel((p) => (p && p.tab === tab.id && ((p.from === from && p.to === to) || (p.from === p.to && from === to)) ? p : { tab: tab.id, from, to }))}
               toolbar={
                 <>
-                  <RunButton running={runningTab === tab.id} onRun={execute} onStop={stop} disabled={busyElsewhere} title={busyElsewhere ? 'Another tab is running a script' : undefined} />
-                  <span className="od-bar-note od-bar-hide" style={{ fontSize: 12.5, color: t.text2 }}>{active.kind === 'prod' || active.detectedKind === 'prod' ? 'Runs as you, on production. It can change records.' : 'Runs as you. It can change records.'}</span>
+                  <RunButton
+                    running={runningTab === tab.id}
+                    onRun={execute}
+                    onStop={stop}
+                    disabled={busyElsewhere}
+                    label={part ? 'Run selection' : 'Run'}
+                    title={busyElsewhere ? 'Another tab is running a script' : part ? `Run ${linesLabel(part)} only (${mac ? '⌘↵' : 'Ctrl+Enter'})` : undefined}
+                  />
+                  <span className="od-bar-note od-bar-hide" style={{ fontSize: 12.5, color: t.text2 }}>
+                    {part ? `Runs ${linesLabel(part)} as you` : 'Runs as you'}
+                    {active.kind === 'prod' || active.detectedKind === 'prod' ? ', on production' : ''}. It can change records.
+                  </span>
                   <span style={{ flex: 1 }} />
                   <SavedButton visible={visible} kind="apex" text={tab.code} title={tab.title} origin={origins[tab.id] ?? null} onOrigin={(id) => setOrigins((o) => ({ ...o, [tab.id]: id ?? '' }))} onLoad={loadSnippet} handle={savedMenu} />
                   <button
@@ -414,11 +448,11 @@ export function ApexView({ visible }: { visible: boolean }) {
                     danger
                     onClick={() => {
                       confirmed.current.set(active.username, askProd.confirm);
-                      execute();
+                      runCode(askPart);
                     }}
                     style={{ height: 28, fontSize: 12.5 }}
                   >
-                    Run on production
+                    {askPart ? `Run ${linesLabel(askPart)} on production` : 'Run on production'}
                   </PrimaryButton>
                 </span>
               </div>
@@ -471,7 +505,7 @@ function Outcome({ result, run, failedAt, onGoTo, okBg, okFg }: { result: ApexRe
       <div role="status" style={{ flex: '0 0 auto', display: 'flex', alignItems: 'center', gap: 8, padding: '7px 12px', borderRadius: t.bannerRadius, background: okBg, color: okFg, fontSize: 13 }}>
         <CircleCheck size={15} strokeWidth={2} aria-hidden />
         <span>
-          <strong>Ran</strong> on {run.org} · {seconds(run.ms)}
+          <strong>Ran</strong> {run.lines ? `${run.lines} ` : ''}on {run.org} · {seconds(run.ms)}
         </span>
       </div>
     );

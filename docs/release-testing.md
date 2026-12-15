@@ -130,6 +130,12 @@ Needs two published releases, N and N+1.
       production org; moving a connection in its details sticks after a restart.
 - [ ] Query, GraphQL and Apex on each kind of org. A production org asks before
       Apex runs even when its category in sfDesk is changed to Developer.
+- [ ] Apex, Run selection: select lines in the middle of a script (one starting
+      mid-line too). Run turns into Run selection and only those lines run. A
+      compile error, an exception and the debug lines name the editor's line
+      numbers, and the log's "Execute Anonymous" lines at the top are just the
+      selection. The selection stays marked after clicking Run; a click in the
+      editor or selecting everything turns it back into Run.
 - [ ] Record panel: open a record from Query and from GraphQL results, follow a
       lookup and come back, edit a text, number, checkbox, date, picklist and
       lookup field, and see a validation rule's message. A production org asks

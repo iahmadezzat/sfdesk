@@ -56,6 +56,12 @@ interface Props {
   onSave?: () => void;
   /** Colors the code (with the theme picked in Settings). */
   lang?: Lang;
+  /**
+   * Called with the selection whenever it changes, for a page that acts on it
+   * (Run selection). The selection then stays marked while the editor doesn't
+   * have focus, like after a click on Run.
+   */
+  onSelection?: (from: number, to: number) => void;
   style?: CSSProperties;
 }
 
@@ -151,7 +157,7 @@ const COMMENTS: Record<Lang, { line: string; block: boolean }> = {
   graphql: { line: '#', block: false },
 };
 
-export function CodeEditor({ id, label, value, onChange, onRun, placeholder, height, indent, lineNumbers, markLine, noWrap, complete, onNeed, opensOn, editorRef, toolbar, format, copyWhat, problems, problemsNote, onSave, lang, style }: Props) {
+export function CodeEditor({ id, label, value, onChange, onRun, placeholder, height, indent, lineNumbers, markLine, noWrap, complete, onNeed, opensOn, editorRef, toolbar, format, copyWhat, problems, problemsNote, onSave, lang, onSelection, style }: Props) {
   const { t, a, dark, selBg, mac, tone } = useUi();
   const { s: app, act } = useStore();
   const pal = codePalette(app.settings.codeTheme, dark);
@@ -213,9 +219,44 @@ export function CodeEditor({ id, label, value, onChange, onRun, placeholder, hei
     row?.scrollIntoView({ block: 'nearest' });
   }, [current, showList]);
 
+  /** The selection while the editor doesn't have focus, drawn under the text (with onSelection). */
+  const [held, setHeld] = useState<[number, number] | null>(null);
+  const heldLayer = useRef<HTMLDivElement | null>(null);
+  const selectionCb = useRef(onSelection);
+  useLayoutEffect(() => {
+    selectionCb.current = onSelection;
+  });
+  const reportSelection = () => {
+    const el = ta.current;
+    if (el && selectionCb.current) selectionCb.current(el.selectionStart, el.selectionEnd);
+  };
+  // React's onSelect misses selections made from code (Go to line, say) now that
+  // browsers fire selectionchange at the text area, so listen for it directly.
+  // Older engines fire it at the document, for the focused text area.
+  const wantsSelection = !!onSelection;
+  useEffect(() => {
+    if (!wantsSelection) return;
+    const onChange = (e: Event) => {
+      const el = ta.current;
+      if (el && (e.target === el || document.activeElement === el)) reportSelection();
+    };
+    document.addEventListener('selectionchange', onChange);
+    return () => document.removeEventListener('selectionchange', onChange);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wantsSelection]);
+  // Text set from outside (a saved script, say) can move the selection without a select event.
+  useEffect(() => {
+    const el = ta.current;
+    if (!el || !onSelection) return;
+    reportSelection();
+    setHeld((h) => (h && document.activeElement !== el && el.selectionStart !== el.selectionEnd ? [el.selectionStart, el.selectionEnd] : null));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value]);
+
   const syncCaret = () => {
     const el = ta.current;
     if (el) setCaret(el.selectionStart);
+    reportSelection();
   };
 
   const accept = (s: Suggestion) => {
@@ -279,7 +320,7 @@ export function CodeEditor({ id, label, value, onChange, onRun, placeholder, hei
   const syncMirror = () => {
     const el = ta.current;
     if (!el) return;
-    for (const m of [mirror.current, paint.current]) {
+    for (const m of [mirror.current, paint.current, heldLayer.current]) {
       if (!m) continue;
       m.style.width = `${el.clientWidth}px`;
       m.style.transform = `translate(${-el.scrollLeft}px, ${-el.scrollTop}px)`;
@@ -363,6 +404,18 @@ export function CodeEditor({ id, label, value, onChange, onRun, placeholder, hei
             ))}
           </div>
         )}
+        {held && held[1] > held[0] && (
+          <div aria-hidden style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: gutterW, overflow: 'hidden', pointerEvents: 'none' }}>
+            <div
+              ref={heldLayer}
+              style={{ boxSizing: 'border-box', padding: `10px 12px 10px ${padLeft}px`, fontFamily: t.mono, fontSize, lineHeight, tabSize: 4, whiteSpace: noWrap ? 'pre' : 'pre-wrap', overflowWrap: noWrap ? 'normal' : 'break-word', color: 'transparent' }}
+            >
+              {value.slice(0, held[0])}
+              <span style={{ background: `var(--hl-sel, ${selBg})`, borderRadius: 2 }}>{value.slice(held[0], held[1])}</span>
+              {value.slice(held[1])}
+            </div>
+          </div>
+        )}
         {colored !== null && (
           <div aria-hidden className="od-hl" style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: gutterW, overflow: 'hidden', pointerEvents: 'none' }}>
             <div
@@ -410,7 +463,12 @@ export function CodeEditor({ id, label, value, onChange, onRun, placeholder, hei
             syncCaret();
             setOpen(false);
           }}
-          onBlur={() => setOpen(false)}
+          onBlur={(e) => {
+            setOpen(false);
+            const { selectionStart: from, selectionEnd: to } = e.currentTarget;
+            if (onSelection && to > from) setHeld([from, to]);
+          }}
+          onFocus={() => setHeld(null)}
           onScroll={(e) => {
             if (gutter.current) gutter.current.scrollTop = e.currentTarget.scrollTop;
             syncMirror();
