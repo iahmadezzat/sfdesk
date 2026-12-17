@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.2.0](https://github.com/iahmadezzat/sfdesk/compare/v1.1.0...v1.2.0) (2026-12-17)
+
+
+### Features
+
+* run only the selected lines in Anonymous Apex ([#58](https://github.com/iahmadezzat/sfdesk/issues/58)) ([49f94b4](https://github.com/iahmadezzat/sfdesk/commit/49f94b486cd3bef15c1de636c441068a85027a2b))
+
+
+### Bug Fixes
+
+* get the Salesforce CLI installer past Salesforce's 403 ([#60](https://github.com/iahmadezzat/sfdesk/issues/60)) ([2ad3b4f](https://github.com/iahmadezzat/sfdesk/commit/2ad3b4fa4a896ac1695135f74107af7b64a6456a))
+
 ## [1.1.0](https://github.com/iahmadezzat/sfdesk/compare/v1.0.0...v1.1.0) (2026-12-13)
 
 
