@@ -128,6 +128,26 @@ export function FirstRun() {
             </>
           )}
 
+          {fr === 'browser' && (
+            <>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <strong style={{ fontSize: 14 }}>Finish the install from your browser</strong>
+                <span style={{ fontSize: 13, lineHeight: 1.45, color: t.text2 }}>
+                  sfDesk couldn't download {installer} itself, so your browser is downloading it from Salesforce instead. When it's done, open it and follow the steps.
+                </span>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13 }}>
+                <Spinner size={12} color={t.accent} />
+                <span>sfDesk carries on by itself once the Salesforce CLI is installed.</span>
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                <SecondaryButton onClick={() => act.installInBrowser()}>Download it again</SecondaryButton>
+                <SecondaryButton onClick={() => act.set({ firstRun: 'locate', locateError: null })}>It's installed, find it…</SecondaryButton>
+              </div>
+              {s.installError && <span style={{ fontSize: 12, color: t.text2, overflowWrap: 'anywhere' }}>Why: {s.installError}</span>}
+            </>
+          )}
+
           {(fr === 'done' || fr === 'found') && (
             <>
               <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>

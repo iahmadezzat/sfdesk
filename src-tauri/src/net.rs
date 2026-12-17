@@ -11,9 +11,20 @@ use std::time::Duration;
 use ureq::tls::{RootCerts, TlsConfig};
 use ureq::Agent;
 
+/// Says who is asking, with a link. Salesforce's download site answers 403 to
+/// ureq's own "ureq/3.x" and to a bare "sfDesk/1.0.0", and serves the installer
+/// to this (checked 2026-12-17, after a Microsoft Store tester got
+/// "Download failed: http status: 403.").
+pub const USER_AGENT: &str = concat!(
+    "sfDesk/",
+    env!("CARGO_PKG_VERSION"),
+    " (+https://github.com/iahmadezzat/sfdesk)"
+);
+
 /// An agent that checks certificates with the operating system.
 pub fn agent(timeout: Option<Duration>) -> Agent {
     Agent::config_builder()
+        .user_agent(USER_AGENT)
         .tls_config(
             TlsConfig::builder()
                 .root_certs(RootCerts::PlatformVerifier)
@@ -49,6 +60,18 @@ mod tests {
             a.config().tls_config().root_certs(),
             RootCerts::PlatformVerifier
         ));
+    }
+
+    #[test]
+    fn agent_says_who_is_asking() {
+        let a = agent(None);
+        match a.config().user_agent() {
+            ureq::config::AutoHeaderValue::Provided(ua) => {
+                assert!(ua.starts_with("sfDesk/"), "{ua}");
+                assert!(ua.contains("(+https://"), "{ua}");
+            }
+            _ => panic!("no sfDesk user agent"),
+        }
     }
 
     #[test]

@@ -325,6 +325,16 @@ export function mockBackend(): Backend {
       return r;
     },
     async cliInstall(onStep) {
+      // ?firstrun=1&download=blocked: Salesforce's site refuses sfDesk's own download,
+      // as a Microsoft Store tester saw. The installer then "arrives" 6 s after the browser opens.
+      if (p.get('download') === 'blocked') {
+        onStep(0);
+        await wait(600);
+        setTimeout(() => {
+          cli = { found: true, path: 'C:\\Program Files\\sf\\bin\\sf.cmd', version: LATEST_CLI, node: '22.23.5', npmInstall: false, installer: cli.installer };
+        }, 6000);
+        fail('Download failed: http status: 403.');
+      }
       for (const [step, ms] of [[0, 300], [1, 1400], [2, 1200], [3, 1700]] as const) {
         onStep(step);
         await wait(ms);
