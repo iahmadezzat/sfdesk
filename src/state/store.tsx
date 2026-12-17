@@ -616,8 +616,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     };
 
     /**
-     * Opens Salesforce's installer link in the browser, then looks for sf every few
-     * seconds until it shows up, the person leaves this screen, or 30 minutes pass.
+     * Opens Salesforce's installer link in the browser, then looks for sf until it
+     * answers or the person leaves this screen: every 4 seconds for the first
+     * 30 minutes, then every 30 seconds (on macOS each look starts a login shell).
      */
     const downloadInBrowser = (file: string) => {
       b()
@@ -625,15 +626,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         .catch((e) => toast(errorText(e), 'error'));
       if (watchingCli.current) return;
       watchingCli.current = true;
-      const until = now() + 30 * 60 * 1000;
+      const slowAfter = now() + 30 * 60 * 1000;
       const look = async () => {
-        if (ref.current.firstRun !== 'browser' || now() > until) {
+        if (ref.current.firstRun !== 'browser') {
           watchingCli.current = false;
           return;
         }
         try {
           const info = await b().cliRescan();
-          if (info.found && ref.current.firstRun === 'browser') {
+          // A version means sf ran, not just that the installer has put sf.cmd down yet.
+          if (info.found && info.version && ref.current.firstRun === 'browser') {
             watchingCli.current = false;
             set({ cli: info, firstRun: 'done', installStep: 4, installError: null, cliUpd: { state: 'idle' } });
             return;
@@ -641,7 +643,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         } catch {
           /* keep looking */
         }
-        setTimeout(look, 4000);
+        setTimeout(look, now() < slowAfter ? 4000 : 30000);
       };
       setTimeout(look, 4000);
     };
