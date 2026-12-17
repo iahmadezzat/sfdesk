@@ -12,7 +12,10 @@ import { buildDefinition, canonicalFeature, chosen, featureProblem, findFeature,
 import { canStopSignIn, DEFAULT_BUTTONS, DEFAULT_SETTINGS, errorText, isSfError, type AppUpdate, type CliInfo, type Org, type Ran, type Settings, type WindowButtons } from '../lib/types';
 import { SNIPPET_KINDS, withSnippet, type Snippet, type SnippetDraft } from '../lib/snippets';
 
-export type FirstRun = 'checking' | 'missing' | 'locate' | 'installing' | 'done' | 'found';
+/** Where Salesforce publishes the CLI installers (sf-x64.exe, sf-arm64.pkg and so on). */
+export const INSTALLER_BASE = 'https://developer.salesforce.com/media/salesforce-cli/sf/channels/stable/';
+/** 'browser': sfDesk couldn't download the installer itself, so the browser does, and sfDesk waits for sf to appear. */
+export type FirstRun = 'checking' | 'missing' | 'locate' | 'installing' | 'browser' | 'done' | 'found';
 export type AddEnv = 'prod' | 'sandbox' | 'custom';
 export type Pop = 'picker' | 'upd' | 'settings' | 'recent' | 'saved' | null;
 export type View = 'connections' | 'schema' | 'query' | 'graphql' | 'data' | 'apex' | 'logs' | 'tests' | 'jobs' | 'deploy' | 'analyzer' | 'packages' | 'sandboxes' | 'users' | 'backup' | 'org';
@@ -372,6 +375,8 @@ export interface Actions {
   restartApp(): void;
   runCliUpdate(): void;
   installCli(): void;
+  /** Downloads the installer in the browser and waits for sf to appear. */
+  installInBrowser(): void;
   locateCli(): void;
   rescanCli(): void;
   finishFirstRun(): void;
@@ -486,6 +491,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const requestN = useRef(0);
   /** Production orgs already asked for their sandboxes this session. */
   const askedSandboxes = useRef(new Set<string>());
+  /** True while the first-run screen looks for sf after a browser download. */
+  const watchingCli = useRef(false);
 
   const set = useCallback((patch: Partial<State> | ((s: State) => Partial<State>)) => {
     setS((prev) => ({ ...prev, ...(typeof patch === 'function' ? patch(prev) : patch) }));
@@ -606,6 +613,37 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const askPage = (ask: PageAsk) => {
       showView(ask.view);
       set({ request: { ...ask, n: ++requestN.current } });
+    };
+
+    /**
+     * Opens Salesforce's installer link in the browser, then looks for sf every few
+     * seconds until it shows up, the person leaves this screen, or 30 minutes pass.
+     */
+    const downloadInBrowser = (file: string) => {
+      b()
+        .openUrl(INSTALLER_BASE + file)
+        .catch((e) => toast(errorText(e), 'error'));
+      if (watchingCli.current) return;
+      watchingCli.current = true;
+      const until = now() + 30 * 60 * 1000;
+      const look = async () => {
+        if (ref.current.firstRun !== 'browser' || now() > until) {
+          watchingCli.current = false;
+          return;
+        }
+        try {
+          const info = await b().cliRescan();
+          if (info.found && ref.current.firstRun === 'browser') {
+            watchingCli.current = false;
+            set({ cli: info, firstRun: 'done', installStep: 4, installError: null, cliUpd: { state: 'idle' } });
+            return;
+          }
+        } catch {
+          /* keep looking */
+        }
+        setTimeout(look, 4000);
+      };
+      setTimeout(look, 4000);
     };
 
     const autoUpdateCheck = async () => {
@@ -1068,12 +1106,31 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
       async installCli() {
         set({ firstRun: 'installing', installStep: 0, installError: null });
+        let reached = 0;
         try {
-          const info = await b().cliInstall((step) => set({ installStep: step }));
+          const info = await b().cliInstall((step) => {
+            reached = step;
+            set({ installStep: step });
+          });
           set({ cli: info, firstRun: 'done', installStep: 4, cliUpd: { state: 'idle' } });
         } catch (e) {
+          const file = ref.current.cli?.installer;
+          // A network that refuses sfDesk's own download (a proxy, or a site that
+          // turns away non-browsers) usually still lets the browser download it.
+          if (reached === 0 && file) {
+            set({ firstRun: 'browser', installError: errorText(e) });
+            downloadInBrowser(file);
+            return;
+          }
           set({ firstRun: 'missing', installError: errorText(e) });
         }
+      },
+
+      installInBrowser() {
+        const file = ref.current.cli?.installer;
+        if (!file) return;
+        set({ firstRun: 'browser' });
+        downloadInBrowser(file);
       },
 
       async locateCli() {
