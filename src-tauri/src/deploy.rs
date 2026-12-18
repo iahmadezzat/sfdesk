@@ -2204,25 +2204,30 @@ fn soql_time(t: &str) -> Option<String> {
     )
 }
 
-/// Failed tests that ran outside any async job since `since`.
+/// Failed tests that ran outside any async job and any test run since
+/// `since`: a deploy's tests write neither, unlike a run from the Apex Tests
+/// page, an IDE or the Developer Console.
 fn live_failures_query(since: &str) -> String {
     format!(
         "SELECT ApexClassId, ApexClass.Name, MethodName, Message, StackTrace, RunTime \
          FROM ApexTestResult \
-         WHERE AsyncApexJobId = null AND Outcome IN ('Fail', 'CompileFail') AND TestTimestamp >= {since} \
+         WHERE AsyncApexJobId = null AND ApexTestRunResultId = null \
+         AND Outcome IN ('Fail', 'CompileFail') AND TestTimestamp >= {since} \
          ORDER BY TestTimestamp LIMIT 500"
     )
 }
 
 /// The test class in a failure's stack trace, from the line for its test
 /// method: `Class.PhiSdmDealsTest.shouldSave: line 12, column 1` gives
-/// `PhiSdmDealsTest`. Apex names ignore case.
+/// `PhiSdmDealsTest`. The trace lists the innermost call first and the test
+/// method last, so a helper with the same method name can't win. Apex names
+/// ignore case.
 fn class_from_stack(stack: &str, method: &str) -> Option<String> {
     if method.is_empty() {
         return None;
     }
     let tail = format!(".{}:", method.to_ascii_lowercase());
-    stack.lines().find_map(|line| {
+    stack.lines().rev().find_map(|line| {
         let rest = line.trim().strip_prefix("Class.")?;
         let at = rest.to_ascii_lowercase().find(&tail)?;
         Some(rest[..at].to_owned()).filter(|c| !c.is_empty())
@@ -2270,8 +2275,8 @@ pub fn live_test_failures(rows: &[Value]) -> Vec<Value> {
 /// but lists none until it ends: `runTestResult` stays empty, even with
 /// details, which also carry every component (about 2 MB for 1,400). The
 /// tests a deploy runs write their results to ApexTestResult as they go, with
-/// no async job, and Salesforce runs one deploy at a time in an org, so the
-/// failures with no job since this deploy started are its own.
+/// no async job and no test run, and Salesforce runs one deploy at a time in
+/// an org, so such failures since this deploy started are its own.
 #[tauri::command]
 pub async fn deploy_test_failures(
     state: State<'_, AppState>,
@@ -3162,7 +3167,7 @@ mod tests {
         assert_eq!(soql_time("2026-12-18T03:11:02Z OR Id != null"), None);
         assert_eq!(soql_time(""), None);
         assert!(live_failures_query("2026-12-18T03:11:02Z")
-            .contains("AsyncApexJobId = null AND Outcome IN ('Fail', 'CompileFail') AND TestTimestamp >= 2026-12-18T03:11:02Z"));
+            .contains("AsyncApexJobId = null AND ApexTestRunResultId = null AND Outcome IN ('Fail', 'CompileFail') AND TestTimestamp >= 2026-12-18T03:11:02Z"));
 
         // As a real org sent them during a validation: a class the validation
         // brings has no ApexClass name, so it comes from the stack trace.
@@ -3193,6 +3198,16 @@ mod tests {
         assert_eq!(
             class_from_stack("Class.FooTest.other: line 3", "runsIt"),
             None
+        );
+        // A helper with the test's method name is called from the test: the
+        // test's own line comes last.
+        assert_eq!(
+            class_from_stack(
+                "Class.TestFactory.insertAccount: line 9, column 1\nClass.AccountTest.insertAccount: line 5, column 1",
+                "insertAccount"
+            )
+            .as_deref(),
+            Some("AccountTest")
         );
     }
 

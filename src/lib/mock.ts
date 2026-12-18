@@ -1146,7 +1146,7 @@ export function mockBackend(): Backend {
       const o = find(target);
       await wait(350);
       return {
-        command: `sf data query --query "SELECT ApexClassId, ApexClass.Name, MethodName, Message, StackTrace, RunTime FROM ApexTestResult WHERE AsyncApexJobId = null AND Outcome IN ('Fail', 'CompileFail') AND TestTimestamp >= … ORDER BY TestTimestamp LIMIT 500" --target-org ${target} --json`,
+        command: `sf data query --query "SELECT ApexClassId, ApexClass.Name, MethodName, Message, StackTrace, RunTime FROM ApexTestResult WHERE AsyncApexJobId = null AND ApexTestRunResultId = null AND Outcome IN ('Fail', 'CompileFail') AND TestTimestamp >= … ORDER BY TestTimestamp LIMIT 500" --target-org ${target} --json`,
         ms: 350,
         result: mockTestFailuresSince(o.username, since),
       };

@@ -326,7 +326,7 @@ export interface Backend {
   deployStart(input: DeployInput): Promise<Ran>;
   /** Where a deploy is; with `details`, each component's and test's result. Result: DeployInfo. */
   deployStatus(target: string, id: string, details: boolean): Promise<Ran>;
-  /** The Apex tests a running deploy that started at `since` has failed so far, from ApexTestResult. Result: TestFailure[]. */
+  /** The Apex tests a running deploy that started at `since` has failed so far, from ApexTestResult (no async job, no test run). Result: TestFailure[]. */
   deployTestFailures(target: string, since: string): Promise<Ran>;
   deployCancel(target: string, id: string): Promise<Ran>;
   /** Deploys a validation that passed without running its tests again. Result: {id, status}. */

@@ -44,7 +44,6 @@ import {
   type MetaType,
   type Picked,
   type RetrieveResult,
-  type TestFailure,
   type TestLevel,
 } from '../lib/deploy';
 import { errorText, isSfError, type Org, type ProductionOrg } from '../lib/types';
@@ -345,22 +344,30 @@ export function DeployView({ visible }: { visible: boolean }) {
     let timer = 0;
     const id = following;
     let look = NOT_LOOKED;
+    let looking = false;
     const step = async () => {
       try {
         const r = await act.tool(active, cmd.deployStatus(active.target, id, false), (b, target) => b.deployStatus(target, id, false), true);
         if (stop) return;
         const info = normalizeDeploy(r.result);
         if (!deployFinished(info.status)) {
-          // A test failed since the last look: find which, so it shows while the rest still run.
-          let found: TestFailure[] | null = null;
-          if (info.started && lookForFailures(info, look)) {
+          setJob((j) => (j?.kind === 'deploy' && j.id === id ? { ...j, info: keepFailures(info, j.info) } : j));
+          // A test failed since the last look: find which, so it shows while
+          // the rest still run. The status checks go on meanwhile.
+          if (!looking && info.started && lookForFailures(info, look)) {
+            looking = true;
             const since = info.started;
-            const f = await act.tool(active, cmd.deployTestFailures(active.target), (b, target) => b.deployTestFailures(target, since), true).catch(() => null);
-            if (stop) return;
-            found = f ? normalizeTestFailures(f.result) : null;
-            look = lookedForFailures(info, found, look);
+            act
+              .tool(active, cmd.deployTestFailures(active.target), (b, target) => b.deployTestFailures(target, since), true)
+              .then((f) => normalizeTestFailures(f.result))
+              .catch(() => null)
+              .then((found) => {
+                looking = false;
+                look = lookedForFailures(info, found, look);
+                if (stop || !found?.length) return;
+                setJob((j) => (j?.kind === 'deploy' && j.id === id && j.info && !deployFinished(j.info.status) ? { ...j, info: { ...j.info, testFailures: found } } : j));
+              });
           }
-          setJob((j) => (j?.kind === 'deploy' && j.id === id ? { ...j, info: found?.length ? { ...info, testFailures: found } : keepFailures(info, j.info) } : j));
           timer = window.setTimeout(step, POLL_MS);
           return;
         }

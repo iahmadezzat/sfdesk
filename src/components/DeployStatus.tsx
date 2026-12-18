@@ -324,6 +324,7 @@ export function DeployStatusView({ org, visible, refreshKey, focus, onRunning }:
     let timer = 0;
     let misses = 0;
     let look = NOT_LOOKED;
+    let looking = false;
     // When a running one finishes, `pickedDone` changes and this reads its details.
     const step = async (first: boolean) => {
       const info = await readDetail(picked, pickedDone, !first);
@@ -331,11 +332,14 @@ export function DeployStatusView({ org, visible, refreshKey, focus, onRunning }:
       if (info) {
         misses = 0;
         if (deployFinished(info.status)) return;
-        // A test failed since the last look: find which, so it shows while the rest still run.
-        if (info.started && lookForFailures(info, look)) {
-          const found = await readFailures(picked, info.started);
-          if (stop) return;
-          look = lookedForFailures(info, found, look);
+        // A test failed since the last look: find which, so it shows while
+        // the rest still run. The status checks go on meanwhile.
+        if (!looking && info.started && lookForFailures(info, look)) {
+          looking = true;
+          readFailures(picked, info.started).then((found) => {
+            looking = false;
+            look = lookedForFailures(info, found, look);
+          });
         }
         timer = window.setTimeout(() => step(false), DETAIL_POLL_MS);
       } else if (!pickedDone) {
