@@ -28,7 +28,7 @@ import { shellArg } from './shell';
 import { mockBuildList, mockBuildReport, mockInstallReport, mockPackageList, mockPromote, mockStartBuild, mockStartInstall, mockVersions } from './mock-packages';
 import { MOCK_HOME, MOCK_PROJECT, mockProject, mockRules, mockManyResults, mockRunResults, mockSource as mockAnalyzerSource } from './mock-analyzer';
 import { MOCK_CONTACTS, MOCK_PICKED, mockAbort, mockCheck, mockCloseFile, mockFinishExport, mockJob, mockOpenFile, mockResults, mockStartExport, mockStartImport } from './mock-dataio';
-import { mockCancelDeploy, mockCancelSeeded, mockCompare, mockCompareClose, mockCompareFile, mockDeployStatus, mockHistory, mockInventory, mockManifestList, mockManifestRead, mockMembers, mockQuickDeploy, mockRetrieve, mockSourceRead, mockSourceSave, mockStartDeploy, mockTypes } from './mock-deploy';
+import { mockCancelDeploy, mockCancelSeeded, mockCompare, mockCompareClose, mockCompareFile, mockDeployStatus, mockHistory, mockInventory, mockManifestList, mockManifestRead, mockMembers, mockQuickDeploy, mockRetrieve, mockSourceRead, mockSourceSave, mockStartDeploy, mockTestFailuresSince, mockTypes } from './mock-deploy';
 import { DAY, openCommand, type RawOrg } from './orgs';
 import { oneLine, parseSelect } from './soql';
 import type { ImportItem } from './transfer';
@@ -1141,6 +1141,15 @@ export function mockBackend(): Backend {
       const o = find(target);
       await wait(details ? 450 : 200);
       return { command: `sf api request rest services/data/v68.0/metadata/deployRequest/${id}${details ? '?includeDetails=true' : ''} --target-org ${target} --json`, ms: 200, result: mockDeployStatus(o.username, id, details) };
+    },
+    async deployTestFailures(target, since) {
+      const o = find(target);
+      await wait(350);
+      return {
+        command: `sf data query --query "SELECT ApexClassId, ApexClass.Name, MethodName, Message, StackTrace, RunTime FROM ApexTestResult WHERE AsyncApexJobId = null AND Outcome IN ('Fail', 'CompileFail') AND TestTimestamp >= … ORDER BY TestTimestamp LIMIT 500" --target-org ${target} --json`,
+        ms: 350,
+        result: mockTestFailuresSince(o.username, since),
+      };
     },
     async deployCancel(target, id) {
       const o = find(target);

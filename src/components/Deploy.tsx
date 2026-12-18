@@ -9,11 +9,15 @@ import { folderName, type Project } from '../lib/analyzer';
 import type { CompareInput, DeployInput, RetrieveInput } from '../lib/backend';
 import { getBackend } from '../lib/backend';
 import {
+  NOT_LOOKED,
   PROFILE_NOTE,
   TEST_LEVELS,
   apiVersion,
   deployFinished,
   fromItems,
+  keepFailures,
+  lookForFailures,
+  lookedForFailures,
   manifestXml,
   normalizeComparison,
   normalizeDeploy,
@@ -21,6 +25,7 @@ import {
   normalizeMembers,
   normalizeRetrieve,
   normalizeSides,
+  normalizeTestFailures,
   normalizeTypes,
   parseTests,
   pickedCount,
@@ -39,6 +44,7 @@ import {
   type MetaType,
   type Picked,
   type RetrieveResult,
+  type TestFailure,
   type TestLevel,
 } from '../lib/deploy';
 import { errorText, isSfError, type Org, type ProductionOrg } from '../lib/types';
@@ -338,13 +344,23 @@ export function DeployView({ visible }: { visible: boolean }) {
     let stop = false;
     let timer = 0;
     const id = following;
+    let look = NOT_LOOKED;
     const step = async () => {
       try {
         const r = await act.tool(active, cmd.deployStatus(active.target, id, false), (b, target) => b.deployStatus(target, id, false), true);
         if (stop) return;
         const info = normalizeDeploy(r.result);
         if (!deployFinished(info.status)) {
-          setJob((j) => (j?.kind === 'deploy' && j.id === id ? { ...j, info } : j));
+          // A test failed since the last look: find which, so it shows while the rest still run.
+          let found: TestFailure[] | null = null;
+          if (info.started && lookForFailures(info, look)) {
+            const since = info.started;
+            const f = await act.tool(active, cmd.deployTestFailures(active.target), (b, target) => b.deployTestFailures(target, since), true).catch(() => null);
+            if (stop) return;
+            found = f ? normalizeTestFailures(f.result) : null;
+            look = lookedForFailures(info, found, look);
+          }
+          setJob((j) => (j?.kind === 'deploy' && j.id === id ? { ...j, info: found?.length ? { ...info, testFailures: found } : keepFailures(info, j.info) } : j));
           timer = window.setTimeout(step, POLL_MS);
           return;
         }

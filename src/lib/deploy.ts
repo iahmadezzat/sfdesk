@@ -378,6 +378,9 @@ const testCounts = (v: unknown) => {
 };
 const intOrNull = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
+/** Failed tests, from a deploy's result or from the core's deployTestFailures. */
+export const normalizeTestFailures = (v: unknown): TestFailure[] => objs(v).map((f) => ({ name: str(f.name), method: str(f.method), message: str(f.message), stack: str(f.stack), ms: intOrNull(f.ms) }));
+
 export function normalizeDeploy(result: unknown): DeployInfo {
   const r = (result ?? {}) as Record<string, unknown>;
   return {
@@ -397,7 +400,7 @@ export function normalizeDeploy(result: unknown): DeployInfo {
     tests: testCounts(r.tests),
     failures: objs(r.failures).map((f) => ({ type: str(f.type), name: str(f.name), file: str(f.file), problem: str(f.problem), problemType: str(f.problemType), line: intOrNull(f.line), column: intOrNull(f.column) })),
     successes: objs(r.successes).map((f) => ({ type: str(f.type), name: str(f.name), file: str(f.file), created: f.created === true, changed: f.changed === true, deleted: f.deleted === true })),
-    testFailures: objs(r.testFailures).map((f) => ({ name: str(f.name), method: str(f.method), message: str(f.message), stack: str(f.stack), ms: intOrNull(f.ms) })),
+    testFailures: normalizeTestFailures(r.testFailures),
     coverageWarnings: objs(r.coverageWarnings).map((w) => ({ name: str(w.name), message: str(w.message) })),
     validatedId: strOrNull(r.validatedId),
   };
@@ -456,6 +459,40 @@ export function progressText(c: DeployCounts, t: { total: number; completed: num
   if (c.total) bits.push(`${(c.deployed + c.errors).toLocaleString()} of ${c.total.toLocaleString()} components${c.errors ? `, ${c.errors.toLocaleString()} with errors` : ''}`);
   if (t.total) bits.push(`${testsRun(t).toLocaleString()} of ${t.total.toLocaleString()} tests${t.errors ? `, ${t.errors.toLocaleString()} failed` : ''}`);
   return bits.join(' · ');
+}
+
+/**
+ * While a deploy runs, its status counts the tests that failed but lists
+ * none of them, even with details, until it ends. Their class, method and
+ * message come from ApexTestResult instead (the core's deployTestFailures),
+ * read when the count goes past what the last look found, and again every
+ * 15 seconds while that look listed fewer than Salesforce counted.
+ */
+export const FAILURES_RECHECK_MS = 15_000;
+export interface FailureLook {
+  /** Failed tests Salesforce counted at the last look. */
+  counted: number;
+  /** How many that look listed. */
+  listed: number;
+  at: number;
+}
+export const NOT_LOOKED: FailureLook = { counted: 0, listed: 0, at: 0 };
+export function lookForFailures(d: DeployInfo, last: FailureLook, now = Date.now()): boolean {
+  const n = d.tests.errors;
+  if (!n || !d.started || deployFinished(d.status)) return false;
+  if (n > last.counted) return true;
+  return last.listed < n && now - last.at >= FAILURES_RECHECK_MS;
+}
+export const lookedForFailures = (d: DeployInfo, found: TestFailure[] | null, last: FailureLook, now = Date.now()): FailureLook => ({
+  counted: d.tests.errors,
+  listed: found ? found.length : last.listed,
+  at: now,
+});
+
+/** A status check lists no failed tests while a deploy runs: the ones found earlier stay. */
+export function keepFailures(d: DeployInfo, earlier: DeployInfo | null | undefined): DeployInfo {
+  if (!earlier || earlier.id !== d.id || d.testFailures.length) return d;
+  return { ...d, testFailures: earlier.testFailures };
 }
 
 /** Salesforce keeps a passed validation ready for a quick deploy for 10 days. */

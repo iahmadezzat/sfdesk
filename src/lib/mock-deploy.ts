@@ -665,7 +665,8 @@ function info(d: MockDeploy, details: boolean) {
         ? [{ type: d.fail.type, name: d.fail.name, file: `classes/${d.fail.name}.cls`, problem: d.fail.problem, problemType: 'Error', line: d.fail.line, column: 17 }]
         : [],
     successes: details && done ? d.components.filter((c) => !(d.fail && c.name === d.fail.name)).slice(0, s.deployed).map((c) => ({ type: c.type, name: c.name, file: componentFiles(d.org, c.type, c.name)[0]?.path.replace(/^.*?main\/default\//, '') ?? '', created: NEW.has(key(c.type, c.name)), changed: !NEW.has(key(c.type, c.name)), deleted: false })) : [],
-    testFailures: details && d.testFail && s.testErrors ? [{ name: d.testFail.name, method: d.testFail.method, message: d.testFail.message, stack: `Class.${d.testFail.name}.${d.testFail.method}: line 31, column 1`, ms: 412 }] : [],
+    // Salesforce lists failed tests only once the deploy is over, even with details.
+    testFailures: details && done && d.testFail && s.testErrors ? [{ name: d.testFail.name, method: d.testFail.method, message: d.testFail.message, stack: `Class.${d.testFail.name}.${d.testFail.method}: line 31, column 1`, ms: 412 }] : [],
     coverageWarnings: details && d.testFail && s.testErrors ? [{ name: 'GeocodingService', message: 'Test coverage of selected Apex Class is 61%, at least 75% test coverage is required' }] : [],
     validatedId: null,
   };
@@ -755,6 +756,18 @@ export function mockDeployStatus(org: string, id: string, details: boolean) {
   // A finished deploy changes the org: later comparisons show it.
   if (r.status === 'Succeeded' && !d.checkOnly && !d.fixed) for (const c of d.components) syncedOf(org).add(key(c.type, c.name));
   return r;
+}
+
+/** Failed tests written to ApexTestResult by deploys that started at `since` or later. */
+export function mockTestFailuresSince(org: string, since: string) {
+  const from = Date.parse(since);
+  const out: { name: string; method: string; message: string; stack: string; ms: number }[] = [];
+  for (const d of [...deploys.filter((x) => x.org === org), ...seeded(org)]) {
+    const s = stateOf(d);
+    if (!d.testFail || !s.testErrors || s.started === null || !(s.started >= from - 1000)) continue;
+    out.push({ name: d.testFail.name, method: d.testFail.method, message: d.testFail.message, stack: `Class.${d.testFail.name}.${d.testFail.method}: line 31, column 1`, ms: 412 });
+  }
+  return out;
 }
 
 export function mockCancelSeeded(org: string, id: string) {

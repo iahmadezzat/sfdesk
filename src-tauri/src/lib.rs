@@ -211,6 +211,7 @@ pub fn run() {
             deploy::deploy_compare_file,
             deploy::deploy_start,
             deploy::deploy_status,
+            deploy::deploy_test_failures,
             deploy::deploy_cancel,
             deploy::deploy_quick,
             deploy::deploy_history,

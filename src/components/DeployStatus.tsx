@@ -6,6 +6,7 @@
 import { ArrowLeft, Copy, ExternalLink, RefreshCw, Rocket, Square } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
+  NOT_LOOKED,
   deployDuration,
   deployFinished,
   deployKind,
@@ -16,8 +17,12 @@ import {
   deployTone,
   durationText,
   filterHistory,
+  keepFailures,
+  lookForFailures,
+  lookedForFailures,
   normalizeDeploy,
   normalizeHistory,
+  normalizeTestFailures,
   orderHistory,
   quickDeployable,
   testsRun,
@@ -276,7 +281,8 @@ export function DeployStatusView({ org, visible, refreshKey, focus, onRunning }:
         const r = await act.tool(org, cmd.deployStatus(org.target, id, details), (b, target) => b.deployStatus(target, id, details), true);
         if (whoRef.current !== at) return;
         const info = normalizeDeploy(r.result);
-        setDetail((d) => (d && d.id !== id ? d : { id, info, details, loading: false, error: null }));
+        // A check without details keeps the failures an earlier one listed.
+        setDetail((d) => (d && d.id !== id ? d : { id, info: details ? info : keepFailures(info, d?.info), details, loading: false, error: null }));
         setRows((p) => (p && p.org === at ? { ...p, list: p.list.map((x) => (x.id === id ? { ...x, status: info.status, components: info.components, tests: info.tests, completed: info.completed, stateDetail: info.stateDetail } : x)) } : p));
         return info;
       } catch (e) {
@@ -284,6 +290,24 @@ export function DeployStatusView({ org, visible, refreshKey, focus, onRunning }:
         // A check while following a deploy that failed (often the connection
         // dropping for a moment) keeps what's shown; the next check tries again.
         setDetail((d) => (d && d.id !== id ? d : quiet && d?.info ? { ...d, loading: false, retrying: e } : { id, info: d?.info ?? null, details: false, loading: false, error: e }));
+        return null;
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [who],
+  );
+
+  // The tests a running deploy has failed so far: they join what's shown while it still runs.
+  const readFailures = useCallback(
+    async (id: string, since: string) => {
+      const at = who;
+      try {
+        const r = await act.tool(org, cmd.deployTestFailures(org.target), (b, target) => b.deployTestFailures(target, since), true);
+        if (whoRef.current !== at) return null;
+        const found = normalizeTestFailures(r.result);
+        if (found.length) setDetail((d) => (d && d.id === id && d.info && !deployFinished(d.info.status) ? { ...d, info: { ...d.info, testFailures: found } } : d));
+        return found;
+      } catch {
         return null;
       }
     },
@@ -299,13 +323,21 @@ export function DeployStatusView({ org, visible, refreshKey, focus, onRunning }:
     let stop = false;
     let timer = 0;
     let misses = 0;
+    let look = NOT_LOOKED;
     // When a running one finishes, `pickedDone` changes and this reads its details.
     const step = async (first: boolean) => {
       const info = await readDetail(picked, pickedDone, !first);
       if (stop) return;
       if (info) {
         misses = 0;
-        if (!deployFinished(info.status)) timer = window.setTimeout(() => step(false), DETAIL_POLL_MS);
+        if (deployFinished(info.status)) return;
+        // A test failed since the last look: find which, so it shows while the rest still run.
+        if (info.started && lookForFailures(info, look)) {
+          const found = await readFailures(picked, info.started);
+          if (stop) return;
+          look = lookedForFailures(info, found, look);
+        }
+        timer = window.setTimeout(() => step(false), DETAIL_POLL_MS);
       } else if (!pickedDone) {
         // It's still running: keep following it, waiting a little longer after each failed check.
         misses += 1;
