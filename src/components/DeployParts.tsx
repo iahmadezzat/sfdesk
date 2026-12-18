@@ -432,11 +432,16 @@ export function StatusIcon({ status, size = 16 }: { status: string; size?: numbe
   return <CircleX size={size} strokeWidth={2.2} color={tone('red')[2]} aria-hidden style={{ flex: '0 0 auto' }} />;
 }
 
-/** Errors, test failures, coverage warnings and what deployed, for a finished deploy. */
+/**
+ * Errors, test failures, coverage warnings and what deployed, for a finished
+ * deploy. While one runs, the component errors and failed tests so far.
+ */
 export function DeployDetails({ info, detailsLoading }: { info: DeployInfo; detailsLoading: boolean }) {
   const { t, tone } = useUi();
   const [showAll, setShowAll] = useState(false);
   const finished = deployFinished(info.status);
+  // "3", "3 so far" while it runs, or "3 of 5" when Salesforce counted more than it listed.
+  const howMany = (listed: number, counted: number) => `${listed.toLocaleString()}${counted > listed ? ` of ${counted.toLocaleString()}` : finished ? '' : ' so far'}`;
   const [redBg, redFg] = tone('red');
   // Salesforce fails a deploy on coverage alone without an error message.
   const coverageOnly = finished && info.status === 'Failed' && !info.failures.length && !info.testFailures.length && info.coverageWarnings.length > 0;
@@ -456,7 +461,7 @@ export function DeployDetails({ info, detailsLoading }: { info: DeployInfo; deta
         </span>
       )}
       {info.failures.length > 0 && (
-        <Section title="Component errors" aside={`${info.failures.length}${info.components.errors > info.failures.length ? ` of ${info.components.errors}` : ''}`}>
+        <Section title="Component errors" aside={howMany(info.failures.length, info.components.errors)}>
           <div style={listStyle}>
             {info.failures.map((f, i) => (
               <div key={i} style={itemStyle(i)}>
@@ -476,13 +481,11 @@ export function DeployDetails({ info, detailsLoading }: { info: DeployInfo; deta
         </Section>
       )}
       {info.testFailures.length > 0 && (
-        <Section title="Test failures" aside={`${info.testFailures.length}`}>
+        <Section title="Test failures" aside={howMany(info.testFailures.length, info.tests.errors)}>
           <div style={listStyle}>
             {info.testFailures.map((f, i) => (
               <div key={i} style={itemStyle(i)}>
-                <strong style={{ fontWeight: 600 }}>
-                  {f.name}.{f.method}
-                </strong>
+                <strong style={{ fontWeight: 600 }}>{f.name ? `${f.name}.${f.method}` : f.method}</strong>
                 <span style={{ color: redFg, overflowWrap: 'anywhere' }}>{f.message}</span>
                 {f.stack && <code style={{ fontFamily: t.mono, fontSize: 11.5, color: t.text2, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{f.stack}</code>}
               </div>

@@ -326,6 +326,8 @@ export interface Backend {
   deployStart(input: DeployInput): Promise<Ran>;
   /** Where a deploy is; with `details`, each component's and test's result. Result: DeployInfo. */
   deployStatus(target: string, id: string, details: boolean): Promise<Ran>;
+  /** The Apex tests a running deploy that started at `since` has failed so far, from ApexTestResult (no async job, no test run). Result: TestFailure[]. */
+  deployTestFailures(target: string, since: string): Promise<Ran>;
   deployCancel(target: string, id: string): Promise<Ran>;
   /** Deploys a validation that passed without running its tests again. Result: {id, status}. */
   deployQuick(target: string, id: string, confirmed: string | null): Promise<Ran>;
@@ -698,6 +700,7 @@ async function tauriBackend(): Promise<Backend> {
     deployCompareFile: (id, index) => invoke('deploy_compare_file', { id, index }),
     deployStart: (input) => invoke('deploy_start', { input }),
     deployStatus: (target, id, details) => invoke('deploy_status', { target, id, details }),
+    deployTestFailures: (target, since) => invoke('deploy_test_failures', { target, since }),
     deployCancel: (target, id) => invoke('deploy_cancel', { target, id }),
     deployQuick: (target, id, confirmed) => invoke('deploy_quick', { target, id, confirmed }),
     deployHistory: (target) => invoke('deploy_history', { target }),

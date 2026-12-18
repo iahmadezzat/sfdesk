@@ -9,17 +9,23 @@ import {
   deployKind,
   deployStatusText,
   deployTone,
+  FAILURES_RECHECK_MS,
+  NOT_LOOKED,
   deploysAhead,
   deployStage,
   durationText,
   filterHistory,
   fromItems,
   isPicked,
+  keepFailures,
+  lookForFailures,
+  lookedForFailures,
   manifestXml,
   normalizeComparison,
   normalizeDeploy,
   normalizeHistory,
   normalizeRetrieve,
+  normalizeTestFailures,
   normalizeTypes,
   orderHistory,
   parseTests,
@@ -178,6 +184,51 @@ describe('deploy status', () => {
     expect(quickDeployable({ ...v, runTests: false }, now)).toBe(false);
     expect(quickDeployable({ ...v, checkOnly: false }, now)).toBe(false);
     expect(quickDeployable({ ...v, status: 'Failed' }, now)).toBe(false);
+  });
+});
+
+describe('failed tests while a deploy runs', () => {
+  const running = (o: Record<string, unknown> = {}) =>
+    normalizeDeploy({ id: '0AfFW005wLYWE9M0QX', status: 'InProgress', checkOnly: true, runTests: true, started: '2026-12-18T03:11:02.000+0000', components: { total: 1447, deployed: 1447, errors: 0 }, tests: { total: 1473, completed: 675, errors: 6 }, ...o });
+  const failure = (method: string) => ({ name: 'PhiSdmDealsTest', method, message: 'System.AssertException: Assertion Failed', stack: `Class.PhiSdmDealsTest.${method}: line 12, column 1`, ms: 80 });
+  const now = Date.parse('2026-12-18T03:30:00Z');
+
+  it('looks them up when the count goes past the last look', () => {
+    const d = running();
+    expect(lookForFailures(d, NOT_LOOKED, now)).toBe(true);
+    const found = normalizeTestFailures([1, 2, 3, 4, 5, 6].map((n) => failure(`m${n}`)));
+    const look = lookedForFailures(d, found, NOT_LOOKED, now);
+    expect(look).toEqual({ counted: 6, listed: 6, at: now });
+    expect(lookForFailures(d, look, now + 60_000)).toBe(false);
+    expect(lookForFailures(running({ tests: { total: 1473, completed: 700, errors: 7 } }), look, now + 3000)).toBe(true);
+    // Nothing failed, it hasn't started, or it's over: no look.
+    expect(lookForFailures(running({ tests: { total: 10, completed: 4, errors: 0 } }), NOT_LOOKED, now)).toBe(false);
+    expect(lookForFailures(running({ started: null }), NOT_LOOKED, now)).toBe(false);
+    expect(lookForFailures(running({ status: 'Failed' }), NOT_LOOKED, now)).toBe(false);
+  });
+
+  it('looks again now and then while it found fewer than Salesforce counted', () => {
+    const d = running();
+    const short = lookedForFailures(d, normalizeTestFailures([failure('a')]), NOT_LOOKED, now);
+    expect(lookForFailures(d, short, now + 3000)).toBe(false);
+    expect(lookForFailures(d, short, now + FAILURES_RECHECK_MS)).toBe(true);
+    // A look that failed keeps what the one before found.
+    expect(lookedForFailures(d, null, short, now).listed).toBe(1);
+  });
+
+  it('keeps the failed tests found earlier through status checks', () => {
+    const earlier = running({ testFailures: [failure('a'), failure('b')], tests: { total: 1473, completed: 675, errors: 2 } });
+    const check = running({ tests: { total: 1473, completed: 690, errors: 2 } });
+    const kept = keepFailures(check, earlier);
+    expect(kept.testFailures.map((f) => f.method)).toEqual(['a', 'b']);
+    // The counts and status come from the newer check.
+    expect(kept.tests.completed).toBe(690);
+    // Another deploy's failures never carry over.
+    expect(keepFailures(running({ id: '0AfFW005wLYWE9M0QY' }), earlier).testFailures).toEqual([]);
+    expect(keepFailures(check, null)).toBe(check);
+    // The finished deploy's own list replaces them.
+    const done = running({ status: 'Failed', testFailures: [failure('c')] });
+    expect(keepFailures(done, earlier).testFailures.map((f) => f.method)).toEqual(['c']);
   });
 });
 

@@ -9,11 +9,15 @@ import { folderName, type Project } from '../lib/analyzer';
 import type { CompareInput, DeployInput, RetrieveInput } from '../lib/backend';
 import { getBackend } from '../lib/backend';
 import {
+  NOT_LOOKED,
   PROFILE_NOTE,
   TEST_LEVELS,
   apiVersion,
   deployFinished,
   fromItems,
+  keepFailures,
+  lookForFailures,
+  lookedForFailures,
   manifestXml,
   normalizeComparison,
   normalizeDeploy,
@@ -21,6 +25,7 @@ import {
   normalizeMembers,
   normalizeRetrieve,
   normalizeSides,
+  normalizeTestFailures,
   normalizeTypes,
   parseTests,
   pickedCount,
@@ -338,13 +343,31 @@ export function DeployView({ visible }: { visible: boolean }) {
     let stop = false;
     let timer = 0;
     const id = following;
+    let look = NOT_LOOKED;
+    let looking = false;
     const step = async () => {
       try {
         const r = await act.tool(active, cmd.deployStatus(active.target, id, false), (b, target) => b.deployStatus(target, id, false), true);
         if (stop) return;
         const info = normalizeDeploy(r.result);
         if (!deployFinished(info.status)) {
-          setJob((j) => (j?.kind === 'deploy' && j.id === id ? { ...j, info } : j));
+          setJob((j) => (j?.kind === 'deploy' && j.id === id ? { ...j, info: keepFailures(info, j.info) } : j));
+          // A test failed since the last look: find which, so it shows while
+          // the rest still run. The status checks go on meanwhile.
+          if (!looking && info.started && lookForFailures(info, look)) {
+            looking = true;
+            const since = info.started;
+            act
+              .tool(active, cmd.deployTestFailures(active.target), (b, target) => b.deployTestFailures(target, since), true)
+              .then((f) => normalizeTestFailures(f.result))
+              .catch(() => null)
+              .then((found) => {
+                looking = false;
+                look = lookedForFailures(info, found, look);
+                if (stop || !found?.length) return;
+                setJob((j) => (j?.kind === 'deploy' && j.id === id && j.info && !deployFinished(j.info.status) ? { ...j, info: { ...j.info, testFailures: found } } : j));
+              });
+          }
           timer = window.setTimeout(step, POLL_MS);
           return;
         }

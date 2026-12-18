@@ -320,6 +320,8 @@ export const cmd = {
   deployCompare: (target: string, project: string) => `cd ${project} && sf project retrieve start --manifest package.xml --target-metadata-dir org-copy --unzip --target-org ${shellArg(target)} --json && sf project convert mdapi --root-dir org-copy --output-dir org-source --json`,
   deployStart: (target: string, project: string, flags: string) => `cd ${project} && sf project deploy start --manifest package.xml --target-org ${shellArg(target)}${flags} --async --json`,
   deployStatus: (target: string, id: string, details: boolean) => `sf api request rest ${data(target)}/metadata/deployRequest/${id}${details ? '?includeDetails=true' : ''} --target-org ${shellArg(target)} --json`,
+  deployTestFailures: (target: string) =>
+    `sf data query --query "SELECT ApexClassId, ApexClass.Name, MethodName, Message, StackTrace, RunTime FROM ApexTestResult WHERE AsyncApexJobId = null AND ApexTestRunResultId = null AND Outcome IN ('Fail', 'CompileFail') AND TestTimestamp >= … ORDER BY TestTimestamp LIMIT 500" --target-org ${shellArg(target)} --json`,
   deployCancel: (target: string, id: string) => `sf api request rest ${data(target)}/metadata/deployRequest/${id} --method PATCH --body @cancel.json --target-org ${shellArg(target)} --json`,
   deployQuick: (target: string, id: string) => `sf project deploy quick --job-id ${id} --target-org ${shellArg(target)} --async --json`,
   deployHistory: (target: string) => `sf data query --query "SELECT Id, Status, Type, CheckOnly, … FROM DeployRequest ORDER BY CreatedDate DESC LIMIT 200" --target-org ${shellArg(target)} --use-tooling-api --json`,

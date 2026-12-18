@@ -2191,6 +2191,112 @@ pub async fn deploy_status(
     })
 }
 
+/// A time Salesforce gave (`2026-12-18T03:11:02.000+0000`) as a SOQL
+/// datetime in UTC (`2026-12-18T03:11:02Z`).
+fn soql_time(t: &str) -> Option<String> {
+    let at = chrono::DateTime::parse_from_str(t, "%Y-%m-%dT%H:%M:%S%.f%z")
+        .or_else(|_| chrono::DateTime::parse_from_rfc3339(t))
+        .ok()?;
+    Some(
+        at.with_timezone(&chrono::Utc)
+            .format("%Y-%m-%dT%H:%M:%SZ")
+            .to_string(),
+    )
+}
+
+/// Failed tests that ran outside any async job and any test run since
+/// `since`: a deploy's tests write neither, unlike a run from the Apex Tests
+/// page, an IDE or the Developer Console.
+fn live_failures_query(since: &str) -> String {
+    format!(
+        "SELECT ApexClassId, ApexClass.Name, MethodName, Message, StackTrace, RunTime \
+         FROM ApexTestResult \
+         WHERE AsyncApexJobId = null AND ApexTestRunResultId = null \
+         AND Outcome IN ('Fail', 'CompileFail') AND TestTimestamp >= {since} \
+         ORDER BY TestTimestamp LIMIT 500"
+    )
+}
+
+/// The test class in a failure's stack trace, from the line for its test
+/// method: `Class.PhiSdmDealsTest.shouldSave: line 12, column 1` gives
+/// `PhiSdmDealsTest`. The trace lists the innermost call first and the test
+/// method last, so a helper with the same method name can't win. Apex names
+/// ignore case.
+fn class_from_stack(stack: &str, method: &str) -> Option<String> {
+    if method.is_empty() {
+        return None;
+    }
+    let tail = format!(".{}:", method.to_ascii_lowercase());
+    stack.lines().rev().find_map(|line| {
+        let rest = line.trim().strip_prefix("Class.")?;
+        let at = rest.to_ascii_lowercase().find(&tail)?;
+        Some(rest[..at].to_owned()).filter(|c| !c.is_empty())
+    })
+}
+
+/// ApexTestResult rows as the page's test failures, each test once.
+pub fn live_test_failures(rows: &[Value]) -> Vec<Value> {
+    let mut seen = HashSet::new();
+    rows.iter()
+        .filter_map(|r| {
+            let method = r.get("MethodName").and_then(Value::as_str).unwrap_or("");
+            let stack = r.get("StackTrace").and_then(Value::as_str).unwrap_or("");
+            // A class the deploy brings has an ID only inside the deploy, so
+            // ApexClass has no name for it: the stack trace still does.
+            let name = r
+                .get("ApexClass")
+                .and_then(|c| c.get("Name"))
+                .and_then(Value::as_str)
+                .filter(|n| !n.is_empty())
+                .map(str::to_owned)
+                .or_else(|| class_from_stack(stack, method))
+                .unwrap_or_default();
+            let class = r.get("ApexClassId").and_then(Value::as_str).unwrap_or("");
+            let key = format!(
+                "{class}|{}|{}",
+                name.to_ascii_lowercase(),
+                method.to_ascii_lowercase()
+            );
+            if !seen.insert(key) {
+                return None;
+            }
+            Some(json!({
+                "name": name,
+                "method": method,
+                "message": text(r, "Message"),
+                "stack": text(r, "StackTrace"),
+                "ms": r.get("RunTime").and_then(Value::as_f64),
+            }))
+        })
+        .collect()
+}
+
+/// The Apex tests a running deploy has failed so far. Its status counts them
+/// but lists none until it ends: `runTestResult` stays empty, even with
+/// details, which also carry every component (about 2 MB for 1,400). The
+/// tests a deploy runs write their results to ApexTestResult as they go, with
+/// no async job and no test run, and Salesforce runs one deploy at a time in
+/// an org, so such failures since this deploy started are its own.
+#[tauri::command]
+pub async fn deploy_test_failures(
+    state: State<'_, AppState>,
+    target: String,
+    since: String,
+) -> R<Ran> {
+    let t = sf::check_target(&target)?;
+    let since = soql_time(&since)
+        .ok_or_else(|| SfError::Invalid("That isn't a time Salesforce gave.".into()))?;
+    let cli = get_sf(&state).await?;
+    let soql = live_failures_query(&since);
+    let started = std::time::Instant::now();
+    let rows = crate::devtools::query(&cli, &t, &soql, false, QUICK).await?;
+    Ok(Ran {
+        command: crate::devtools::shown_query(&t, &soql, false),
+        ms: started.elapsed().as_millis() as u64,
+        result: Value::Array(live_test_failures(&rows)),
+    })
+}
+
 /// Asks Salesforce to stop a deploy. It stops between steps, and nothing is saved.
 #[tauri::command]
 pub async fn deploy_cancel(state: State<'_, AppState>, target: String, id: String) -> R<Ran> {
@@ -3041,6 +3147,68 @@ mod tests {
         i.tests = vec!["Bad Name".into()];
         i.test_level = Some("RunSpecifiedTests".into());
         assert!(deploy_flags(&i, "t").is_err());
+    }
+
+    #[test]
+    fn reads_failed_tests_while_a_deploy_runs() {
+        assert_eq!(
+            soql_time("2026-12-18T03:11:02.000+0000").as_deref(),
+            Some("2026-12-18T03:11:02Z")
+        );
+        assert_eq!(
+            soql_time("2026-12-18T05:11:02+02:00").as_deref(),
+            Some("2026-12-18T03:11:02Z")
+        );
+        assert_eq!(
+            soql_time("2026-12-18T03:11:02.000Z").as_deref(),
+            Some("2026-12-18T03:11:02Z")
+        );
+        // Nothing but a time reaches the query.
+        assert_eq!(soql_time("2026-12-18T03:11:02Z OR Id != null"), None);
+        assert_eq!(soql_time(""), None);
+        assert!(live_failures_query("2026-12-18T03:11:02Z")
+            .contains("AsyncApexJobId = null AND ApexTestRunResultId = null AND Outcome IN ('Fail', 'CompileFail') AND TestTimestamp >= 2026-12-18T03:11:02Z"));
+
+        // As a real org sent them during a validation: a class the validation
+        // brings has no ApexClass name, so it comes from the stack trace.
+        let rows = vec![
+            json!({ "ApexClassId": "01pFW002FPEVaHEYY1", "ApexClass": null, "MethodName": "getWorkflow_CompletedStep_ShowsWhoCompletedItAndWhen",
+                "Message": "System.SObjectException: SObject row was retrieved via SOQL without querying the requested field: PhiSdm_Case_Step__c.Team__c",
+                "StackTrace": "Class.PhiSdmCaseWorkflow.stepOf: line 40, column 1\nClass.PhiSdmCaseWorkflowActivityTest.getWorkflow_CompletedStep_ShowsWhoCompletedItAndWhen: line 108, column 1", "RunTime": 192 }),
+            json!({ "ApexClassId": "01p000000000001AAA", "ApexClass": { "Name": "AccountTest" }, "MethodName": "one", "Message": "Assert failed", "StackTrace": null, "RunTime": 8 }),
+            // The same test again: listed once.
+            json!({ "ApexClassId": "01p000000000001AAA", "ApexClass": { "Name": "AccountTest" }, "MethodName": "one", "Message": "Assert failed", "StackTrace": null, "RunTime": 8 }),
+            json!({ "ApexClassId": "01p000000000002AAA", "MethodName": "two", "Message": "Compile error", "StackTrace": null }),
+        ];
+        let v = live_test_failures(&rows);
+        assert_eq!(v.len(), 3);
+        assert_eq!(v[0]["name"], json!("PhiSdmCaseWorkflowActivityTest"));
+        assert_eq!(
+            v[0]["method"],
+            json!("getWorkflow_CompletedStep_ShowsWhoCompletedItAndWhen")
+        );
+        assert_eq!(v[0]["ms"], json!(192.0));
+        assert_eq!(v[1]["name"], json!("AccountTest"));
+        assert_eq!(v[1]["stack"], Value::Null);
+        assert_eq!(v[2]["name"], json!(""));
+        assert_eq!(
+            class_from_stack("Class.ns.FooTest.RunsIt: line 3, column 1", "runsIt").as_deref(),
+            Some("ns.FooTest")
+        );
+        assert_eq!(
+            class_from_stack("Class.FooTest.other: line 3", "runsIt"),
+            None
+        );
+        // A helper with the test's method name is called from the test: the
+        // test's own line comes last.
+        assert_eq!(
+            class_from_stack(
+                "Class.TestFactory.insertAccount: line 9, column 1\nClass.AccountTest.insertAccount: line 5, column 1",
+                "insertAccount"
+            )
+            .as_deref(),
+            Some("AccountTest")
+        );
     }
 
     #[test]
