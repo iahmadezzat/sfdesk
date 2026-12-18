@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.0](https://github.com/iahmadezzat/sfdesk/compare/v1.2.0...v1.3.0) (2026-12-18)
+
+
+### Features
+
+* show failed tests while a deploy or validation runs ([#61](https://github.com/iahmadezzat/sfdesk/issues/61)) ([d8fe3d1](https://github.com/iahmadezzat/sfdesk/commit/d8fe3d16e5d4154d2a3e0c217492ab101c1e900d))
+
 ## [1.2.0](https://github.com/iahmadezzat/sfdesk/compare/v1.1.0...v1.2.0) (2026-12-17)
 
 
