@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canSignInAgain, connectionStatus, mergeKnownStatus, nameBreaks, nameList, normalizeOrgs, openCommand, relTime, searchOrgs, slug, sortOrgs, startPage, targetFits, DAY } from './orgs';
+import { canSignInAgain, connectionStatus, mergeKnownStatus, nameBreaks, nameList, noticeName, normalizeOrgs, openCommand, relTime, removableAlias, searchOrgs, slug, sortOrgs, startPage, targetFits, DAY } from './orgs';
 import type { Org } from './types';
 
 const NOW = new Date(2026, 10, 30, 12, 0, 0).getTime(); // Nov 30, 2026, local time
@@ -254,6 +254,24 @@ describe('targetFits', () => {
     expect(targetFits('https://a/?x=1')).toBe(false);
     expect(targetFits('a\tb')).toBe(false);
     expect(targetFits('a'.repeat(256))).toBe(false);
+  });
+});
+
+describe('removableAlias', () => {
+  it('gives the old name a rename can remove', () => {
+    expect(removableAlias({ alias: 'acme-uat' })).toBe('acme-uat');
+    expect(removableAlias({ alias: 'https://acme--uat.sandbox.lightning.force.com/' })).toBe('https://acme--uat.sandbox.lightning.force.com/');
+    expect(removableAlias({ alias: 'Acme (UAT)' })).toBeNull();
+    expect(removableAlias({ alias: null })).toBeNull();
+  });
+});
+
+describe('noticeName', () => {
+  it('uses the username for names a notification would show as a link', () => {
+    expect(noticeName('feature-cart', 'test-a@example.com')).toBe('feature-cart');
+    expect(noticeName('MMHD XP', 'test-a@example.com')).toBe('MMHD XP');
+    expect(noticeName('https://ruby.scratch.my.salesforce.com/', 'test-a@example.com')).toBe('test-a@example.com');
+    expect(noticeName('Cart (QA)', 'test-a@example.com')).toBe('test-a@example.com');
   });
 });
 

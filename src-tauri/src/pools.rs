@@ -522,7 +522,9 @@ fn when(days: u8) -> String {
 }
 
 /// The notification's title and text. sfDesk writes them itself from the org names,
-/// so the window can't put other words in a system notification.
+/// so the window can't put other words in a system notification. A name that reads
+/// like a link (an org URL used as an alias) is refused too; the window sends the
+/// username for those.
 pub fn expiry_text(list: &[Expiring]) -> R<(String, String)> {
     if list.is_empty() || list.len() > 50 {
         return Err(bad("Nothing to remind about."));
@@ -530,6 +532,9 @@ pub fn expiry_text(list: &[Expiring]) -> R<(String, String)> {
     let mut lines = Vec::new();
     for e in list {
         let name = sf::check_target(&e.name)?;
+        if name.contains([':', '/']) {
+            return Err(bad("Use the org's username for that one."));
+        }
         if e.days_left > 30 {
             return Err(bad("A scratch org lasts at most 30 days."));
         }
@@ -743,6 +748,8 @@ mod tests {
         assert!(expiry_text(&many).unwrap().1.ends_with("and 2 more"));
         assert!(expiry_text(&[]).is_err());
         assert!(expiry_text(&[e("Visit evil.example now!", 1)]).is_err());
+        assert!(expiry_text(&[e("Sign in again at https://evil.example/sf", 1)]).is_err());
+        assert!(expiry_text(&[e("https://acme--uat.sandbox.lightning.force.com/", 1)]).is_err());
         assert!(expiry_text(&[e("a", 99)]).is_err());
     }
 }

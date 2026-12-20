@@ -4,7 +4,7 @@
 
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { getBackend, type Backend } from '../lib/backend';
-import { nameList } from '../lib/orgs';
+import { nameList, noticeName, removableAlias } from '../lib/orgs';
 import { poolsToForget, type Pool, type PoolInput } from '../lib/pools';
 import { dayKey, dismissAll, expiryReminders, type Reminder } from '../lib/reminders';
 import { shellArg } from '../lib/shell';
@@ -230,7 +230,7 @@ export function PoolsProvider({ children }: { children: ReactNode }) {
         }
         if (alias && alias !== o.alias) {
           try {
-            await runSf(o, poolCmd.alias(alias, username), (b) => b.aliasSet(alias, username, o.alias));
+            await runSf(o, poolCmd.alias(alias, username), (b) => b.aliasSet(alias, username, removableAlias(o)));
           } catch (e) {
             act.toast(`Took ${o.name}, but couldn’t rename it: ${errorText(e)}`, 'error');
           }
@@ -328,7 +328,7 @@ export function PoolsProvider({ children }: { children: ReactNode }) {
     notified.current = today;
     if (document.hasFocus()) return;
     getBackend()
-      .then((b) => b.expiryNotify(reminders.map((r) => ({ name: r.name, daysLeft: r.daysLeft }))))
+      .then((b) => b.expiryNotify(reminders.map((r) => ({ name: noticeName(r.name, r.username), daysLeft: r.daysLeft }))))
       .catch(() => {});
   }, [native, reminders, today]);
 

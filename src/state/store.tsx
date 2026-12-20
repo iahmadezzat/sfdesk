@@ -4,7 +4,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { getBackend, type Backend, type SaveKind } from '../lib/backend';
 import { linkOf, parseSandboxes, type SandboxLinks } from '../lib/families';
-import { mergeKnownStatus, nameList, normalizeOrgs, openCommand, plural, slug, startPage, STATUS, statusFromDisplay, type FilterKey, type OpenPage } from '../lib/orgs';
+import { mergeKnownStatus, nameList, normalizeOrgs, openCommand, plural, removableAlias, slug, startPage, STATUS, statusFromDisplay, type FilterKey, type OpenPage } from '../lib/orgs';
 import { shellArg } from '../lib/shell';
 import { oneLine, type Cell, type ObjectInfo } from '../lib/soql';
 import { exportable, importRows, MAX_FILE, passwordProblem, toTransfer, transferName, type Exported, type ImportRow } from '../lib/transfer';
@@ -933,10 +933,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const v = slug(st.aliasDraft);
         if (!o || !v || v === o.alias) return;
         try {
-          const r = await b().aliasSet(v, o.username, o.alias);
+          const old = removableAlias(o);
+          const r = await b().aliasSet(v, o.username, old);
           record(r);
           set((p) => ({ aliasDraft: null, orgs: p.orgs.map((x) => (x.username === o.username ? { ...x, alias: v, name: v, target: v } : x)) }));
-          toast(`Renamed ${o.name} to ${v}`);
+          toast(
+            o.alias && !old
+              ? `Renamed ${o.name} to ${v}. sfDesk can't remove the old name, so run sf alias unset ${shellArg(o.alias)} in Terminal.`
+              : `Renamed ${o.name} to ${v}`,
+          );
         } catch (e) {
           failed(`sf alias set ${v}=${o.username}`, e);
           toast(`Couldn't rename: ${errorText(e)}`, 'error');
