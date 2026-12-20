@@ -63,6 +63,16 @@ export function slug(v: string | null | undefined): string {
 }
 
 /**
+ * Whether the core can hand this name to sf as a target. Matches `sf::check_target`:
+ * letters, digits, `. - _ @ +`, spaces inside, and the `:` and `/` of an org URL
+ * that someone used as its name. An alias made outside sfDesk with anything else,
+ * like "Acme (UAT)", still works: the connection is then reached by its username.
+ */
+export function targetFits(v: string): boolean {
+  return v.length <= 255 && !v.endsWith(' ') && /^(?![- ])[A-Za-z0-9._@+:/ -]+$/.test(v);
+}
+
+/**
  * Splits a connection name where it can break nicely across lines: after a dash,
  * dot or underscore, before a capital that follows a small letter, and before a
  * number that follows a letter. "MountainView3" gives Mountain, View, 3.
@@ -240,7 +250,7 @@ export function normalizeOne(r: RawOrg, isScratch: boolean, settings: Pick<Setti
     username,
     alias,
     name: alias || username,
-    target: alias || username,
+    target: alias && targetFits(alias) ? alias : username,
     orgId: String(r.orgId ?? ''),
     instanceUrl,
     instanceHost,

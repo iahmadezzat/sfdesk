@@ -611,7 +611,10 @@ pub async fn org_logout(state: State<'_, AppState>, target: String) -> R<Ran> {
     .await
 }
 
-/// Renames a connection: sets the new alias, then removes the old one.
+/// Renames a connection: sets the new alias, then removes the old one. The new
+/// name follows sfDesk's own rules; the old one may have been made anywhere, so
+/// it only has to be a name sf can be given (like an org URL used as a name). Both
+/// are checked before anything runs, so a bad old name can't leave two behind.
 #[tauri::command]
 pub async fn alias_set(
     state: State<'_, AppState>,
@@ -621,6 +624,10 @@ pub async fn alias_set(
 ) -> R<Ran> {
     let al = sf::check_alias(&alias)?;
     let user = sf::check_target(&username)?;
+    let old = old_alias
+        .filter(|o| !o.is_empty() && *o != al)
+        .map(|o| sf::check_target(&o))
+        .transpose()?;
     let s = get_sf(&state).await?;
     let set = s
         .run(
@@ -630,8 +637,7 @@ pub async fn alias_set(
         .await?;
     let mut command = set.command;
     let mut ms = set.ms;
-    if let Some(old) = old_alias.filter(|o| !o.is_empty() && *o != al) {
-        let old = sf::check_alias(&old)?;
+    if let Some(old) = old {
         let unset = s
             .run(&args(&["alias", "unset", &old, "--json"]), QUICK)
             .await?;

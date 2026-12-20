@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canSignInAgain, connectionStatus, mergeKnownStatus, nameBreaks, nameList, normalizeOrgs, openCommand, relTime, searchOrgs, slug, sortOrgs, startPage, DAY } from './orgs';
+import { canSignInAgain, connectionStatus, mergeKnownStatus, nameBreaks, nameList, normalizeOrgs, openCommand, relTime, searchOrgs, slug, sortOrgs, startPage, targetFits, DAY } from './orgs';
 import type { Org } from './types';
 
 const NOW = new Date(2026, 10, 30, 12, 0, 0).getTime(); // Nov 30, 2026, local time
@@ -73,6 +73,22 @@ describe('normalizeOrgs', () => {
 
   it('falls back to the username when there is no alias', () => {
     expect(by('me@dev.example')).toMatchObject({ name: 'me@dev.example', target: 'me@dev.example', alias: null });
+  });
+
+  it('reaches an org by a URL used as its name, and by username when the name has other symbols', () => {
+    const url = 'https://mantrac--mantracdsc.sandbox.lightning.force.com/';
+    const odd = normalizeOrgs(
+      {
+        nonScratchOrgs: [
+          { username: 'admin@mantrac.example.dsc', alias: url, instanceUrl: 'https://mantrac--mantracdsc.sandbox.my.salesforce.com', isSandbox: true },
+          { username: 'admin@acme.example.uat', alias: 'Acme (UAT)', instanceUrl: 'https://acme--uat.sandbox.my.salesforce.com', isSandbox: true },
+        ],
+      },
+      settings,
+      NOW,
+    );
+    expect(odd[0]).toMatchObject({ name: url, target: url });
+    expect(odd[1]).toMatchObject({ name: 'Acme (UAT)', target: 'admin@acme.example.uat' });
   });
 
   it('applies category overrides only to production and developer orgs', () => {
@@ -220,6 +236,24 @@ describe('searchOrgs', () => {
     expect(names('apexphi sandbox')).toEqual(['ApexphiTest']);
     expect(names('zzz')).toEqual([]);
     expect(searchOrgs(orgs, 'apt')[0].hits).toEqual([0, 1, 7]);
+  });
+});
+
+describe('targetFits', () => {
+  it('takes the names the core takes', () => {
+    expect(targetFits('acme-prod')).toBe(true);
+    expect(targetFits('admin+uat@acme.example.com.uat')).toBe(true);
+    expect(targetFits('MMHD XP')).toBe(true);
+    expect(targetFits('https://mantrac--mantracdsc.sandbox.lightning.force.com/')).toBe(true);
+    expect(targetFits('')).toBe(false);
+    expect(targetFits('-rf')).toBe(false);
+    expect(targetFits(' acme')).toBe(false);
+    expect(targetFits('acme ')).toBe(false);
+    expect(targetFits('Acme (UAT)')).toBe(false);
+    expect(targetFits('a&b')).toBe(false);
+    expect(targetFits('https://a/?x=1')).toBe(false);
+    expect(targetFits('a\tb')).toBe(false);
+    expect(targetFits('a'.repeat(256))).toBe(false);
   });
 });
 
