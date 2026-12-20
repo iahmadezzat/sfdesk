@@ -63,6 +63,32 @@ export function slug(v: string | null | undefined): string {
 }
 
 /**
+ * Whether the core can hand this name to sf as a target. Matches `sf::check_target`:
+ * letters, digits, `. - _ @ +`, spaces inside, and the `:` and `/` of an org URL
+ * that someone used as its name. An alias made outside sfDesk with anything else,
+ * like "Acme (UAT)", still works: the connection is then reached by its username.
+ */
+export function targetFits(v: string): boolean {
+  return v.length <= 255 && !v.endsWith(' ') && /^(?![- ])[A-Za-z0-9._@+:/ -]+$/.test(v);
+}
+
+/**
+ * The old alias a rename can remove, or null when there is none or sf can't be
+ * given it. The new name is still set then, and the old one stays in sf.
+ */
+export function removableAlias(o: Pick<Org, 'alias'>): string | null {
+  return o.alias && targetFits(o.alias) ? o.alias : null;
+}
+
+/**
+ * The name a system notification shows: the connection's name when it is a plain
+ * one, otherwise the username. The core refuses anything that reads like a link.
+ */
+export function noticeName(name: string, username: string): string {
+  return targetFits(name) && !/[:/]/.test(name) ? name : username;
+}
+
+/**
  * Splits a connection name where it can break nicely across lines: after a dash,
  * dot or underscore, before a capital that follows a small letter, and before a
  * number that follows a letter. "MountainView3" gives Mountain, View, 3.
@@ -240,7 +266,7 @@ export function normalizeOne(r: RawOrg, isScratch: boolean, settings: Pick<Setti
     username,
     alias,
     name: alias || username,
-    target: alias || username,
+    target: alias && targetFits(alias) ? alias : username,
     orgId: String(r.orgId ?? ''),
     instanceUrl,
     instanceHost,

@@ -621,13 +621,19 @@ pub fn check_alias(a: &str) -> Result<String, SfError> {
 }
 
 /// A target org is an alias or a Salesforce username (which looks like an email).
+/// Aliases made outside sfDesk can also hold `:` and `/`: people paste the org's
+/// URL as its name, like "https://acme--uat.sandbox.lightning.force.com/". Neither
+/// is special to a shell or to cmd.exe, and a target never becomes part of a file
+/// path (backup folders and saved files clean their names), so sf gets it as is.
+/// Names sfDesk makes go through `check_alias` and stay without them.
 pub fn check_target(t: &str) -> Result<String, SfError> {
     let ok = !t.is_empty()
         && t.len() <= 255
         && !t.starts_with('-')
         && spaces_inside(t)
-        && t.chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '@' | '+' | ' '));
+        && t.chars().all(|c| {
+            c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '@' | '+' | ' ' | ':' | '/')
+        });
     if ok {
         Ok(t.to_owned())
     } else {
@@ -1299,6 +1305,35 @@ mod tests {
         assert!(check_target("a\tb").is_err());
         assert!(check_target("a b|c").is_err());
         assert!(check_target("a b\"c").is_err());
+        // An org's URL used as its alias, made in Terminal or VS Code.
+        assert!(check_target("https://mantrac--mantracdsc.sandbox.lightning.force.com/").is_ok());
+        assert!(check_target("acme.my.salesforce.com/").is_ok());
+        assert!(check_target("https://acme.my.salesforce.com/?x=1").is_err());
+        assert!(check_target("https://acme.my.salesforce.com/#x").is_err());
+        assert!(check_target("https://a/b&calc").is_err());
+        assert!(check_target("https://a/%PATH%").is_err());
+        assert!(check_target("-https://a/").is_err());
+        // New names made in sfDesk still can't hold them.
+        assert!(check_alias("https://acme.my.salesforce.com/").is_err());
+    }
+
+    /// A URL used as a name needs no quotes in the shown command, and a pasted
+    /// copy hands sf the same text.
+    #[test]
+    fn shows_url_names_as_typed() {
+        let a: Vec<String> = [
+            "org",
+            "logout",
+            "--target-org",
+            "https://acme--uat.sandbox.lightning.force.com/",
+            "--no-prompt",
+        ]
+        .map(String::from)
+        .to_vec();
+        assert_eq!(
+            display_command("sf", &a),
+            "sf org logout --target-org https://acme--uat.sandbox.lightning.force.com/ --no-prompt"
+        );
     }
 
     /// A name with a space reaches sf as one argument, and the shown command
