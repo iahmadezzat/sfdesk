@@ -28,6 +28,7 @@ import { Sidebar, SidebarToggle, isSidebarShortcut, pageForShortcut, shownPages,
 import { AppIcon } from './components/ui';
 import { getBackend } from './lib/backend';
 import { installScrollbars } from './lib/scrollbars';
+import { installWebMenu } from './lib/webmenu';
 import { StoreProvider, useStore } from './state/store';
 import { PoolsProvider } from './state/pools';
 import { detectPlatform, type Platform } from './theme/tokens';
@@ -83,6 +84,9 @@ function Shell() {
 
   // Slim scroll bars that show only while an area scrolls, on every platform.
   useEffect(() => installScrollbars(), []);
+
+  // The webview's own right-click menu, with its Reload, stays out of the way except on text.
+  useEffect(() => installWebMenu(), []);
 
   // A hidden page (Settings > Show) is never the one showing.
   useEffect(() => {
