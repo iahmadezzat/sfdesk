@@ -470,7 +470,7 @@ function PickerList({ top, left }: { top: number; left: number }) {
           </div>
         )}
       </div>
-      {menu && menuOrg && <ConnectionMenu org={menuOrg} x={menu.x} y={menu.y} inPicker onClose={closeMenu} />}
+      {menu && menuOrg && <ConnectionMenu org={menuOrg} x={menu.x} y={menu.y} from="picker" onClose={closeMenu} />}
     </Popover>
   );
 }

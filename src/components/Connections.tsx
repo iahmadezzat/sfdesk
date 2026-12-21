@@ -1,12 +1,14 @@
 import { ChevronDown, ChevronUp, CloudUpload, Ellipsis, ExternalLink, FlaskConical, Plus, RefreshCw, Search, TriangleAlert, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react';
 import { CATS, DEFAULT_SORT, FILTERS, FIRST_DIR, KINDS, matches, nameList, plural, relTime, sortOrgs, type Sort, type SortKey } from '../lib/orgs';
 import { groupFamilies, OTHERS_KEY } from '../lib/families';
+import { menuOrigin } from '../lib/menu';
 import type { GroupBy, Org } from '../lib/types';
 import { refreshProps } from '../lib/refresh';
 import { devHubs, liveStatus, useStore } from '../state/store';
 import { useUi } from '../theme/theme';
 import { Chip, IconButton, KindAvatar, PrimaryButton, SecondaryButton, Spinner, StatusPill, srOnly } from './ui';
+import { ConnectionMenu } from './ConnectionMenu';
 import { Select } from './Panels';
 import { MenuButton, useHeaderPad } from './Page';
 import { useImportPicker } from './Transfer';
@@ -195,10 +197,13 @@ export function ExpiredBanner() {
   );
 }
 
-/** `child`: a sandbox or scratch org listed under its production org or Dev Hub. */
-function Row({ o, child }: { o: Org; child?: boolean }) {
+/**
+ * `child`: a sandbox or scratch org listed under its production org or Dev Hub.
+ * `menuOn`: the username of the row whose right-click menu is open, if any.
+ */
+function Row({ o, child, menuOn, onMenu }: { o: Org; child?: boolean; menuOn?: string; onMenu: (o: Org, e: MouseEvent<HTMLDivElement>) => void }) {
   const { s, act } = useStore();
-  const { t, selBg, inspBg, inspRing } = useUi();
+  const { t, mac, selBg, inspBg, inspRing } = useUi();
   const { members } = usePools();
   const sel = !!s.selected[o.username];
   const insp = s.inspect === o.username;
@@ -209,7 +214,15 @@ function Row({ o, child }: { o: Org; child?: boolean }) {
     // and the checkbox and the row's own buttons keep their clicks.
     <div
       className="od-row"
-      data-state={sel ? 'selected' : insp ? 'open' : undefined}
+      // While a row's menu is open, the pointer lights no other row.
+      data-state={sel ? 'selected' : insp ? 'open' : menuOn === o.username ? 'menu' : menuOn ? 'idle' : undefined}
+      onContextMenu={(e) => onMenu(o, e)}
+      // Control-click is a right-click on macOS: it opens the menu and presses nothing.
+      onClickCapture={(e) => {
+        if (!mac || !e.ctrlKey) return;
+        e.preventDefault();
+        e.stopPropagation();
+      }}
       onClick={(e) => {
         if (!(e.target as HTMLElement).closest('button, input, a, label')) inspect();
       }}
@@ -230,7 +243,7 @@ function Row({ o, child }: { o: Org; child?: boolean }) {
       <label style={{ display: 'flex', alignItems: 'center', alignSelf: 'stretch', cursor: 'pointer' }}>
         <input type="checkbox" checked={sel} onChange={() => act.toggleSelect(o.username)} aria-label={`Select ${o.name}`} style={{ width: 15, height: 15, margin: 0, accentColor: t.accent }} />
       </label>
-      <button type="button" onClick={inspect} style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, padding: '6px 0', border: 0, background: 'transparent', color: t.text, textAlign: 'left' }}>
+      <button type="button" data-row-name onClick={inspect} style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, padding: '6px 0', border: 0, background: 'transparent', color: t.text, textAlign: 'left' }}>
         {child && <span aria-hidden style={{ flex: '0 0 auto', alignSelf: 'flex-start', width: 9, height: 15, margin: '2px -2px 0 7px', borderLeft: `1.5px solid ${t.dashed}`, borderBottom: `1.5px solid ${t.dashed}`, borderBottomLeftRadius: 5 }} />}
         <KindAvatar kind={o.kind} />
         <span style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
@@ -336,6 +349,34 @@ export function OrgTable() {
   const [sort, onSort] = useSort();
   const visible = sortOrgs(useVisibleOrgs(), sort);
   const allSelected = visible.length > 0 && visible.every((o) => s.selected[o.username]);
+  // A right-click on a row opens the menu the sidebar's connections have, at the pointer.
+  const [menu, setMenu] = useState<{ username: string; x: number; y: number } | null>(null);
+  const menuOrg = menu ? visible.find((o) => o.username === menu.username) : undefined;
+  /** The name button of the row the menu opened on, which gets the focus back. */
+  const menuRow = useRef<HTMLButtonElement | null>(null);
+  const closeMenu = useCallback((refocus: boolean) => {
+    setMenu(null);
+    if (refocus) menuRow.current?.focus();
+  }, []);
+  const openMenu = (o: Org, e: MouseEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    act.set({ pop: null });
+    menuRow.current = e.currentTarget.querySelector<HTMLButtonElement>('[data-row-name]');
+    setMenu({ username: o.username, ...menuOrigin({ x: e.clientX, y: e.clientY }, e.currentTarget.getBoundingClientRect()) });
+  };
+  // A row that's gone from the list takes its menu with it, and scrolling the list would
+  // leave the menu behind.
+  const menuGone = !!menu && !menuOrg;
+  useEffect(() => {
+    if (menuGone) setMenu(null);
+  }, [menuGone]);
+  const menuOpen = !!menuOrg;
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onScroll = () => setMenu(null);
+    window.addEventListener('scroll', onScroll, true);
+    return () => window.removeEventListener('scroll', onScroll, true);
+  }, [menuOpen]);
   // Grouping by org can ask production orgs for their sandboxes, once a session.
   const byOrg = s.settings.groupBy === 'org';
   useEffect(() => {
@@ -413,7 +454,7 @@ export function OrgTable() {
             </h2>
           )}
           {g.rows.map((o) => (
-            <Row key={o.username} o={o} child={by === 'org' && g.key !== OTHERS_KEY && o.username !== g.head} />
+            <Row key={o.username} o={o} child={by === 'org' && g.key !== OTHERS_KEY && o.username !== g.head} menuOn={menuOrg?.username} onMenu={openMenu} />
           ))}
         </section>
       ))}
@@ -422,6 +463,7 @@ export function OrgTable() {
           {s.query.trim() ? `No connections match “${s.query.trim()}”.` : 'Nothing here. Try another filter, or add a connection.'}
         </div>
       )}
+      {menu && menuOrg && <ConnectionMenu org={menuOrg} x={menu.x} y={menu.y} from="page" onClose={closeMenu} />}
     </div>
   );
 }

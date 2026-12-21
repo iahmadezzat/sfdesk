@@ -1,7 +1,7 @@
 // The menu a right-click on a connection opens: on the active connection in the sidebar
-// or its rail, or on any row of the active connection picker. It opens the org in the
-// browser (home, Setup or a private window), copies its username, shows its details and
-// changes the active connection.
+// or its rail, or on any row of the active connection picker or the Connections page. It
+// opens the org in the browser (home, Setup or a private window), copies its username,
+// shows its details and changes the active connection.
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -16,17 +16,19 @@ import { useCopy } from './Page';
 type Item = { label: string; keys?: string; aria?: string; disabled?: boolean; run: () => void } | 'separator';
 
 /**
- * `inPicker`: it opened on a row of the active connection picker. Its last item then
- * makes that connection the active one, and opening the org closes the picker too, as
- * the row's ↗ button does.
+ * `from`: where it opened. On the active connection's card in the sidebar, its last item
+ * opens the picker. On a row, of the picker or of the Connections page, it makes that
+ * connection the active one instead. Opening the org from the picker closes the picker
+ * too, as the row's ↗ button does.
  */
-export function ConnectionMenu({ org, x, y, onClose, inPicker = false }: { org: Org; x: number; y: number; onClose: (refocus: boolean) => void; inPicker?: boolean }) {
+export function ConnectionMenu({ org, x, y, onClose, from = 'card' }: { org: Org; x: number; y: number; onClose: (refocus: boolean) => void; from?: 'card' | 'picker' | 'page' }) {
   const { s, act } = useStore();
   const { t, mac } = useUi();
   const copy = useCopy();
   const menu = useRef<HTMLDivElement | null>(null);
   const [spot, setSpot] = useState<{ left: number; top: number } | null>(null);
   const expired = org.status === 'expired';
+  const isActive = s.settings.activeUsername === org.username;
 
   // Placed once its size is known, so it never runs off the window.
   useLayoutEffect(() => {
@@ -64,18 +66,23 @@ export function ConnectionMenu({ org, x, y, onClose, inPicker = false }: { org: 
   }, [onClose]);
 
   const open = (page?: OpenPage, priv?: boolean) => {
-    if (inPicker) act.set({ pop: null });
+    if (from === 'picker') act.set({ pop: null });
     act.openOrg(org, page, priv);
   };
-  // In the picker the open key is the one that opens its highlighted row, which the right-click moved here.
-  const openKeys = inPicker
-    ? { keys: openPickedShortcut(mac), aria: mac ? 'Meta+Enter' : 'Control+Enter' }
-    : { keys: openOrgShortcut(mac), aria: mac ? 'Shift+Meta+O' : 'Control+Shift+O' };
-  const change: Item[] = !inPicker
-    ? [{ label: 'Change connection…', run: () => act.set({ pop: 'picker' }) }]
-    : s.settings.activeUsername === org.username
-      ? []
-      : [{ label: 'Make active', disabled: expired, run: () => act.setActive(org.username) }];
+  // In the picker the open key is the one that opens its highlighted row, which the right-click
+  // moved here. Elsewhere it's the active connection's, so the page's other rows have none.
+  const openKeys =
+    from === 'picker'
+      ? { keys: openPickedShortcut(mac), aria: mac ? 'Meta+Enter' : 'Control+Enter' }
+      : isActive
+        ? { keys: openOrgShortcut(mac), aria: mac ? 'Shift+Meta+O' : 'Control+Shift+O' }
+        : {};
+  const change: Item[] =
+    from === 'card'
+      ? [{ label: 'Change connection…', run: () => act.set({ pop: 'picker' }) }]
+      : isActive
+        ? []
+        : [{ label: 'Make active', disabled: expired, run: () => act.setActive(org.username) }];
 
   const items: Item[] = [
     { label: 'Open in browser', ...openKeys, disabled: expired, run: () => open() },
@@ -86,6 +93,8 @@ export function ConnectionMenu({ org, x, y, onClose, inPicker = false }: { org: 
     {
       label: 'Connection details',
       run: () => {
+        // On the page itself the row is already showing, so its filter and search stay.
+        if (from === 'page') return act.set({ inspect: org.username, aliasDraft: null });
         act.showView('connections');
         act.set({ filter: 'all', query: '', inspect: org.username, aliasDraft: null });
       },
