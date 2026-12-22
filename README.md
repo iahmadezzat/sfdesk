@@ -39,15 +39,15 @@ https://github.com/user-attachments/assets/38d4e4f9-1e52-4e3f-93a6-b626cf09730b
 ## Download
 
 <!-- download:start -->
-**[sfDesk v1.2.0](https://github.com/iahmadezzat/sfdesk/releases/tag/v1.2.0)**, released 2026-12-17
+**[sfDesk v1.3.0](https://github.com/iahmadezzat/sfdesk/releases/tag/v1.3.0)**, released 2026-12-22
 
 | Your computer | Download |
 | --- | --- |
-| macOS, Apple silicon | [sfDesk_1.2.0_aarch64.dmg](https://github.com/iahmadezzat/sfdesk/releases/download/v1.2.0/sfDesk_1.2.0_aarch64.dmg) |
-| macOS, Intel | [sfDesk_1.2.0_x64.dmg](https://github.com/iahmadezzat/sfdesk/releases/download/v1.2.0/sfDesk_1.2.0_x64.dmg) |
-| Windows, x64 | [sfDesk_1.2.0_x64-setup.exe](https://github.com/iahmadezzat/sfdesk/releases/download/v1.2.0/sfDesk_1.2.0_x64-setup.exe) |
-| Windows, x64 (MSI) | [sfDesk_1.2.0_x64_en-US.msi](https://github.com/iahmadezzat/sfdesk/releases/download/v1.2.0/sfDesk_1.2.0_x64_en-US.msi) |
-| Windows, ARM | [sfDesk_1.2.0_arm64-setup.exe](https://github.com/iahmadezzat/sfdesk/releases/download/v1.2.0/sfDesk_1.2.0_arm64-setup.exe) |
+| macOS, Apple silicon | [sfDesk_1.3.0_aarch64.dmg](https://github.com/iahmadezzat/sfdesk/releases/download/v1.3.0/sfDesk_1.3.0_aarch64.dmg) |
+| macOS, Intel | [sfDesk_1.3.0_x64.dmg](https://github.com/iahmadezzat/sfdesk/releases/download/v1.3.0/sfDesk_1.3.0_x64.dmg) |
+| Windows, x64 | [sfDesk_1.3.0_x64-setup.exe](https://github.com/iahmadezzat/sfdesk/releases/download/v1.3.0/sfDesk_1.3.0_x64-setup.exe) |
+| Windows, x64 (MSI) | [sfDesk_1.3.0_x64_en-US.msi](https://github.com/iahmadezzat/sfdesk/releases/download/v1.3.0/sfDesk_1.3.0_x64_en-US.msi) |
+| Windows, ARM | [sfDesk_1.3.0_arm64-setup.exe](https://github.com/iahmadezzat/sfdesk/releases/download/v1.3.0/sfDesk_1.3.0_arm64-setup.exe) |
 
 Not sure which Mac you have? Apple menu → About This Mac: "Apple M…" means Apple silicon.
 <!-- download:end -->
@@ -478,16 +478,18 @@ The Windows installers aren't code-signed yet, so the first time you open one, M
 ## What's new
 
 <!-- whats-new:start -->
-**v1.2.0**
+**v1.3.0**
 
 #### Features
 
-* run only the selected lines in Anonymous Apex ([#58](https://github.com/iahmadezzat/sfdesk/issues/58)) ([49f94b4](https://github.com/iahmadezzat/sfdesk/commit/49f94b486cd3bef15c1de636c441068a85027a2b))
+* right-click a connection for its menu, and hide the webview's Reload menu ([#66](https://github.com/iahmadezzat/sfdesk/issues/66)) ([05e1262](https://github.com/iahmadezzat/sfdesk/commit/05e12622757e0c8450bc4f57630ec7ff996848d9))
+* show failed tests while a deploy or validation runs ([#61](https://github.com/iahmadezzat/sfdesk/issues/61)) ([d8fe3d1](https://github.com/iahmadezzat/sfdesk/commit/d8fe3d16e5d4154d2a3e0c217492ab101c1e900d))
+* show your three most recent connections first in the connection picker ([#67](https://github.com/iahmadezzat/sfdesk/issues/67)) ([5bcee73](https://github.com/iahmadezzat/sfdesk/commit/5bcee73743f4c5f523d8e8edeb4299abab00821f))
 
 
 #### Bug Fixes
 
-* get the Salesforce CLI installer past Salesforce's 403 ([#60](https://github.com/iahmadezzat/sfdesk/issues/60)) ([2ad3b4f](https://github.com/iahmadezzat/sfdesk/commit/2ad3b4fa4a896ac1695135f74107af7b64a6456a))
+* open and remove connections named by their org URL ([#63](https://github.com/iahmadezzat/sfdesk/issues/63)) ([cb07513](https://github.com/iahmadezzat/sfdesk/commit/cb07513b23182aac8da67d0f01f5c823b8dcddae))
 <!-- whats-new:end -->
 
 The full history is in [CHANGELOG.md](CHANGELOG.md) and on the [releases page](https://github.com/iahmadezzat/sfdesk/releases).
