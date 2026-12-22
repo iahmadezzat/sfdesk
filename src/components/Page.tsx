@@ -9,6 +9,7 @@ import { KINDS } from '../lib/orgs';
 import { isRecordId, jsonText, keyRange, recordsJson, rowsJson } from '../lib/records';
 import { cellText, resultName, sortRows, toCsv, toTsv, type Cell } from '../lib/soql';
 import { filterRows, markParts, searchTerms } from '../lib/table-search';
+import { startsSearch } from '../lib/type-to-search';
 import { rgba } from '../theme/tokens';
 import { errorText, isSfError, type Org } from '../lib/types';
 import { useStore } from '../state/store';
@@ -509,6 +510,29 @@ export function useFindShortcut(on: boolean, inputRef: RefObject<HTMLInputElemen
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [on, mac, inputRef, pop, act]);
+}
+
+/**
+ * Typing anywhere on the page starts a search while `on`: the cursor goes to the search
+ * box, where the key replaces the last search. Text fields, dialogs, popovers and menus
+ * keep their keys.
+ */
+export function useTypeToSearch(on: boolean, inputRef: RefObject<HTMLInputElement | null>) {
+  const { s } = useStore();
+  const { mac } = useUi();
+  const listen = on && !s.pop && !s.dialog;
+  useEffect(() => {
+    if (!listen) return;
+    const onKey = (e: KeyboardEvent) => {
+      const el = inputRef.current;
+      if (!el || !startsSearch(e, mac)) return;
+      // No preventDefault: the key is typed into whatever has the focus after this.
+      el.focus();
+      el.select();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [listen, mac, inputRef]);
 }
 
 /** Shown in place of the table when the search finds nothing. */

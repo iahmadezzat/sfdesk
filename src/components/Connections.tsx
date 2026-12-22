@@ -10,7 +10,7 @@ import { useUi } from '../theme/theme';
 import { Chip, IconButton, KindAvatar, PrimaryButton, SecondaryButton, Spinner, StatusPill, srOnly } from './ui';
 import { ConnectionMenu } from './ConnectionMenu';
 import { Select } from './Panels';
-import { MenuButton, useHeaderPad } from './Page';
+import { MenuButton, useHeaderPad, useTypeToSearch } from './Page';
 import { useImportPicker } from './Transfer';
 import { PoolsButton } from './Pools';
 import { usePools } from '../state/pools';
@@ -34,6 +34,9 @@ export function Header() {
   const active = s.orgs.find((o) => o.username === s.settings.activeUsername);
   const pad = useHeaderPad(12);
   const [picker, pickFile] = useImportPicker();
+  const searchBox = useRef<HTMLInputElement | null>(null);
+  // Also while the list loads: the search applies once it's there.
+  useTypeToSearch(!s.loaded || s.orgs.length > 0, searchBox);
   const summary = !s.loaded
     ? 'Loading connections…'
     : !s.orgs.length
@@ -70,6 +73,7 @@ export function Header() {
         <Search size={14} strokeWidth={2} aria-hidden />
         <span style={srOnly}>Search connections</span>
         <input
+          ref={searchBox}
           type="search"
           value={s.query}
           onChange={(e) => act.set({ query: e.target.value })}
