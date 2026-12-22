@@ -446,6 +446,9 @@ function PickerList({ top, left }: { top: number; left: number }) {
             } else if ((e.key === 'Home' || e.key === 'End') && (e.metaKey || e.ctrlKey || !query)) {
               e.preventDefault();
               edge(e.key === 'End');
+            } else if (e.key === 'Enter' && e.repeat) {
+              // Return held down on the connection card opens the picker, then repeats here: it mustn't pick.
+              e.preventDefault();
             } else if (e.key === 'Enter' && !e.nativeEvent.isComposing && !e.altKey && !e.shiftKey && (mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)) {
               e.preventDefault();
               openInBrowser(at);
