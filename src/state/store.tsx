@@ -736,7 +736,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           record(r);
           touch(o.username, true);
           const once = (r.result as { once?: boolean } | null)?.once;
-          toast(`Copied a login link for ${o.name}. It ${once ? 'works once and ' : ''}signs in as you.`);
+          // An older sf puts the session itself in the link, so it can be used again and again.
+          toast(`Copied a login link for ${o.name}. ${once ? 'It works once and signs in as you.' : 'It signs in as you until your session ends, so don’t share it.'}`);
         } catch (e) {
           failed(line, e);
           toast(`Couldn't copy a login link for ${o.name}: ${errorText(e)}`, 'error');

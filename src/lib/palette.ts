@@ -19,6 +19,8 @@ export interface PaletteEntry {
   keywords?: string;
   /** Added to the score of a typed match, so the likelier of two close matches comes first. */
   boost?: number;
+  /** Typing exactly one of these puts the entry first. In small letters. */
+  exact?: string[];
 }
 
 export interface Ranked<T extends PaletteEntry> {
@@ -126,6 +128,7 @@ function extraMatch(word: string, extra: string): number | null {
 export function matchEntry(e: PaletteEntry, query: string): FuzzyMatch | null {
   const words = query.trim().split(/\s+/).filter(Boolean);
   if (!words.length) return { score: 0, hits: [] };
+  if (e.exact?.includes(words.join(' ').toLowerCase())) return { score: 1000, hits: [] };
   const extra = [e.subtitle, e.keywords].filter(Boolean).join(' ');
   let score = 0;
   const hits = new Set<number>();
