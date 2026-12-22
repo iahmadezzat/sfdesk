@@ -122,6 +122,11 @@ Needs two published releases, N and N+1.
 
 - [ ] Connections: sign in, rename, set default, sign out, check status, against a
       production org, a sandbox, a Developer Edition org and a scratch org.
+- [ ] Copy login link, from a connection's right-click menu, its details and ⌘K:
+  paste it in another browser and it signs in to that org (a scratch org opens
+  on Home); paste it again and it doesn't. The link isn't in Windows' clipboard
+  history (Win+V), and can't be pasted on an iPhone next to the Mac. With Show sf commands on, the bar shows the command, never
+  the link.
 - [ ] Add a connection, press Cancel while it waits for the browser, then add it
       again right away: the second sign-in starts (port 1717 was freed). With a
       `sf org login web` left waiting in Terminal, Add a connection says so and

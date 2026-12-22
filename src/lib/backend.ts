@@ -12,6 +12,7 @@ import type { ConfigInput, Project, ReportKind } from './analyzer';
 import type { CheckResult, ExportInput, FileInfo, Plan, SaveWhich } from './dataio';
 import type { Direction, Item } from './deploy';
 import type { UserShow } from './users';
+import type { OpenPage } from './orgs';
 import type { BackupPick, BackupPlan, BackupStatus } from './backup';
 import type { RestoreChoice, RestoreStatus } from './restore';
 
@@ -38,6 +39,11 @@ export interface Backend {
   orgDisplay(target: string): Promise<Ran>;
   /** Opens the org in the browser: its landing page, its home page, a Setup page, or the record `recordId` (page 'record'). */
   orgOpen(target: string, page: 'landing' | 'home' | 'setup' | 'health' | 'deploys' | 'sandboxes' | 'record', privateWindow: boolean, recordId?: string): Promise<Ran>;
+  /**
+   * Copies the org's login link. The link itself never comes back here: the result only
+   * says whether it works once (`once`), as links from current versions of sf do.
+   */
+  orgCopyLink(target: string, page: OpenPage): Promise<Ran>;
   /** With stopWaiting, an earlier sf sign-in still waiting on the port is stopped first. */
   orgLoginWeb(instanceUrl: string, alias: string | null, setDefault: boolean, stopWaiting?: boolean): Promise<Ran>;
   orgLoginCancel(): Promise<void>;
@@ -524,6 +530,7 @@ async function tauriBackend(): Promise<Backend> {
     orgList: (checkStatus) => invoke('org_list', { checkStatus }),
     orgDisplay: (target) => invoke('org_display', { target }),
     orgOpen: (target, page, privateWindow, recordId) => invoke('org_open', { target, page, private: privateWindow, record: recordId ?? null }),
+    orgCopyLink: (target, page) => invoke('org_copy_link', { target, page }),
     orgLoginWeb: (instanceUrl, alias, setDefault, stopWaiting = false) => invoke('org_login_web', { instanceUrl, alias, setDefault, stopWaiting }),
     orgLoginCancel: () => invoke('org_login_cancel'),
     orgLogout: (target) => invoke('org_logout', { target }),

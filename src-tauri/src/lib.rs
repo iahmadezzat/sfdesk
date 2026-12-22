@@ -4,6 +4,7 @@ mod backup_meta;
 mod backup_plan;
 mod backup_zip;
 mod chrome;
+mod clipboard;
 mod commands;
 mod dataio;
 mod deploy;
@@ -71,6 +72,7 @@ pub fn run() {
             commands::org_list,
             commands::org_display,
             commands::org_open,
+            commands::org_copy_link,
             commands::org_login_web,
             commands::org_login_cancel,
             commands::org_create_scratch,

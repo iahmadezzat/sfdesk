@@ -51,6 +51,28 @@ describe('fuzzy', () => {
   });
 });
 
+describe('login words', () => {
+  const entries = [
+    E('org-link:prod', 'Connections', 'Copy login link for acme-prod', { subtitle: 'The active connection', keywords: 'url frontdoor clipboard', boost: -8 }),
+    E('org-link:uat', 'Connections', 'Copy login link for acme-uat', { subtitle: 'admin@acme.example.uat · Sandbox', keywords: 'url frontdoor clipboard', boost: -10 }),
+    E('page:logs', 'Pages', 'Debug Logs', { keywords: 'page go to open' }),
+    E('action:add', 'Actions', 'Add a connection', { keywords: 'sign in log in login org new', exact: ['login', 'log in', 'sign in'] }),
+  ];
+  const first = (query: string) => rankEntries(entries, query)[0]?.entry.id;
+  it('add a connection when typed alone', () => {
+    for (const q of ['login', 'Log in', 'sign  in ', 'sign']) expect(first(q)).toBe('action:add');
+  });
+  it('leave "log" to the logs', () => {
+    expect(first('log')).toBe('page:logs');
+  });
+  it('copy the link once "link" or the org is typed too', () => {
+    expect(first('login link')).toBe('org-link:prod');
+    expect(first('link')).toBe('org-link:prod');
+    expect(first('login uat')).toBe('org-link:uat');
+    expect(first('url')).toBe('org-link:prod');
+  });
+});
+
 describe('matchEntry', () => {
   it('needs every word typed', () => {
     expect(matchEntry(ENTRIES[4], 'switch uat')).not.toBeNull();

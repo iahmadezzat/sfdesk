@@ -2,7 +2,7 @@
 // connection, an action or a saved query, then press Return. Everything it does
 // is something the app already does elsewhere, through the same store actions.
 
-import { ArrowLeftRight, Boxes, Check, Copy, Download, ExternalLink, FlaskConical, Info, Monitor, Moon, Palette as PaletteIcon, PanelLeft, Play, Plus, Radio, RefreshCw, Rocket, Search, Settings as Gear, Settings2, SquareTerminal, Sun, Upload, type LucideIcon } from 'lucide-react';
+import { ArrowLeftRight, Boxes, Check, Copy, Download, ExternalLink, FlaskConical, Info, Link, Monitor, Moon, Palette as PaletteIcon, PanelLeft, Play, Plus, Radio, RefreshCw, Rocket, Search, Settings as Gear, Settings2, SquareTerminal, Sun, Upload, type LucideIcon } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { KINDS } from '../lib/orgs';
 import { commandsShortcut, groupEntries, highlightParts, openOrgShortcut, pushRecent, rankEntries, type PaletteEntry } from '../lib/palette';
@@ -25,6 +25,8 @@ interface Entry extends PaletteEntry {
   typedOnly?: boolean;
 }
 
+/** Every connection has a login link, so for close matches they come after the one Debug Logs page and the like. */
+const LINK_BOOST = -10;
 const GROUPS = ['Pages', 'Connections', 'Actions', 'Saved'];
 const RECENT_MAX = 5;
 
@@ -82,6 +84,7 @@ export function CommandPalette({ onClose, refresh }: { onClose: () => void; refr
     if (activeOrg) {
       out.push({ id: `org-open:${activeOrg.username}`, group: 'Connections', title: `Open ${activeOrg.name} in browser`, subtitle: 'The active connection', keywords: `${activeOrg.username} salesforce web`, boost: 2, icon: icon(ExternalLink), meta: kbd(openOrgShortcut(mac)), run: () => act.openOrg(activeOrg) });
       out.push({ id: `org-setup:${activeOrg.username}`, group: 'Connections', title: `Open ${activeOrg.name} Setup`, subtitle: 'The active connection', keywords: `${activeOrg.username} salesforce web settings`, icon: icon(Settings2), run: () => act.openOrg(activeOrg, 'setup') });
+      out.push({ id: `org-link:${activeOrg.username}`, group: 'Connections', title: `Copy login link for ${activeOrg.name}`, subtitle: 'The active connection', keywords: `${activeOrg.username} url frontdoor clipboard`, boost: LINK_BOOST + 2, icon: icon(Link), run: () => act.copyLoginLink(activeOrg), typedOnly: true });
     }
     for (const o of live) {
       if (o === activeOrg) continue;
@@ -100,6 +103,7 @@ export function CommandPalette({ onClose, refresh }: { onClose: () => void; refr
       if (o === activeOrg) continue;
       out.push({ id: `org-open:${o.username}`, group: 'Connections', title: `Open ${o.name} in browser`, subtitle: orgLine(o), keywords: `${o.username} salesforce web`, boost: 2, icon: icon(ExternalLink), run: () => act.openOrg(o), typedOnly: true });
       out.push({ id: `org-setup:${o.username}`, group: 'Connections', title: `Open ${o.name} Setup`, subtitle: orgLine(o), keywords: `${o.username} salesforce web settings`, icon: icon(Settings2), run: () => act.openOrg(o, 'setup'), typedOnly: true });
+      out.push({ id: `org-link:${o.username}`, group: 'Connections', title: `Copy login link for ${o.name}`, subtitle: orgLine(o), keywords: `${o.username} url frontdoor clipboard`, boost: LINK_BOOST, icon: icon(Link), run: () => act.copyLoginLink(o), typedOnly: true });
     }
 
     // The page's own refresh first: ⌘R does the same. On Connections it's "Check all connections", below.
@@ -113,6 +117,8 @@ export function CommandPalette({ onClose, refresh }: { onClose: () => void; refr
       group: 'Actions',
       title: 'Add a connection',
       keywords: 'sign in log in login org new',
+      // Without these, "login" would find every connection's login link first.
+      exact: ['login', 'log in', 'sign in'],
       icon: icon(Plus),
       run: () => {
         act.showView('connections');
