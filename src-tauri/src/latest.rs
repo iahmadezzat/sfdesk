@@ -4,7 +4,8 @@
 //! is what sfDesk reads for a CLI from Salesforce's installer. An npm install is
 //! updated by npm, so its version comes from the npm registry. Some networks
 //! block npm but not Salesforce (seen 2026-12-22): asking npm for both would
-//! hide an update that works there.
+//! hide an update that works there. npm has the same version, so it is asked
+//! when Salesforce's site doesn't answer.
 
 use crate::install::BASE;
 use crate::net::{agent, Site, NPM, SALESFORCE};
@@ -32,11 +33,18 @@ fn manifest(os: &str, arch: &str) -> Option<String> {
     Some(format!("{BASE}sf-{os}-{arch}-buildmanifest"))
 }
 
-/// Which site to ask, and the address of the answer.
-fn source(npm: bool, os: &str, arch: &str) -> (Site, String) {
+/// Asks the site the update comes from. When that is Salesforce's and it doesn't
+/// answer, npm is asked too; if neither answers, the error is about Salesforce's,
+/// which is the one the update needs.
+fn newest(
+    npm: bool,
+    os: &str,
+    arch: &str,
+    ask: impl Fn(Site, &str) -> Result<String, SfError>,
+) -> Result<String, SfError> {
     match manifest(os, arch) {
-        Some(url) if !npm => (SALESFORCE, url),
-        _ => (NPM, NPM_LATEST.into()),
+        Some(url) if !npm => ask(SALESFORCE, &url).or_else(|e| ask(NPM, NPM_LATEST).map_err(|_| e)),
+        _ => ask(NPM, NPM_LATEST),
     }
 }
 
@@ -50,50 +58,89 @@ fn read(site: Site, text: &str) -> Result<String, SfError> {
         .ok_or_else(|| site.unreadable(FAILED, "no version in the answer".into()))
 }
 
-/// Asks for the newest version. Blocking; run off the main thread.
-pub fn version(npm: bool) -> Result<String, SfError> {
-    let (site, url) = source(npm, std::env::consts::OS, std::env::consts::ARCH);
+fn ask(site: Site, url: &str) -> Result<String, SfError> {
     let text = agent(Some(Duration::from_secs(20)))
-        .get(&url)
+        .get(url)
         .call()
         .and_then(|mut r| r.body_mut().read_to_string())
         .map_err(|e| site.failed(FAILED, &e))?;
     read(site, &text)
 }
 
+/// Asks for the newest version. Blocking; run off the main thread.
+pub fn version(npm: bool) -> Result<String, SfError> {
+    newest(npm, std::env::consts::OS, std::env::consts::ARCH, ask)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    /// The addresses asked, in order, when the sites in `down` don't answer,
+    /// and what came of it.
+    fn asked(
+        npm: bool,
+        os: &str,
+        arch: &str,
+        down: &[Site],
+    ) -> (Vec<String>, Result<String, SfError>) {
+        let urls = std::cell::RefCell::new(Vec::new());
+        let result = newest(npm, os, arch, |site, url| {
+            assert!(url.starts_with(&format!("https://{}/", site.host)), "{url}");
+            urls.borrow_mut().push(url.to_owned());
+            if down.contains(&site) {
+                Err(site.unreadable(FAILED, "down".into()))
+            } else {
+                Ok("2.162.7".into())
+            }
+        });
+        (urls.into_inner(), result)
+    }
+
     #[test]
     fn asks_where_the_update_comes_from() {
-        let (site, url) = source(false, "macos", "aarch64");
-        assert_eq!(site, SALESFORCE);
-        assert_eq!(
-            url,
-            "https://developer.salesforce.com/media/salesforce-cli/sf/channels/stable/sf-darwin-arm64-buildmanifest"
-        );
-        assert!(source(false, "windows", "x86_64")
-            .1
-            .ends_with("/sf-win32-x64-buildmanifest"));
-        assert!(source(false, "linux", "x86_64")
-            .1
-            .ends_with("/sf-linux-x64-buildmanifest"));
-        assert_eq!(source(true, "macos", "aarch64"), (NPM, NPM_LATEST.into()));
+        for (os, arch, file) in [
+            ("macos", "aarch64", "sf-darwin-arm64-buildmanifest"),
+            ("windows", "x86_64", "sf-win32-x64-buildmanifest"),
+            ("linux", "x86_64", "sf-linux-x64-buildmanifest"),
+        ] {
+            let (urls, result) = asked(false, os, arch, &[NPM]);
+            assert_eq!(
+                urls,
+                [format!(
+                    "https://developer.salesforce.com/media/salesforce-cli/sf/channels/stable/{file}"
+                )]
+            );
+            assert_eq!(result.unwrap(), "2.162.7");
+        }
+        let (urls, _) = asked(true, "macos", "aarch64", &[]);
+        assert_eq!(urls, [NPM_LATEST]);
+    }
+
+    #[test]
+    fn asks_npm_when_salesforce_does_not_answer() {
+        let (urls, result) = asked(false, "macos", "aarch64", &[SALESFORCE]);
+        assert_eq!(urls.len(), 2);
+        assert_eq!(urls[1], NPM_LATEST);
+        assert_eq!(result.unwrap(), "2.162.7");
+    }
+
+    #[test]
+    fn the_error_is_about_the_site_the_update_needs() {
+        let (_, result) = asked(false, "macos", "aarch64", &[SALESFORCE, NPM]);
+        let message = result.unwrap_err().to_string();
+        assert!(message.contains("developer.salesforce.com"), "{message}");
+        let (urls, result) = asked(true, "macos", "aarch64", &[NPM]);
+        assert_eq!(urls, [NPM_LATEST]);
+        let message = result.unwrap_err().to_string();
+        assert!(message.contains("registry.npmjs.org"), "{message}");
     }
 
     #[test]
     fn asks_npm_where_salesforce_has_no_current_version() {
         // sf-linux-arm-buildmanifest exists, but stays at an old version.
-        assert_eq!(source(false, "linux", "arm").0, NPM);
-        assert_eq!(source(false, "freebsd", "x86_64").0, NPM);
-    }
-
-    #[test]
-    fn site_names_match_the_addresses() {
-        for npm in [true, false] {
-            let (site, url) = source(npm, "macos", "aarch64");
-            assert!(url.starts_with(&format!("https://{}/", site.host)), "{url}");
+        for (os, arch) in [("linux", "arm"), ("freebsd", "x86_64")] {
+            assert_eq!(asked(false, os, arch, &[]).0, [NPM_LATEST]);
         }
     }
 

@@ -5,7 +5,7 @@ sfDesk is a desktop app for the Salesforce CLI. It has no account, no analytics 
 ## What goes over the network
 
 - **Your Salesforce orgs.** When you act (sign in, run a query, deploy, open a record and so on), sfDesk runs the official Salesforce CLI (`sf`), and the data goes between your computer and Salesforce. Salesforce's own privacy terms cover what it receives.
-- **Update checks.** Once a day sfDesk asks GitHub for the newest sfDesk and Salesforce's download site for the newest Salesforce CLI version (or the npm registry, if you installed the CLI with npm). These requests carry no information about you beyond what any web request carries, such as your IP address. You can turn them off in **Settings → General → Check for updates automatically**. The Microsoft Store copy doesn't ask GitHub, because the Store updates it.
+- **Update checks.** Once a day sfDesk asks GitHub for the newest sfDesk and Salesforce's download site for the newest Salesforce CLI version (or the npm registry, if you installed the CLI with npm or Salesforce's site doesn't answer). These requests carry no information about you beyond what any web request carries, such as your IP address. You can turn them off in **Settings → General → Check for updates automatically**. The Microsoft Store copy doesn't ask GitHub, because the Store updates it.
 - **Installing the Salesforce CLI.** If you ask sfDesk to install the CLI, it downloads Salesforce's installer from developer.salesforce.com.
 - **ApexGuru** in Code Analyzer sends the code you choose to scan to the Salesforce org you're connected to, for Salesforce to analyze. Nothing else in Code Analyzer leaves your computer.
 

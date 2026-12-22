@@ -58,7 +58,7 @@ pub const NPM: Site = Site {
 impl Site {
     /// The answer came from something in between. A firewall that blocks a site
     /// often answers in its place, with its own certificate (which the computer
-    /// doesn't trust) or its own page, so both end up here.
+    /// may not trust), a refusal or its own page, so all of those end up here.
     fn blocked(&self) -> String {
         format!(
             "This network may be blocking {}. Try another network, or ask your IT team to allow {}.",
@@ -70,7 +70,10 @@ impl Site {
     /// says what didn't happen. The technical text goes in the error's detail.
     pub fn failed(&self, what: &str, e: &ureq::Error) -> SfError {
         let detail = e.to_string();
-        let advice = if detail.contains("certificate") {
+        // Forbidden, proxy sign-in required, blocked for legal reasons, and
+        // network sign-in required: a proxy's answers more than the site's.
+        let refused = matches!(e, ureq::Error::StatusCode(403 | 407 | 451 | 511));
+        let advice = if refused || detail.contains("certificate") {
             self.blocked()
         } else {
             match e {
@@ -148,6 +151,16 @@ mod tests {
             "It didn't work. This network may be blocking npm. Try another network, or ask your IT team to allow registry.npmjs.org."
         );
         assert_eq!(detail, "io: invalid peer certificate: UnknownIssuer");
+    }
+
+    #[test]
+    fn a_refusal_reads_as_a_blocked_site() {
+        // A proxy whose certificate the computer trusts refuses with a status.
+        for code in [403, 407, 451, 511] {
+            let (message, detail) = failed(ureq::Error::StatusCode(code));
+            assert!(message.contains("may be blocking npm"), "{message}");
+            assert_eq!(detail, format!("http status: {code}"));
+        }
     }
 
     #[test]

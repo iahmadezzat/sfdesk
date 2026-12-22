@@ -345,7 +345,7 @@ export function mockBackend(): Backend {
         setTimeout(() => {
           cli = { found: true, path: 'C:\\Program Files\\sf\\bin\\sf.cmd', version: LATEST_CLI, node: '22.23.5', npmInstall: false, installer: cli.installer };
         }, 6000);
-        failNetwork("The download failed. Salesforce's download site answered with an error (403). Try again later.", 'http status: 403');
+        failNetwork("The download failed. This network may be blocking Salesforce's download site. Try another network, or ask your IT team to allow developer.salesforce.com.", 'http status: 403');
       }
       for (const [step, ms] of [[0, 300], [1, 1400], [2, 1200], [3, 1700]] as const) {
         onStep(step);
