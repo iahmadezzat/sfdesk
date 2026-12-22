@@ -1,7 +1,7 @@
 // The menu a right-click on a connection opens: on the active connection in the sidebar
 // or its rail, or on any row of the active connection picker or the Connections page. It
-// opens the org in the browser (home, Setup or a private window), copies its username,
-// shows its details and changes the active connection.
+// opens the org in the browser (home, Setup or a private window), copies its login link or
+// username, shows its details and changes the active connection.
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -89,6 +89,7 @@ export function ConnectionMenu({ org, x, y, onClose, from = 'card' }: { org: Org
     { label: 'Open Setup', disabled: expired, run: () => open('setup') },
     { label: 'Open in a private window', disabled: expired, run: () => open(undefined, true) },
     'separator',
+    { label: 'Copy login link', disabled: expired, run: () => act.copyLoginLink(org) },
     { label: 'Copy username', run: () => copy(org.username, 'the username') },
     {
       label: 'Connection details',

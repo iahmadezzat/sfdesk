@@ -30,7 +30,7 @@ import { mockBuildList, mockBuildReport, mockInstallReport, mockPackageList, moc
 import { MOCK_HOME, MOCK_PROJECT, mockProject, mockRules, mockManyResults, mockRunResults, mockSource as mockAnalyzerSource } from './mock-analyzer';
 import { MOCK_CONTACTS, MOCK_PICKED, mockAbort, mockCheck, mockCloseFile, mockFinishExport, mockJob, mockOpenFile, mockResults, mockStartExport, mockStartImport } from './mock-dataio';
 import { mockCancelDeploy, mockCancelSeeded, mockCompare, mockCompareClose, mockCompareFile, mockDeployStatus, mockHistory, mockInventory, mockManifestList, mockManifestRead, mockMembers, mockQuickDeploy, mockRetrieve, mockSourceRead, mockSourceSave, mockStartDeploy, mockTestFailuresSince, mockTypes } from './mock-deploy';
-import { DAY, openCommand, type RawOrg } from './orgs';
+import { DAY, linkCommand, openCommand, type RawOrg } from './orgs';
 import { oneLine, parseSelect } from './soql';
 import type { ImportItem } from './transfer';
 import { DEFAULT_SETTINGS, type CliInfo, type Ran, type SfError, type Settings } from './types';
@@ -373,6 +373,15 @@ export function mockBackend(): Backend {
       const cmd = page === 'record' ? `sf org open --target-org ${target} --path /${recordId ?? fail('Pick a record to open.')}${privateWindow ? ' --private' : ''}` : openCommand(target, page, privateWindow);
       touch(o);
       return ran(`${cmd} --json`, 1200, { orgId: o.orgId, username: o.username });
+    },
+    async orgCopyLink(target, page) {
+      needCli();
+      const o = find(target);
+      const r = await ran(`${linkCommand(target, page)} --json`, 1200, { orgId: o.orgId, username: o.username, once: true });
+      touch(o);
+      // A made-up link. The browser may refuse the clipboard this long after the click; the app's core isn't bound by that.
+      await navigator.clipboard?.writeText('https://example.my.salesforce.com/secur/frontdoor.jsp?otp=sample').catch(() => {});
+      return r;
     },
     async orgLoginWeb(instanceUrl, alias, setDefault, stopWaiting = false) {
       needCli();

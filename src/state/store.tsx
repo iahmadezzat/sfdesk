@@ -4,7 +4,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { getBackend, type Backend, type SaveKind } from '../lib/backend';
 import { linkOf, parseSandboxes, type SandboxLinks } from '../lib/families';
-import { mergeKnownStatus, nameList, normalizeOrgs, openCommand, plural, recentAfterSwitch, recentAfterUse, removableAlias, slug, startPage, STATUS, statusFromDisplay, type FilterKey, type OpenPage } from '../lib/orgs';
+import { linkCommand, mergeKnownStatus, nameList, normalizeOrgs, openCommand, plural, recentAfterSwitch, recentAfterUse, removableAlias, slug, startPage, STATUS, statusFromDisplay, type FilterKey, type OpenPage } from '../lib/orgs';
 import { shellArg } from '../lib/shell';
 import { oneLine, type Cell, type ObjectInfo } from '../lib/soql';
 import { exportable, importRows, MAX_FILE, passwordProblem, toTransfer, transferName, type Exported, type ImportRow } from '../lib/transfer';
@@ -255,6 +255,7 @@ export const restBase = data;
 
 export const cmd = {
   open: (o: Org, page: OpenPage = startPage(o), priv = false) => openCommand(o.target, page, priv),
+  loginLink: (o: Org) => linkCommand(o.target, startPage(o)),
   login: (url: string, alias: string | null, setDefault = false) =>
     `sf org login web --instance-url ${url}${alias ? ` --alias ${alias}` : ''}${setDefault ? ' --set-default' : ''}`,
   logout: (o: Org) => `sf org logout --target-org ${shellArg(o.target)} --no-prompt`,
@@ -345,6 +346,8 @@ export interface Actions {
   /** Reads the connection list again without status checks, after something added or removed an org. */
   reloadOrgs(): Promise<void>;
   openOrg(o: Org, page?: OpenPage, priv?: boolean): void;
+  /** Copies a link that signs in to the org, for another browser or profile. The window never sees the link. */
+  copyLoginLink(o: Org): void;
   setActive(username: string): void;
   checkOne(o: Org): void;
   /** With stopWaiting, an earlier sign-in still waiting on the port is stopped first. */
@@ -721,6 +724,22 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         } catch (e) {
           failed(line, e);
           toast(`Couldn't open ${o.name}: ${errorText(e)}`, 'error');
+        }
+      },
+
+      async copyLoginLink(o) {
+        const line = cmd.loginLink(o);
+        started(line);
+        toast(`Getting a login link for ${o.name}`);
+        try {
+          const r = await b().orgCopyLink(o.target, startPage(o));
+          record(r);
+          touch(o.username, true);
+          const once = (r.result as { once?: boolean } | null)?.once;
+          toast(`Copied a login link for ${o.name}. It ${once ? 'works once and ' : ''}signs in as you.`);
+        } catch (e) {
+          failed(line, e);
+          toast(`Couldn't copy a login link for ${o.name}: ${errorText(e)}`, 'error');
         }
       },
 

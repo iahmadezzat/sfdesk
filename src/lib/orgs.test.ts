@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canSignInAgain, connectionStatus, mergeKnownStatus, nameBreaks, nameList, noticeName, normalizeOrgs, openCommand, pickerGroups, relTime, recentAfterSwitch, recentAfterUse, recentOrgs, removableAlias, slug, sortOrgs, startPage, targetFits, DAY } from './orgs';
+import { canSignInAgain, connectionStatus, linkCommand, mergeKnownStatus, nameBreaks, nameList, noticeName, normalizeOrgs, openCommand, pickerGroups, relTime, recentAfterSwitch, recentAfterUse, recentOrgs, removableAlias, slug, sortOrgs, startPage, targetFits, DAY } from './orgs';
 import type { Org } from './types';
 
 const NOW = new Date(2026, 10, 30, 12, 0, 0).getTime(); // Nov 30, 2026, local time
@@ -334,6 +334,14 @@ describe('openCommand', () => {
   it('quotes a connection name with a space, so a pasted copy still works', () => {
     expect(openCommand('MMHD XP')).toBe('sf org open --target-org "MMHD XP"');
     expect(openCommand('MMHD XP', 'home')).toBe('sf org open --target-org "MMHD XP" --path lightning/page/home');
+  });
+});
+
+describe('linkCommand', () => {
+  it('asks for the link to the page the org would open on', () => {
+    expect(linkCommand('dev')).toBe('sf org open --target-org dev --url-only');
+    expect(linkCommand('dev', startPage({ kind: 'scratch' }))).toBe('sf org open --target-org dev --path lightning/page/home --url-only');
+    expect(linkCommand('MMHD XP')).toBe('sf org open --target-org "MMHD XP" --url-only');
   });
 });
 

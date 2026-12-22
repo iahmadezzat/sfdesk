@@ -460,3 +460,8 @@ export function openCommand(target: string, page: OpenPage = 'landing', priv = f
   const path = OPEN_PATH[page];
   return `sf org open --target-org ${shellArg(target)}${path ? ` --path ${path}` : ''}${priv ? ' --private' : ''}`;
 }
+
+/** The command shown for copying a connection's login link: the same page, without opening it. */
+export function linkCommand(target: string, page: OpenPage = 'landing'): string {
+  return `${openCommand(target, page)} --url-only`;
+}

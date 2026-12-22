@@ -387,6 +387,59 @@ pub async fn org_open(
     s.run(&a, QUICK).await
 }
 
+/// Copies an org's login link, the one `sf org open --url-only` makes. `page` is
+/// one `org_open` takes, except "record". The link signs in whoever opens it, so
+/// it goes from here to the clipboard and the window never sees it: the result
+/// only says whose link it is, and whether it works once (`once`).
+#[tauri::command]
+pub async fn org_copy_link(state: State<'_, AppState>, target: String, page: String) -> R<Ran> {
+    let a = link_args(&sf::check_target(&target)?, &page)?;
+    let s = get_sf(&state).await?;
+    let run = s.run_raw(&a, QUICK).await?;
+    if !run.ok {
+        return Err(run.error());
+    }
+    let (link, result) = login_link(run.json)?;
+    crate::clipboard::copy_secret(link).await?;
+    Ok(Ran {
+        command: sf::display_command("sf", &a),
+        ms: run.ms,
+        result,
+    })
+}
+
+fn link_args(target: &str, page: &str) -> R<Vec<String>> {
+    let mut a = args(&["org", "open", "--target-org", target]);
+    if let Some(path) = open_path(page, None)? {
+        a.extend(["--path".to_string(), path]);
+    }
+    a.extend(args(&["--url-only", "--json"]));
+    Ok(a)
+}
+
+/// The link in sf's answer, and what the window may know about it. Current
+/// versions of sf ask Salesforce for a link that works once (it carries an
+/// `otp`); older ones put the session itself in it (`sid`), which works until
+/// the session ends.
+fn login_link(json: Option<Value>) -> R<(String, Value)> {
+    let link = json
+        .as_ref()
+        .and_then(|v| v.pointer("/result/url"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|u| u.starts_with("https://") && !u.contains(char::is_whitespace))
+        .ok_or_else(|| SfError::Invalid("The Salesforce CLI didn't return a link.".into()))?
+        .to_owned();
+    let once = link
+        .split_once('?')
+        .is_some_and(|(_, query)| query.split('&').any(|p| p.starts_with("otp=")));
+    let mut result = sf::result_of(json, sf::Output::Org);
+    if let Some(map) = result.as_object_mut() {
+        map.insert("once".into(), Value::Bool(once));
+    }
+    Ok((link, result))
+}
+
 /// Browser sign-in. The CLI opens the default browser and waits for the person.
 /// With `stop_waiting`, an earlier sf sign-in still waiting on the port is
 /// stopped first (the person chose to, after a "port taken" error).
@@ -1464,6 +1517,50 @@ mod tests {
         assert!(open_path("record", Some("0015j00000ABCD?EAG")).is_err());
         assert!(open_path("record", Some("000000000000000AAA")).is_err());
         assert!(open_path("lightning/page/home", None).is_err());
+    }
+
+    #[test]
+    fn asks_sf_for_the_link_only() {
+        assert_eq!(
+            link_args("acme-uat", "landing").unwrap().join(" "),
+            "org open --target-org acme-uat --url-only --json"
+        );
+        assert_eq!(
+            link_args("acme-qa", "home").unwrap().join(" "),
+            "org open --target-org acme-qa --path lightning/page/home --url-only --json"
+        );
+        assert!(link_args("acme-uat", "record").is_err());
+        assert!(link_args("acme-uat", "servlet/servlet.su").is_err());
+    }
+
+    #[test]
+    fn keeps_the_login_link_from_the_window() {
+        let answer = |url: &str| {
+            Some(serde_json::json!({
+                "status": 0,
+                "result": {"orgId": "00D5j00000A1cmEEAR", "url": url, "username": "u@acme.com"},
+                "warnings": ["This command will expose sensitive information"]
+            }))
+        };
+        let once = "https://acme.my.salesforce.com/secur/frontdoor.jsp?otp=abc&cshc=x";
+        let (link, result) = login_link(answer(once)).unwrap();
+        assert_eq!(link, once);
+        assert_eq!(
+            result,
+            serde_json::json!({"orgId": "00D5j00000A1cmEEAR", "username": "u@acme.com", "once": true})
+        );
+
+        // A link from an older sf holds the session, so it works more than once.
+        let session = "https://acme.my.salesforce.com/secur/frontdoor.jsp?sid=00D!otp=";
+        let (link, result) = login_link(answer(session)).unwrap();
+        assert_eq!(link, session);
+        assert_eq!(result["once"], false);
+        assert!(!result.to_string().contains("frontdoor"));
+
+        assert!(login_link(answer("")).is_err());
+        assert!(login_link(answer("file:///etc/hosts")).is_err());
+        assert!(login_link(Some(serde_json::json!({"status": 0}))).is_err());
+        assert!(login_link(None).is_err());
     }
 
     #[test]

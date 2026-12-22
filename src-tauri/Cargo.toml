@@ -43,6 +43,8 @@ encoding_rs = "0.8"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 # Zipped backups. The same zip rust_xlsxwriter already builds, with the same features.
 zip = { version = "9", default-features = false, features = ["deflate"] }
+# Copying an org's login link without it passing through the window. Text only.
+arboard = { version = "3.7", default-features = false }
 
 [target.'cfg(unix)'.dependencies]
 # Stopping a cancelled sf run's whole process group (killpg).
