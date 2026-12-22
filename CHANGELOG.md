@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.3.0](https://github.com/iahmadezzat/sfdesk/compare/v1.2.0...v1.3.0) (2026-12-22)
+
+
+### Features
+
+* right-click a connection for its menu, and hide the webview's Reload menu ([#66](https://github.com/iahmadezzat/sfdesk/issues/66)) ([05e1262](https://github.com/iahmadezzat/sfdesk/commit/05e12622757e0c8450bc4f57630ec7ff996848d9))
+* show failed tests while a deploy or validation runs ([#61](https://github.com/iahmadezzat/sfdesk/issues/61)) ([d8fe3d1](https://github.com/iahmadezzat/sfdesk/commit/d8fe3d16e5d4154d2a3e0c217492ab101c1e900d))
+* show your three most recent connections first in the connection picker ([#67](https://github.com/iahmadezzat/sfdesk/issues/67)) ([5bcee73](https://github.com/iahmadezzat/sfdesk/commit/5bcee73743f4c5f523d8e8edeb4299abab00821f))
+
+
+### Bug Fixes
+
+* open and remove connections named by their org URL ([#63](https://github.com/iahmadezzat/sfdesk/issues/63)) ([cb07513](https://github.com/iahmadezzat/sfdesk/commit/cb07513b23182aac8da67d0f01f5c823b8dcddae))
+
 ## [1.2.0](https://github.com/iahmadezzat/sfdesk/compare/v1.1.0...v1.2.0) (2026-12-17)
 
 
