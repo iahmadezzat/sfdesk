@@ -16,12 +16,19 @@ export function typesCharacter(e: Keys, mac: boolean): boolean {
   return [...e.key.trim()].length === 1;
 }
 
-/** Whether a key press starts the page's search: not from a text field, nor with a dialog or menu open over the page. */
-export function startsSearch(e: Keys & { target: unknown }, mac: boolean, doc: { querySelector(selector: string): unknown } = document): boolean {
+/**
+ * Whether a key press starts the page's search: not from a text field, nor with a dialog
+ * or menu open over the page. `clicked` is the drop-down last pressed with the mouse.
+ */
+export function startsSearch(e: Keys & { target: unknown }, mac: boolean, clicked: unknown = null, doc: { querySelector(selector: string): unknown } = document): boolean {
   if (e.defaultPrevented || !typesCharacter(e, mac)) return false;
-  // A closed drop-down counts too: it keeps the focus after a choice, where typing would
-  // change that choice. An open one keeps its keys, as they never reach the page.
   const el = e.target as Partial<HTMLInputElement> | null;
-  if (el?.tagName && isTextField({ tagName: el.tagName, type: el.type, disabled: el.disabled })) return false;
+  if (el?.tagName) {
+    if (isTextField({ tagName: el.tagName, type: el.type, disabled: el.disabled })) return false;
+    // Letters pick an option in a drop-down reached with Tab. One chosen from with the mouse
+    // keeps the focus on Windows, where typing would change that choice, so there they search.
+    // (An open list keeps its keys either way: they never reach the page.)
+    if (el.tagName.toUpperCase() === 'SELECT' && el !== clicked) return false;
+  }
   return !doc.querySelector('[aria-modal="true"], [role="menu"]');
 }

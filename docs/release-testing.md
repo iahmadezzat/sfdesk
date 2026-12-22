@@ -287,9 +287,10 @@ Needs two published releases, N and N+1.
   Stop one halfway: what was written stays and the log says so. Restoring into
   a production org shows the production warning first.
 - [ ] Connections: with nothing clicked, and again after clicking a row, ticking a
-  checkbox and choosing a grouping, typing goes to the search box and replaces
-  the last search. Space still ticks a focused checkbox, and typing in a
-  connection's details, a dialog, the connection picker or ⌘K stays there.
+  checkbox and choosing a grouping with the mouse, typing goes to the search box
+  and replaces the last search. Space still ticks a focused checkbox, letters
+  still pick an option in a drop-down reached with Tab, and typing in a text
+  field, a dialog, the connection picker or ⌘K stays there.
 - [ ] Settings: hiding Packages removes it from the sidebar and ⌘K, and the page
   shortcuts still match the sidebar. Hiding pools removes Pools and the "In pool"
   label from Connections.

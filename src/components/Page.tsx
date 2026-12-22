@@ -523,15 +523,24 @@ export function useTypeToSearch(on: boolean, inputRef: RefObject<HTMLInputElemen
   const listen = on && !s.pop && !s.dialog;
   useEffect(() => {
     if (!listen) return;
+    let clicked: Element | null = null;
+    const onDown = (e: MouseEvent) => {
+      clicked = e.target instanceof Element ? e.target.closest('select') : null;
+    };
     const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Tab') clicked = null;
       const el = inputRef.current;
-      if (!el || !startsSearch(e, mac)) return;
+      if (!el || !startsSearch(e, mac, clicked)) return;
       // No preventDefault: the key is typed into whatever has the focus after this.
       el.focus();
       el.select();
     };
+    window.addEventListener('mousedown', onDown, true);
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('mousedown', onDown, true);
+      window.removeEventListener('keydown', onKey);
+    };
   }, [listen, mac, inputRef]);
 }
 
