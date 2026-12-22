@@ -226,6 +226,17 @@ export function AppIcon({ size = 26, style }: { size?: number; style?: CSSProper
   return <img src={icon.src} width={size} height={size} alt="" aria-hidden draggable={false} style={{ flex: '0 0 auto', display: 'block', ...style }} />;
 }
 
+/** The technical text behind an error, folded away until someone asks for it. */
+export function ErrorDetails({ children }: { children: ReactNode }) {
+  const { t } = useUi();
+  return (
+    <details style={{ marginTop: 2, fontSize: 12, color: t.text2 }}>
+      <summary style={{ cursor: 'pointer' }}>Details</summary>
+      <span style={{ overflowWrap: 'anywhere', userSelect: 'text', WebkitUserSelect: 'text' }}>{children}</span>
+    </details>
+  );
+}
+
 export function CmdLine({ children, label = 'Runs' }: { children: ReactNode; label?: string | null }) {
   const { t } = useUi();
   return (

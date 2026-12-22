@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canStopSignIn, errorText, type SfError } from './types';
+import { canStopSignIn, errorDetail, errorText, type SfError } from './types';
 
 const busy = (signIn: boolean | null): SfError => ({
   kind: 'portBusy',
@@ -23,5 +23,20 @@ describe('canStopSignIn', () => {
 
   it('keeps the message from the core', () => {
     expect(errorText(busy(true))).toBe('Port 1717 is taken.');
+  });
+});
+
+describe('errorDetail', () => {
+  const blocked: SfError = { kind: 'network', message: "Couldn't check for a new version. This network may be blocking npm.", name: null, detail: 'io: invalid peer certificate: UnknownIssuer' };
+
+  it('keeps the technical text apart from the message', () => {
+    expect(errorDetail(blocked)).toBe('io: invalid peer certificate: UnknownIssuer');
+    expect(errorText(blocked)).not.toContain('certificate');
+  });
+
+  it('is nothing for other errors', () => {
+    expect(errorDetail(busy(true))).toBeUndefined();
+    expect(errorDetail(new Error('x'))).toBeUndefined();
+    expect(errorDetail(null)).toBeUndefined();
   });
 });

@@ -56,9 +56,11 @@ export interface Ran {
 
 /** How a failed command comes back from the backend. */
 export interface SfError {
-  kind: 'notFound' | 'invalid' | 'command' | 'timeout' | 'cancelled' | 'io' | 'production' | 'portBusy';
+  kind: 'notFound' | 'invalid' | 'command' | 'network' | 'timeout' | 'cancelled' | 'io' | 'production' | 'portBusy';
   message: string;
   name: string | null;
+  /** Set when kind is 'network': the technical text behind the message, for whoever helps out. */
+  detail?: string;
   /** Set when kind is 'production': Apex was about to run on a production org, or one sfDesk couldn't check. */
   production?: ProductionOrg;
   /** Set when kind is 'portBusy': the port browser sign-ins wait on (1717) is taken. */
@@ -181,4 +183,9 @@ export function errorText(e: unknown): string {
   if (e instanceof Error) return e.message;
   if (typeof e === 'string') return e;
   return 'Something went wrong.';
+}
+
+/** The technical text behind a message, when the core kept it apart. */
+export function errorDetail(e: unknown): string | undefined {
+  return isSfError(e) ? e.detail || undefined : undefined;
 }

@@ -412,7 +412,7 @@ sfDesk is a thin, friendly layer over the official [Salesforce CLI](https://deve
 - **Only a fixed list of commands can run.** The window can't ask for arbitrary commands; every button maps to one named action, and every value (aliases, usernames, sign-in addresses, object names, queries, scripts) is checked first. Commands run directly, never through a shell.
 - **Sign-in happens in your browser**, on Salesforce's own page.
 - **Sign-ins leave the Salesforce CLI only when you ask.** An export with sign-ins is locked with your password (Argon2id and XChaCha20-Poly1305), and nothing in it, not even the usernames, can be read without it. sfDesk never keeps the password.
-- **Nothing is sent anywhere else.** The only network calls sfDesk makes itself are the update checks (GitHub for sfDesk, the npm registry for the CLI version, and Salesforce's download site when you choose to install the CLI).
+- **Nothing is sent anywhere else.** The only network calls sfDesk makes itself are the update checks (GitHub for sfDesk, and Salesforce's download site for the CLI version, or the npm registry if you installed the CLI with npm or that site doesn't answer) and the CLI installer from Salesforce's download site when you choose to install the CLI.
 
 See [SECURITY.md](SECURITY.md) for details and how to report a problem.
 
@@ -449,7 +449,7 @@ sfDesk stores no passwords or tokens: the Salesforce CLI keeps your sign-ins, as
 
 ### Does it send my data anywhere?
 
-No. Your data goes between your computer and Salesforce, through the CLI. The only other requests sfDesk makes are update checks (GitHub and the npm registry) and, when you ask for it, downloading the CLI installer.
+No. Your data goes between your computer and Salesforce, through the CLI. The only other requests sfDesk makes are update checks (GitHub for sfDesk, and Salesforce's download site or the npm registry for the CLI) and, when you ask for it, downloading the CLI installer.
 
 ### How is it different from Workbench, Salesforce Inspector or the VS Code extensions?
 
@@ -639,7 +639,7 @@ The macOS app is signed with an Apple Developer ID certificate and notarized by 
 
 Only installers built by this repository's [release workflow](.github/workflows/release.yml) on GitHub-hosted runners, from this repository's own source code, get signed, and a maintainer approves every Windows signing request by hand. Changes from other contributors are reviewed before they're merged.
 
-**Privacy.** sfDesk doesn't send information to any other networked system unless you ask it to. Your org data goes between your computer and Salesforce, through the Salesforce CLI, when you act. The one thing it does on its own is a daily update check that asks GitHub for the newest sfDesk and the npm registry for the newest Salesforce CLI version. You can turn it off in **Settings → General → Check for updates automatically**. [PRIVACY.md](PRIVACY.md) has the full privacy policy, and [SECURITY.md](SECURITY.md) explains how sign-ins are handled.
+**Privacy.** sfDesk doesn't send information to any other networked system unless you ask it to. Your org data goes between your computer and Salesforce, through the Salesforce CLI, when you act. The one thing it does on its own is a daily update check that asks GitHub for the newest sfDesk and Salesforce's download site for the newest Salesforce CLI version (or the npm registry, if you installed the CLI with npm or that site doesn't answer). You can turn it off in **Settings → General → Check for updates automatically**. [PRIVACY.md](PRIVACY.md) has the full privacy policy, and [SECURITY.md](SECURITY.md) explains how sign-ins are handled.
 
 ## Contributing
 

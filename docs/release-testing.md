@@ -93,6 +93,9 @@ machine, for the first-run steps.
 - [ ] On a network that inspects HTTPS (company proxy, VPN or antivirus web
       protection, with its certificate trusted by the computer), the check still
       finds the CLI version instead of "invalid peer certificate: UnknownIssuer".
+- [ ] On a network that blocks npm: with the CLI from Salesforce's installer, the
+      check still finds the version and Update works. With an npm install, it says
+      the network may be blocking npm, with the technical text under Details.
 
 ### 4. Updating sfDesk
 

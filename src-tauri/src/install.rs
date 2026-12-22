@@ -4,7 +4,8 @@ use crate::sf::SfError;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-const BASE: &str = "https://developer.salesforce.com/media/salesforce-cli/sf/channels/stable/";
+/// Where Salesforce publishes its installers and the newest version of the CLI.
+pub const BASE: &str = "https://developer.salesforce.com/media/salesforce-cli/sf/channels/stable/";
 
 /// The installer file for this computer, or None where there is no installer (Linux).
 pub fn installer_file() -> Option<&'static str> {
@@ -30,7 +31,7 @@ pub fn download() -> Result<PathBuf, SfError> {
     let mut resp = crate::net::agent(None)
         .get(&format!("{BASE}{file}"))
         .call()
-        .map_err(|e| SfError::Invalid(format!("Download failed: {}.", crate::net::why(&e))))?;
+        .map_err(|e| crate::net::SALESFORCE.failed("The download failed.", &e))?;
     let mut reader = resp
         .body_mut()
         .with_config()
