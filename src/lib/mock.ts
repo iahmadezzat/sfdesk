@@ -110,6 +110,8 @@ export function mockBackend(): Backend {
     ...DEFAULT_SETTINGS,
     // ?active=acme-full starts with that connection active (by alias or username).
     activeUsername: orgs.length ? (orgs.find((o) => o.alias === p.get('active') || o.username === p.get('active'))?.username ?? 'admin@acme.example') : null,
+    // Earlier picks, so the picker has recent connections to show.
+    recentConnections: ['admin@acme.example.uat', 'test-x7ak2lqm@example.com', 'devhub@acme.example'],
     theme: (p.get('theme') as Settings['theme']) || DEFAULT_SETTINGS.theme,
     accent: (p.get('accent') as Settings['accent']) || DEFAULT_SETTINGS.accent,
     showCommands: p.get('cmds') === '1',

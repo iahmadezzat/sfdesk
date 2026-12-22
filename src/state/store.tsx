@@ -4,7 +4,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { getBackend, type Backend, type SaveKind } from '../lib/backend';
 import { linkOf, parseSandboxes, type SandboxLinks } from '../lib/families';
-import { mergeKnownStatus, nameList, normalizeOrgs, openCommand, plural, removableAlias, slug, startPage, STATUS, statusFromDisplay, type FilterKey, type OpenPage } from '../lib/orgs';
+import { mergeKnownStatus, nameList, normalizeOrgs, openCommand, plural, recentAfterSwitch, recentAfterUse, removableAlias, slug, startPage, STATUS, statusFromDisplay, type FilterKey, type OpenPage } from '../lib/orgs';
 import { shellArg } from '../lib/shell';
 import { oneLine, type Cell, type ObjectInfo } from '../lib/soql';
 import { exportable, importRows, MAX_FILE, passwordProblem, toTransfer, transferName, type Exported, type ImportRow } from '../lib/transfer';
@@ -530,7 +530,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         .catch((e) => toast(`Couldn't save settings: ${errorText(e)}`, 'error'));
     };
 
-    const patchSettings = (patch: Partial<Settings>) => saveSettings({ ...ref.current.settings, ...patch });
+    const patchSettings = (patch: Partial<Settings>) => {
+      const was = ref.current.settings;
+      const next = { ...was, ...patch };
+      // Every way a connection becomes the active one comes through here.
+      if (next.activeUsername && next.activeUsername !== was.activeUsername) {
+        next.recentConnections = recentAfterSwitch(next.recentConnections, was.activeUsername, next.activeUsername);
+      }
+      saveSettings(next);
+    };
 
     /** Loads the org list. A quick pass first (no status checks), then a full one. */
     const loadOrgs = async (checkStatus: boolean) => {
@@ -568,8 +576,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       }
     };
 
-    const touch = (username: string) => {
-      patchSettings({ lastUsed: { ...ref.current.settings.lastUsed, [username]: now() } });
+    /** Notes that sfDesk just used a connection. `opened` puts it with the recent ones too. */
+    const touch = (username: string, opened = false) => {
+      const { lastUsed, recentConnections } = ref.current.settings;
+      patchSettings({ lastUsed: { ...lastUsed, [username]: now() }, ...(opened ? { recentConnections: recentAfterUse(recentConnections, username) } : {}) });
       set((p) => ({ orgs: p.orgs.map((o) => (o.username === username ? { ...o, lastUsedMs: now() } : o)) }));
     };
 
@@ -703,7 +713,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         toast(where ? `Opening ${where} in ${o.name}` : priv ? `Opening ${o.name} in a private window` : `Opening ${o.name} in your browser`);
         try {
           record(await b().orgOpen(o.target, page, priv));
-          touch(o.username);
+          touch(o.username, true);
         } catch (e) {
           failed(line, e);
           toast(`Couldn't open ${o.name}: ${errorText(e)}`, 'error');
