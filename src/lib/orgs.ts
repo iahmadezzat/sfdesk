@@ -1,7 +1,7 @@
 // Turns `sf org list --all --json` output into the rows sfDesk shows.
 // Pure functions only, so they are easy to test.
 
-import { rankEntries } from './palette';
+import { groupEntries, pushRecent, rankEntries } from './palette';
 import { shellArg } from './shell';
 import type { Kind, Org, Settings, StatusKey } from './types';
 
@@ -369,22 +369,64 @@ export function statusFromDisplay(result: unknown): { status: StatusKey; label?:
   return connectionStatus(r.connectedStatus ?? (r.status && /active/i.test(r.status) ? 'Connected' : r.status));
 }
 
+/** How many recent connections the picker starts with. */
+const RECENT_SHOWN = 3;
+/** With fewer connections than this the whole list shows at once, so it needs no shortcut to the recent ones. */
+const RECENT_FROM = 6;
+/** How many are remembered: more than show, as some may be signed out or expired by then. */
+const RECENT_KEPT = 12;
+
+/** A connection in the picker, with the letters of its name that matched. */
+export interface PickerRow {
+  org: Org;
+  hits: number[];
+}
+
 /**
  * The connections that match what was typed in the connection picker, best first,
  * with the letters of the name that matched. It matches like ⌘K: the name, or
  * its letters in order ("apt" finds "ApexphiTest"), or the username, type and
- * status as whole words. Nothing typed keeps every connection in its order.
+ * status as whole words. Nothing typed keeps every connection in its order, with
+ * the `recent` ones (usernames, newest first) before the rest, in a group of their own.
  */
-export function searchOrgs(orgs: readonly Org[], query: string): { org: Org; hits: number[] }[] {
+export function pickerGroups(orgs: readonly Org[], query: string, recent: readonly string[] = []): { title: string; rows: PickerRow[] }[] {
   const entries = orgs.map((org) => ({
     id: org.username,
-    group: '',
+    group: 'Other connections',
     title: org.name,
     subtitle: org.alias ? org.username : undefined,
     keywords: `${KINDS[org.kind].label} ${org.statusLabel} ${org.sub}`,
     org,
   }));
-  return rankEntries(entries, query).map((r) => ({ org: r.entry.org, hits: r.hits }));
+  return groupEntries(rankEntries(entries, query), [], query, recent, RECENT_SHOWN).map((g) => ({
+    title: g.group,
+    rows: g.items.map((r) => ({ org: r.entry.org, hits: r.hits })),
+  }));
+}
+
+/**
+ * The remembered recent connections after `username` becomes the active one. The one
+ * it replaces comes right behind it, also the first time, when nothing is remembered.
+ */
+export function recentAfterSwitch(recent: readonly string[], from: string | null, username: string): string[] {
+  return recentAfterUse(from ? recentAfterUse(recent, from) : recent, username);
+}
+
+/** The remembered recent connections after `username` was opened. */
+export function recentAfterUse(recent: readonly string[], username: string): string[] {
+  return pushRecent(recent, username, RECENT_KEPT);
+}
+
+/**
+ * The connections to go back to, newest first: the last ones made active or opened in
+ * the browser, then the last ones sfDesk used in any other way. The active connection
+ * isn't one of them, and neither is an expired scratch org, which can't be picked.
+ */
+export function recentOrgs(orgs: readonly Org[], settings: Pick<Settings, 'activeUsername' | 'lastUsed' | 'recentConnections'>): string[] {
+  if (orgs.length < RECENT_FROM) return [];
+  const usable = new Set(orgs.filter((o) => o.status !== 'expired' && o.username !== settings.activeUsername).map((o) => o.username));
+  const used = Object.keys(settings.lastUsed).sort((a, b) => settings.lastUsed[b] - settings.lastUsed[a]);
+  return [...new Set([...settings.recentConnections, ...used])].filter((u) => usable.has(u)).slice(0, RECENT_SHOWN);
 }
 
 /** Pages `sf org open` goes to for a connection. */

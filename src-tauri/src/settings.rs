@@ -24,6 +24,8 @@ pub struct Settings {
     pub sf_path: Option<String>,
     /// When sfDesk last used each org (milliseconds since 1970), by username.
     pub last_used: BTreeMap<String, i64>,
+    /// Connections made active or opened in the browser, newest first, by username.
+    pub recent_connections: Vec<String>,
     /// How Connections groups the list: "type", "org" (each production org with its
     /// sandboxes and scratch orgs) or "none". Files from before it hold `groupByType`.
     pub group_by: Option<String>,
@@ -79,6 +81,7 @@ impl Default for Settings {
             categories: BTreeMap::new(),
             sf_path: None,
             last_used: BTreeMap::new(),
+            recent_connections: Vec::new(),
             group_by: None,
             group_by_type: true,
             org_families: BTreeMap::new(),
@@ -184,6 +187,9 @@ impl Settings {
         if self.org_families.len() > 500 {
             self.org_families = self.org_families.into_iter().take(500).collect();
         }
+        self.recent_connections
+            .retain(|u| crate::sf::check_target(u).is_ok());
+        self.recent_connections.truncate(50);
         if !REMINDER_DAYS.contains(&self.expiry_reminder_days) {
             self.expiry_reminder_days = 3;
         }
@@ -283,6 +289,19 @@ mod tests {
             s.org_families.keys().collect::<Vec<_>>(),
             vec!["admin@acme.com.uat", "solo@acme.com.qa"]
         );
+    }
+
+    #[test]
+    fn keeps_recent_connections_in_order() {
+        let mut s: Settings =
+            serde_json::from_str("{\"recentConnections\":[\"b@x.y\",\"--bad\",\"a@x.y\"]}")
+                .unwrap();
+        s = s.sanitized();
+        assert_eq!(s.recent_connections, vec!["b@x.y", "a@x.y"]);
+        let old: Settings = serde_json::from_str("{}").unwrap();
+        assert!(old.sanitized().recent_connections.is_empty());
+        s.recent_connections = (0..80).map(|i| format!("u{i}@x.y")).collect();
+        assert_eq!(s.sanitized().recent_connections.len(), 50);
     }
 
     #[test]

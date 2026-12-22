@@ -1,6 +1,6 @@
 import { Check, ChevronDown, ChevronUp, CircleAlert, Copy, ExternalLink, KeyRound, Search, SquareTerminal, Trash2, Upload, X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { canSignInAgain, KINDS, relTime, searchOrgs } from '../lib/orgs';
+import { canSignInAgain, KINDS, pickerGroups, recentOrgs, relTime, type PickerRow } from '../lib/orgs';
 import { commandsShortcut, highlightParts, openPickedShortcut } from '../lib/palette';
 import { useStore } from '../state/store';
 import { ACCENTS, type AccentKey } from '../theme/tokens';
@@ -244,7 +244,7 @@ export function ActivePicker({ top, left }: { top: number; left: number }) {
 }
 
 /**
- * The connections to pick from. The search box has the focus as soon as it opens,
+ * The connections to pick from, the recent ones first. The search box has the focus as soon as it opens,
  * so typing narrows the list, ↑ and ↓ move, Return picks and Escape clears the
  * search, then closes. Command-Return (Ctrl+Return) opens the highlighted org in the
  * browser without switching to it, as does the ↗ that shows on a row under the pointer.
@@ -255,14 +255,20 @@ function PickerList({ top, left }: { top: number; left: number }) {
   const { s, act } = useStore();
   const { t, a, dark, mac } = useUi();
   const [query, setQuery] = useState('');
-  const shown = useMemo(() => searchOrgs(s.orgs, query), [s.orgs, query]);
+  // Kept as they were when the picker opened, so the rows stay put under the pointer.
+  const [recent] = useState(() => recentOrgs(s.orgs, s.settings));
+  const groups = useMemo(() => pickerGroups(s.orgs, query, recent), [s.orgs, query, recent]);
+  const shown = useMemo(() => groups.flatMap((g) => g.rows), [groups]);
   // An expired scratch org can't be picked, so the keys skip it.
   const usable = (i: number) => !!shown[i] && shown[i].org.status !== 'expired';
-  /** Where the highlight starts: on the active connection, or once something is typed, on the best match. */
+  /**
+   * Where the highlight starts: on the connection before this one, so Return goes back to
+   * it, or on the active one when none is recent. Once something is typed, on the best match.
+   */
   const startFor = (q: string) => {
-    const rows = searchOrgs(s.orgs, q);
+    const rows = pickerGroups(s.orgs, q, recent).flatMap((g) => g.rows);
     const ok = (i: number) => rows[i].org.status !== 'expired';
-    const on = q.trim() ? -1 : rows.findIndex((r, i) => r.org.username === s.settings.activeUsername && ok(i));
+    const on = q.trim() || recent.length ? -1 : rows.findIndex((r, i) => r.org.username === s.settings.activeUsername && ok(i));
     return on >= 0 ? on : rows.findIndex((_, i) => ok(i));
   };
   const [cursor, setCursor] = useState(() => startFor(''));
@@ -332,6 +338,71 @@ function PickerList({ top, left }: { top: number; left: number }) {
   };
 
   const typedText = query.trim();
+  /** Row `i` of the list. The first one of a group scrolls into view with its heading. */
+  const row = ({ org: o, hits }: PickerRow, i: number, first = false) => {
+    const on = s.settings.activeUsername === o.username;
+    const here = i === at;
+    const off = o.status === 'expired';
+    // While a row's menu is open, only that row is lit.
+    const lit = menuOrg ? menuOrg.username === o.username : here;
+    const tint = lit ? (on ? rgbaOf(a.rgb, dark ? 0.3 : 0.16) : 'rgba(127, 127, 127, 0.13)') : on ? rgbaOf(a.rgb, dark ? 0.22 : 0.1) : 'transparent';
+    return (
+      <div
+        key={o.username}
+        id={`od-pick-${i}`}
+        data-i={i}
+        role="option"
+        aria-selected={here}
+        aria-disabled={off || undefined}
+        onMouseMove={() => !menuOrg && !here && !off && setCursor(i)}
+        onMouseDown={(e) => e.preventDefault()}
+        // Control-click is a right-click on macOS: it opens the menu, not the connection.
+        onClick={(e) => !(mac && e.ctrlKey) && pick(i)}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          openMenu(i, e.clientX, e.clientY);
+        }}
+        className="od-pickrow"
+        style={{ flex: '0 0 auto', display: 'flex', alignItems: 'center', gap: 10, padding: '6px 8px', scrollMarginTop: first ? 30 : 0, borderRadius: t.fieldRadius, background: tint, color: t.text, opacity: off ? 0.5 : 1, cursor: off ? 'default' : 'pointer' }}
+      >
+        <KindAvatar kind={o.kind} size={26} letter />
+        <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 1 }}>
+          <span style={{ fontSize: 13, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            {highlightParts(o.name, hits).map((p, k) =>
+              p.hit ? (
+                <mark key={k} style={{ background: 'transparent', color: t.accentText, fontWeight: 700 }}>
+                  {p.text}
+                </mark>
+              ) : (
+                <span key={k}>{p.text}</span>
+              ),
+            )}
+          </span>
+          <span style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11.5, color: t.text2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            <StatusDot status={o.status} size={6} />
+            {KINDS[o.kind].label} · {o.statusLabel}
+          </span>
+        </span>
+        {!off && (
+          <button
+            type="button"
+            tabIndex={-1}
+            className="od-pickrow-open"
+            onClick={(e) => {
+              e.stopPropagation();
+              openInBrowser(i);
+            }}
+            aria-label={`Open ${o.name} in browser`}
+            title={`Open in browser (${openKeys})`}
+            style={{ flex: '0 0 auto', width: 26, height: 26, padding: 0, alignItems: 'center', justifyContent: 'center', border: 0, borderRadius: 6, background: 'transparent', color: t.text2 }}
+          >
+            <ExternalLink size={14} strokeWidth={2} aria-hidden />
+          </button>
+        )}
+        {on && <Check size={15} strokeWidth={2.6} aria-label="Active" style={{ flex: '0 0 auto', color: t.accentText }} />}
+      </div>
+    );
+  };
   return (
     <Popover label="Choose the active connection" style={{ left, top, width: 320, maxHeight: `calc(100% - ${top + 24}px)`, overflow: 'hidden', gap: 10, padding: 14 }}>
       <PopHeader title="Active connection" onClose={() => act.set({ pop: null })} />
@@ -375,6 +446,9 @@ function PickerList({ top, left }: { top: number; left: number }) {
             } else if ((e.key === 'Home' || e.key === 'End') && (e.metaKey || e.ctrlKey || !query)) {
               e.preventDefault();
               edge(e.key === 'End');
+            } else if (e.key === 'Enter' && e.repeat) {
+              // Return held down on the connection card opens the picker, then repeats here: it mustn't pick.
+              e.preventDefault();
             } else if (e.key === 'Enter' && !e.nativeEvent.isComposing && !e.altKey && !e.shiftKey && (mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)) {
               e.preventDefault();
               openInBrowser(at);
@@ -400,70 +474,18 @@ function PickerList({ top, left }: { top: number; left: number }) {
         />
       </label>
       <div ref={list} id="od-picker-list" role="listbox" aria-label="Connections" style={{ flex: '1 1 auto', minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 1, margin: '0 -6px', padding: '0 0 2px' }}>
-        {shown.map(({ org: o, hits }, i) => {
-          const on = s.settings.activeUsername === o.username;
-          const here = i === at;
-          const off = o.status === 'expired';
-          // While a row's menu is open, only that row is lit.
-          const lit = menuOrg ? menuOrg.username === o.username : here;
-          const tint = lit ? (on ? rgbaOf(a.rgb, dark ? 0.3 : 0.16) : 'rgba(127, 127, 127, 0.13)') : on ? rgbaOf(a.rgb, dark ? 0.22 : 0.1) : 'transparent';
-          return (
-            <div
-              key={o.username}
-              id={`od-pick-${i}`}
-              data-i={i}
-              role="option"
-              aria-selected={here}
-              aria-disabled={off || undefined}
-              onMouseMove={() => !menuOrg && !here && !off && setCursor(i)}
-              onMouseDown={(e) => e.preventDefault()}
-              // Control-click is a right-click on macOS: it opens the menu, not the connection.
-              onClick={(e) => !(mac && e.ctrlKey) && pick(i)}
-              onContextMenu={(e) => {
-                e.preventDefault();
-                openMenu(i, e.clientX, e.clientY);
-              }}
-              className="od-pickrow"
-              style={{ flex: '0 0 auto', display: 'flex', alignItems: 'center', gap: 10, padding: '6px 8px', borderRadius: t.fieldRadius, background: tint, color: t.text, opacity: off ? 0.5 : 1, cursor: off ? 'default' : 'pointer' }}
-            >
-              <KindAvatar kind={o.kind} size={26} letter />
-              <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 1 }}>
-                <span style={{ fontSize: 13, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                  {highlightParts(o.name, hits).map((p, k) =>
-                    p.hit ? (
-                      <mark key={k} style={{ background: 'transparent', color: t.accentText, fontWeight: 700 }}>
-                        {p.text}
-                      </mark>
-                    ) : (
-                      <span key={k}>{p.text}</span>
-                    ),
-                  )}
-                </span>
-                <span style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11.5, color: t.text2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                  <StatusDot status={o.status} size={6} />
-                  {KINDS[o.kind].label} · {o.statusLabel}
-                </span>
-              </span>
-              {!off && (
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  className="od-pickrow-open"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    openInBrowser(i);
-                  }}
-                  aria-label={`Open ${o.name} in browser`}
-                  title={`Open in browser (${openKeys})`}
-                  style={{ flex: '0 0 auto', width: 26, height: 26, padding: 0, alignItems: 'center', justifyContent: 'center', border: 0, borderRadius: 6, background: 'transparent', color: t.text2 }}
-                >
-                  <ExternalLink size={14} strokeWidth={2} aria-hidden />
-                </button>
-              )}
-              {on && <Check size={15} strokeWidth={2.6} aria-label="Active" style={{ flex: '0 0 auto', color: t.accentText }} />}
+        {groups.map((g, k) =>
+          groups.length === 1 ? (
+            g.rows.map((r, j) => row(r, j))
+          ) : (
+            <div key={g.title} role="group" aria-labelledby={`od-pick-g-${k}`} style={{ flex: '0 0 auto', display: 'flex', flexDirection: 'column', gap: 1 }}>
+              <div id={`od-pick-g-${k}`} role="presentation" style={{ padding: k ? '10px 8px 4px' : '0 8px 4px', fontSize: 11.5, fontWeight: 600, color: t.text2 }}>
+                {g.title}
+              </div>
+              {g.rows.map((r, j) => row(r, (k ? groups[0].rows.length : 0) + j, !j))}
             </div>
-          );
-        })}
+          ),
+        )}
         {!shown.length && (
           <div style={{ padding: '18px 12px', textAlign: 'center', fontSize: 12.5, color: t.text2, overflowWrap: 'anywhere' }}>
             {s.orgs.length ? `No connections match “${typedText}”.` : 'No connections yet.'}

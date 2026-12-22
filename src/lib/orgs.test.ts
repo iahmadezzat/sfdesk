@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canSignInAgain, connectionStatus, mergeKnownStatus, nameBreaks, nameList, noticeName, normalizeOrgs, openCommand, relTime, removableAlias, searchOrgs, slug, sortOrgs, startPage, targetFits, DAY } from './orgs';
+import { canSignInAgain, connectionStatus, mergeKnownStatus, nameBreaks, nameList, noticeName, normalizeOrgs, openCommand, pickerGroups, relTime, recentAfterSwitch, recentAfterUse, recentOrgs, removableAlias, slug, sortOrgs, startPage, targetFits, DAY } from './orgs';
 import type { Org } from './types';
 
 const NOW = new Date(2026, 10, 30, 12, 0, 0).getTime(); // Nov 30, 2026, local time
@@ -175,7 +175,7 @@ describe('nameBreaks', () => {
   });
 });
 
-describe('searchOrgs', () => {
+describe('the connection picker', () => {
   const org = (username: string, alias: string | null, kind: Org['kind'], statusLabel = 'Connected'): Org => ({
     username,
     alias,
@@ -207,7 +207,7 @@ describe('searchOrgs', () => {
     org('me@devops.example', 'DevOpsCenter', 'dev', 'Needs sign-in'),
     org('lh@lh.example', null, 'prod'),
   ];
-  const names = (q: string) => searchOrgs(orgs, q).map((r) => r.org.name);
+  const names = (q: string) => pickerGroups(orgs, q).flatMap((g) => g.rows.map((r) => r.org.name));
 
   it('keeps every connection in order when nothing is typed', () => {
     expect(names('')).toEqual(orgs.map((o) => o.name));
@@ -235,7 +235,51 @@ describe('searchOrgs', () => {
   it('needs every word to match, and marks the letters of the name that did', () => {
     expect(names('apexphi sandbox')).toEqual(['ApexphiTest']);
     expect(names('zzz')).toEqual([]);
-    expect(searchOrgs(orgs, 'apt')[0].hits).toEqual([0, 1, 7]);
+    expect(pickerGroups(orgs, 'apt')[0].rows[0].hits).toEqual([0, 1, 7]);
+  });
+
+  const groups = (q: string, recent: string[]) => pickerGroups(orgs, q, recent).map((g) => [g.title, g.rows.map((r) => r.org.name)]);
+
+  it('puts the recent connections first, newest first, without repeating them', () => {
+    expect(groups('', ['me@devops.example', 'admin@amwaj.com'])).toEqual([
+      ['Recent', ['DevOpsCenter', 'Amwaj']],
+      ['Other connections', ['ALBAIK Dev', 'Apexphi', 'ApexphiTest', 'lh@lh.example']],
+    ]);
+  });
+
+  it('has one group without recent connections, or once something is typed', () => {
+    expect(groups('', [])).toHaveLength(1);
+    expect(groups('', ['signed@out.example'])).toHaveLength(1);
+    expect(groups('apexphi', ['admin@apexphi.com.test'])).toEqual([['Other connections', ['Apexphi', 'ApexphiTest']]]);
+    expect(groups('zzz', ['admin@amwaj.com'])).toEqual([]);
+  });
+
+  const used = { activeUsername: 'admin@apexphi.com', lastUsed: {}, recentConnections: [] as string[] };
+
+  it('offers the last three connections, without the active one', () => {
+    const recentConnections = ['admin@apexphi.com', 'lh@lh.example', 'gone@acme.example', 'admin@amwaj.com', 'admin@albaik.dev', 'me@devops.example'];
+    expect(recentOrgs(orgs, { ...used, recentConnections })).toEqual(['lh@lh.example', 'admin@amwaj.com', 'admin@albaik.dev']);
+  });
+
+  it('fills up with the connections sfDesk used last', () => {
+    const lastUsed = { 'admin@amwaj.com': 5, 'me@devops.example': 9, 'admin@apexphi.com': 20, 'lh@lh.example': 1 };
+    expect(recentOrgs(orgs, { ...used, lastUsed })).toEqual(['me@devops.example', 'admin@amwaj.com', 'lh@lh.example']);
+    expect(recentOrgs(orgs, { ...used, lastUsed, recentConnections: ['admin@amwaj.com'] })).toEqual(['admin@amwaj.com', 'me@devops.example', 'lh@lh.example']);
+  });
+
+  it('leaves out expired scratch orgs, and offers none in a short list', () => {
+    const recentConnections = ['me@devops.example', 'admin@amwaj.com'];
+    const expired = orgs.map((o) => (o.name === 'DevOpsCenter' ? { ...o, status: 'expired' as const } : o));
+    expect(recentOrgs(expired, { ...used, recentConnections })).toEqual(['admin@amwaj.com']);
+    expect(recentOrgs(orgs.slice(1), { ...used, recentConnections })).toEqual([]);
+  });
+
+  it('remembers the connection a switch leaves behind the new one', () => {
+    expect(recentAfterSwitch([], 'a', 'b')).toEqual(['b', 'a']);
+    expect(recentAfterSwitch(['b', 'a', 'c'], 'b', 'c')).toEqual(['c', 'b', 'a']);
+    expect(recentAfterSwitch(['a'], null, 'b')).toEqual(['b', 'a']);
+    // Opened without switching to it, then a switch: the one that was active is newer.
+    expect(recentAfterSwitch(recentAfterUse(['a'], 'x'), 'a', 'b')).toEqual(['b', 'a', 'x']);
   });
 });
 
