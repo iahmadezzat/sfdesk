@@ -13,6 +13,7 @@ mod health;
 mod icon;
 mod install;
 mod jobs;
+mod latest;
 mod login_port;
 mod net;
 mod orginfo;

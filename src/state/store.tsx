@@ -9,7 +9,7 @@ import { shellArg } from '../lib/shell';
 import { oneLine, type Cell, type ObjectInfo } from '../lib/soql';
 import { exportable, importRows, MAX_FILE, passwordProblem, toTransfer, transferName, type Exported, type ImportRow } from '../lib/transfer';
 import { buildDefinition, canonicalFeature, chosen, featureProblem, findFeature, parseScratchDef, withFeature, withoutFeature, type EditionKey, type ScratchFile } from '../lib/scratch';
-import { canStopSignIn, DEFAULT_BUTTONS, DEFAULT_SETTINGS, errorText, isSfError, type AppUpdate, type CliInfo, type Org, type Ran, type Settings, type WindowButtons } from '../lib/types';
+import { canStopSignIn, DEFAULT_BUTTONS, DEFAULT_SETTINGS, errorDetail, errorText, isSfError, type AppUpdate, type CliInfo, type Org, type Ran, type Settings, type WindowButtons } from '../lib/types';
 import { SNIPPET_KINDS, withSnippet, type Snippet, type SnippetDraft } from '../lib/snippets';
 
 /** Where Salesforce publishes the CLI installers (sf-x64.exe, sf-arm64.pkg and so on). */
@@ -33,6 +33,8 @@ export interface CliUpdState {
   state: 'idle' | 'checking' | 'available' | 'updating' | 'current' | 'error';
   latest?: string;
   error?: string;
+  /** The technical text behind the error, shown when asked for. */
+  detail?: string;
   /** Whether the error came from checking for a version or from updating. */
   failed?: 'check' | 'update';
 }
@@ -110,6 +112,8 @@ export interface State {
   firstRun: FirstRun | null;
   installStep: number;
   installError: string | null;
+  /** The technical text behind installError, shown when asked for. */
+  installDetail?: string;
   locatePath: string;
   locateError: string | null;
   cli: CliInfo | null;
@@ -1063,15 +1067,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (!cliBusy) {
           set({ cliUpd: { state: 'checking' } });
           try {
-            const [info, latest] = await Promise.all([b().cliRescan(), b().cliLatest()]);
+            const info = await b().cliRescan();
             set({ cli: info });
             if (!info.found) {
               set({ cliUpd: { state: 'idle' }, firstRun: 'missing' });
               return;
             }
+            // After the rescan: where to ask depends on how sf was installed.
+            const latest = await b().cliLatest();
             set({ cliUpd: info.version && newer(latest, info.version) ? { state: 'available', latest } : { state: 'current', latest } });
           } catch (e) {
-            set({ cliUpd: { state: 'error', error: errorText(e), failed: 'check' } });
+            set({ cliUpd: { state: 'error', error: errorText(e), detail: errorDetail(e), failed: 'check' } });
           }
         }
         try {
@@ -1124,7 +1130,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       },
 
       async installCli() {
-        set({ firstRun: 'installing', installStep: 0, installError: null });
+        set({ firstRun: 'installing', installStep: 0, installError: null, installDetail: undefined });
         let reached = 0;
         try {
           const info = await b().cliInstall((step) => {
@@ -1137,11 +1143,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           // A network that refuses sfDesk's own download (a proxy, or a site that
           // turns away non-browsers) usually still lets the browser download it.
           if (reached === 0 && file) {
-            set({ firstRun: 'browser', installError: errorText(e) });
+            set({ firstRun: 'browser', installError: errorText(e), installDetail: errorDetail(e) });
             downloadInBrowser(file);
             return;
           }
-          set({ firstRun: 'missing', installError: errorText(e) });
+          set({ firstRun: 'missing', installError: errorText(e), installDetail: errorDetail(e) });
         }
       },
 
@@ -1171,12 +1177,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       },
 
       async rescanCli() {
-        set({ firstRun: 'checking', installError: null });
+        set({ firstRun: 'checking', installError: null, installDetail: undefined });
         try {
           const info = await b().cliRescan();
           set({ cli: info, firstRun: info.found ? 'found' : 'missing' });
         } catch (e) {
-          set({ firstRun: 'missing', installError: errorText(e) });
+          set({ firstRun: 'missing', installError: errorText(e), installDetail: errorDetail(e) });
         }
       },
 
@@ -1592,7 +1598,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         try {
           info = await b().cliInfo();
         } catch (e) {
-          set({ firstRun: 'missing', installError: errorText(e) });
+          set({ firstRun: 'missing', installError: errorText(e), installDetail: errorDetail(e) });
           return;
         }
         set({ cli: info });

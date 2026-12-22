@@ -42,6 +42,10 @@ pub enum SfError {
         message: String,
         name: Option<String>,
     },
+    /// One of sfDesk's own requests failed (see `net`). `message` says what to
+    /// do; `detail` is the technical text, which the window keeps folded away.
+    #[error("{message}")]
+    Network { message: String, detail: String },
     #[error("The command took too long and was stopped.")]
     Timeout,
     #[error("Cancelled.")]
@@ -81,6 +85,7 @@ impl Serialize for SfError {
             SfError::NotFound => "notFound",
             SfError::Invalid(_) => "invalid",
             SfError::Command { .. } => "command",
+            SfError::Network { .. } => "network",
             SfError::Timeout => "timeout",
             SfError::Cancelled => "cancelled",
             SfError::Io(_) => "io",
@@ -94,6 +99,9 @@ impl Serialize for SfError {
             _ => None,
         };
         st.serialize_field("name", &name)?;
+        if let SfError::Network { detail, .. } = self {
+            st.serialize_field("detail", detail)?;
+        }
         if let SfError::Production { org, confirm } = self {
             st.serialize_field(
                 "production",

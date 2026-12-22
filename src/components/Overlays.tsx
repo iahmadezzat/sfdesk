@@ -11,7 +11,7 @@ import { Select, Tabs } from './Panels';
 import { useUi } from '../theme/theme';
 import { ConnectionMenu } from './ConnectionMenu';
 import { sidebarPopLeft } from './Sidebar';
-import { APP_ICONS, AppIcon, KindAvatar, PopHeader, Popover, SecondaryButton, Spinner, srOnly, StatusDot, Switch } from './ui';
+import { APP_ICONS, AppIcon, ErrorDetails, KindAvatar, PopHeader, Popover, SecondaryButton, Spinner, srOnly, StatusDot, Switch } from './ui';
 import { REMINDER_CHOICES } from '../lib/reminders';
 
 /** Re-renders every 30 seconds so "2 min ago" style text stays true. */
@@ -507,7 +507,7 @@ export function UpdatesPopover() {
   const app = s.appUpd;
   const cli = s.cliUpd;
 
-  type Row = { key: string; title: string; icon: ReactNode; iconBg?: string; detail: string; spin?: boolean; ok?: boolean; btn?: string; act?: () => void; bar?: number | null | 'indet'; cmd?: string; err?: boolean };
+  type Row = { key: string; title: string; icon: ReactNode; iconBg?: string; detail: string; spin?: boolean; ok?: boolean; btn?: string; act?: () => void; bar?: number | null | 'indet'; cmd?: string; err?: boolean; more?: string };
   const appRow: Row = { key: 'app', title: 'sfDesk', icon: <AppIcon size={30} />, detail: '' };
   if (app.state === 'checking' || app.state === 'idle') Object.assign(appRow, { detail: 'Checking…', spin: true });
   else if (app.state === 'available') Object.assign(appRow, { detail: `Version ${app.version} is available · you have ${s.appVersion}`, btn: 'Update', act: () => act.runAppUpdate() });
@@ -523,7 +523,7 @@ export function UpdatesPopover() {
   if (cli.state === 'checking' || cli.state === 'idle') Object.assign(cliRow, { detail: 'Checking…', spin: true, cmd: 'sf version --json' });
   else if (cli.state === 'available') Object.assign(cliRow, { detail: `Version ${cli.latest} is available · you have ${s.cli?.version}`, btn: 'Update', act: () => act.runCliUpdate(), cmd: cliCmd });
   else if (cli.state === 'updating') Object.assign(cliRow, { detail: `Updating to ${cli.latest}, about a minute…`, bar: 'indet', cmd: cliCmd });
-  else if (cli.state === 'error') Object.assign(cliRow, { detail: cli.failed === 'check' ? (cli.error ?? "Couldn't check for a new version.") : `Couldn't update: ${cli.error}`, btn: 'Try again', act: () => act.checkUpdates(), err: true, cmd: cli.failed === 'check' ? undefined : cliCmd });
+  else if (cli.state === 'error') Object.assign(cliRow, { detail: cli.failed === 'check' ? (cli.error ?? "Couldn't check for a new version.") : `Couldn't update: ${cli.error}`, btn: 'Try again', act: () => act.checkUpdates(), err: true, more: cli.detail, cmd: cli.failed === 'check' ? undefined : cliCmd });
   else Object.assign(cliRow, { detail: `Up to date · version ${s.cli?.version ?? '?'}`, ok: true });
 
   return (
@@ -542,6 +542,7 @@ export function UpdatesPopover() {
             <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 1 }}>
               <span style={{ fontSize: 13, fontWeight: 600 }}>{r.title}</span>
               <span style={{ fontSize: 12, color: r.err ? t.danger : t.text2, overflowWrap: 'anywhere' }}>{r.detail}</span>
+              {r.more && <ErrorDetails>{r.more}</ErrorDetails>}
             </span>
             {r.spin && <Spinner size={14} color={t.accent} />}
             {r.ok && <Check size={18} strokeWidth={2.4} aria-hidden style={{ color: t.okColor, flex: '0 0 auto' }} />}

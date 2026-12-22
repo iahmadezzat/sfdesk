@@ -1,5 +1,6 @@
 //! The few HTTPS requests sfDesk makes itself: the Salesforce CLI's latest
-//! version (npm registry) and the CLI installer (Salesforce's download site).
+//! version (Salesforce's download site, or the npm registry for npm installs)
+//! and the CLI installer (Salesforce's download site).
 //!
 //! They trust what the computer trusts (the macOS keychain, the Windows
 //! certificate store), the same as the sfDesk updater and the browser. A list of
@@ -7,6 +8,7 @@
 //! protection, a company proxy or a VPN that checks HTTPS traffic with its own
 //! certificate, with "invalid peer certificate: UnknownIssuer".
 
+use crate::sf::SfError;
 use std::time::Duration;
 use ureq::tls::{RootCerts, TlsConfig};
 use ureq::Agent;
@@ -35,17 +37,70 @@ pub fn agent(timeout: Option<Duration>) -> Agent {
         .into()
 }
 
-/// A short reason for a failed request, in words people can act on.
-pub fn why(e: &ureq::Error) -> String {
-    let text = e.to_string();
-    if text.contains("certificate") {
-        format!("the connection isn't trusted. A VPN, proxy or antivirus may be inspecting HTTPS ({text})")
-    } else if matches!(e, ureq::Error::Timeout(_)) {
-        "it took too long to answer. Check your internet connection".into()
-    } else if matches!(e, ureq::Error::HostNotFound | ureq::Error::ConnectionFailed) {
-        format!("it couldn't be reached ({text}). Check your internet connection")
-    } else {
-        text
+/// A site sfDesk asks, as people know it and as an IT team would allow it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Site {
+    /// Starts sentences as well as sitting inside them.
+    pub name: &'static str,
+    pub host: &'static str,
+}
+
+pub const SALESFORCE: Site = Site {
+    name: "Salesforce's download site",
+    host: "developer.salesforce.com",
+};
+
+pub const NPM: Site = Site {
+    name: "npm",
+    host: "registry.npmjs.org",
+};
+
+impl Site {
+    /// The answer came from something in between. A firewall that blocks a site
+    /// often answers in its place, with its own certificate (which the computer
+    /// doesn't trust) or its own page, so both end up here.
+    fn blocked(&self) -> String {
+        format!(
+            "This network may be blocking {}. Try another network, or ask your IT team to allow {}.",
+            self.name, self.host
+        )
+    }
+
+    /// What to tell someone whose request failed. `what` is the sentence that
+    /// says what didn't happen. The technical text goes in the error's detail.
+    pub fn failed(&self, what: &str, e: &ureq::Error) -> SfError {
+        let detail = e.to_string();
+        let advice = if detail.contains("certificate") {
+            self.blocked()
+        } else {
+            match e {
+                ureq::Error::Timeout(_) => format!(
+                    "{} took too long to answer. Check your internet connection and try again.",
+                    self.name
+                ),
+                ureq::Error::StatusCode(code) => format!(
+                    "{} answered with an error ({code}). Try again later.",
+                    self.name
+                ),
+                _ => format!(
+                    "{} couldn't be reached. Check your internet connection and try again.",
+                    self.name
+                ),
+            }
+        };
+        SfError::Network {
+            message: format!("{what} {advice}"),
+            detail,
+        }
+    }
+
+    /// The site answered with something else than what sfDesk asked for, such
+    /// as a firewall's or a Wi-Fi sign-in page.
+    pub fn unreadable(&self, what: &str, detail: String) -> SfError {
+        SfError::Network {
+            message: format!("{what} {}", self.blocked()),
+            detail,
+        }
     }
 }
 
@@ -74,9 +129,45 @@ mod tests {
         }
     }
 
+    /// The message and the detail of a failed request to npm.
+    fn failed(e: ureq::Error) -> (String, String) {
+        match NPM.failed("It didn't work.", &e) {
+            SfError::Network { message, detail } => (message, detail),
+            other => panic!("{other:?}"),
+        }
+    }
+
     #[test]
-    fn reasons_read_as_advice() {
-        assert!(why(&ureq::Error::HostNotFound).contains("internet connection"));
-        assert!(why(&ureq::Error::ConnectionFailed).contains("couldn't be reached"));
+    fn an_untrusted_certificate_reads_as_a_blocked_site() {
+        // What a FortiGate firewall that blocks npm looked like (2026-12-22).
+        let (message, detail) = failed(ureq::Error::Io(std::io::Error::other(
+            "invalid peer certificate: UnknownIssuer",
+        )));
+        assert_eq!(
+            message,
+            "It didn't work. This network may be blocking npm. Try another network, or ask your IT team to allow registry.npmjs.org."
+        );
+        assert_eq!(detail, "io: invalid peer certificate: UnknownIssuer");
+    }
+
+    #[test]
+    fn failures_read_as_advice() {
+        for e in [ureq::Error::HostNotFound, ureq::Error::ConnectionFailed] {
+            let (message, _) = failed(e);
+            assert!(message.contains("npm couldn't be reached"), "{message}");
+            assert!(message.contains("internet connection"), "{message}");
+        }
+        let (message, _) = failed(ureq::Error::StatusCode(503));
+        assert!(
+            message.contains("answered with an error (503)"),
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn technical_text_stays_out_of_the_message() {
+        let (message, detail) = failed(ureq::Error::Io(std::io::Error::other("os error 54")));
+        assert!(!message.contains("os error"), "{message}");
+        assert!(detail.contains("os error 54"), "{detail}");
     }
 }

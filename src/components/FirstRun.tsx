@@ -1,7 +1,7 @@
 import { Check, TriangleAlert } from 'lucide-react';
 import { useStore } from '../state/store';
 import { useUi } from '../theme/theme';
-import { AppIcon, PrimaryButton, SecondaryButton, Spinner, fieldStyle } from './ui';
+import { AppIcon, ErrorDetails, PrimaryButton, SecondaryButton, Spinner, fieldStyle } from './ui';
 
 const OTHER_WAYS = 'https://developer.salesforce.com/tools/salesforcecli';
 
@@ -51,6 +51,7 @@ export function FirstRun() {
                 </div>
               </div>
               {s.installError && <span style={{ fontSize: 12.5, color: t.danger, overflowWrap: 'anywhere' }}>{s.installError}</span>}
+              {s.installError && s.installDetail && <ErrorDetails>{s.installDetail}</ErrorDetails>}
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                 <PrimaryButton onClick={() => act.installCli()}>Install Salesforce CLI</PrimaryButton>
                 <SecondaryButton onClick={() => act.set({ firstRun: fr === 'locate' ? 'missing' : 'locate', locateError: null })}>It's installed, find it…</SecondaryButton>
@@ -145,6 +146,7 @@ export function FirstRun() {
                 <SecondaryButton onClick={() => act.set({ firstRun: 'locate', locateError: null })}>It's installed, find it…</SecondaryButton>
               </div>
               {s.installError && <span style={{ fontSize: 12, color: t.text2, overflowWrap: 'anywhere' }}>Why: {s.installError}</span>}
+              {s.installError && s.installDetail && <ErrorDetails>{s.installDetail}</ErrorDetails>}
             </>
           )}
 

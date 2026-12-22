@@ -8,6 +8,7 @@
 //   ?theme=dark|light|colorful  &accent=grape  &platform=mac|windows
 //   ?group=org|type|none  how Connections groups the list
 //   ?rail=1      start with the sidebar folded to icons
+//   ?npm=blocked  an npm install of the CLI on a network that blocks npm
 //   ?checked=1   list connections with their status already checked
 
 import type { Backend } from './backend';
@@ -100,11 +101,17 @@ function fail(message: string, name = 'Error'): never {
   throw e;
 }
 
+/** One of sfDesk's own requests failed: advice to show, and the technical text behind it. */
+function failNetwork(message: string, detail: string): never {
+  const e: SfError = { kind: 'network', message, name: null, detail };
+  throw e;
+}
+
 export function mockBackend(): Backend {
   const p = params();
   let cli: CliInfo = p.get('firstrun')
     ? { found: false, path: null, version: null, node: null, npmInstall: false, installer: /Mac/i.test(navigator.userAgent) || p.get('platform') === 'mac' ? 'sf-arm64.pkg' : 'sf-x64.exe' }
-    : { found: true, path: '/usr/local/bin/sf', version: '2.157.4', node: '22.23.5', npmInstall: false, installer: 'sf-arm64.pkg' };
+    : { found: true, path: '/usr/local/bin/sf', version: '2.157.4', node: '22.23.5', npmInstall: p.get('npm') === 'blocked', installer: 'sf-arm64.pkg' };
   let orgs: MockOrg[] = p.get('empty') ? [] : seed();
   let settings: Settings = {
     ...DEFAULT_SETTINGS,
@@ -318,6 +325,9 @@ export function mockBackend(): Backend {
     },
     cliLatest: async () => {
       await wait(600);
+      if (p.get('npm') === 'blocked') {
+        failNetwork("Couldn't check for a new version. This network may be blocking npm. Try another network, or ask your IT team to allow registry.npmjs.org.", 'io: invalid peer certificate: UnknownIssuer');
+      }
       return LATEST_CLI;
     },
     async cliUpdate() {
@@ -335,7 +345,7 @@ export function mockBackend(): Backend {
         setTimeout(() => {
           cli = { found: true, path: 'C:\\Program Files\\sf\\bin\\sf.cmd', version: LATEST_CLI, node: '22.23.5', npmInstall: false, installer: cli.installer };
         }, 6000);
-        fail('Download failed: http status: 403.');
+        failNetwork("The download failed. Salesforce's download site answered with an error (403). Try again later.", 'http status: 403');
       }
       for (const [step, ms] of [[0, 300], [1, 1400], [2, 1200], [3, 1700]] as const) {
         onStep(step);

@@ -216,33 +216,13 @@ pub async fn cli_locate(state: State<'_, AppState>, path: String) -> R<CliInfo> 
     cli_rescan(state).await
 }
 
-/// The newest released version, from the public npm registry. `sf` itself
-/// can't tell us this on npm installs.
+/// The newest released version, from the place `cli_update` gets it from.
 #[tauri::command]
-pub async fn cli_latest() -> R<String> {
-    tauri::async_runtime::spawn_blocking(|| {
-        let mut resp = crate::net::agent(Some(std::time::Duration::from_secs(20)))
-            .get("https://registry.npmjs.org/@salesforce/cli/latest")
-            .call()
-            .map_err(|e| {
-                SfError::Invalid(format!(
-                    "Couldn't check npm for a new version: {}.",
-                    crate::net::why(&e)
-                ))
-            })?;
-        let text = resp
-            .body_mut()
-            .read_to_string()
-            .map_err(|e| SfError::Invalid(format!("Couldn't read the version: {e}")))?;
-        let v: Value = serde_json::from_str(&text)
-            .map_err(|e| SfError::Invalid(format!("Couldn't read the version: {e}")))?;
-        v.get("version")
-            .and_then(Value::as_str)
-            .map(str::to_owned)
-            .ok_or_else(|| SfError::Invalid("Couldn't read the version.".into()))
-    })
-    .await
-    .map_err(join_err)?
+pub async fn cli_latest(state: State<'_, AppState>) -> R<String> {
+    let npm = get_sf(&state).await?.is_npm_install();
+    tauri::async_runtime::spawn_blocking(move || crate::latest::version(npm))
+        .await
+        .map_err(join_err)?
 }
 
 /// Updates the CLI: `sf update` for installer installs, npm for npm installs.
