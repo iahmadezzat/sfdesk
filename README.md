@@ -292,10 +292,22 @@ Open **Import & Export** (⌘5), choose what to do and the object, and drop a CS
 
 ### Copy records to a sandbox
 
-Open **Import & Export** (⌘5) and choose **Copy between orgs**. Pick the two orgs, an object and the related records to bring, and press **Check what would be copied**. Nothing has changed yet: you see what is new, what is there already and what differs, object by object. Untick what you don't want and press **Copy…**.
+Open **Import & Export** (⌘5) and choose **Copy between orgs**. Pick the two orgs, an object and the related records to bring. A condition or **Only the newest** keeps it small.
+
+<p align="center">
+  <img src="docs/screenshots/copy-orgs-setup-macos.webp" width="900" alt="The Copy between orgs tab on macOS: from acme-prod, a production org, to its sandbox acme-uat, with Account picked and a tree of related objects where Contact, Opportunity and its line items are ticked.">
+</p>
+
+Press **Check what would be copied**. Nothing changes yet: you see what is new, what is there already and what differs, object by object.
 
 <p align="center">
   <img src="docs/screenshots/copy-orgs-macos.webp" width="900" alt="The Copy between orgs tab on macOS, from acme-prod to acme-uat: 479 new records, 1,513 already there, 51 that differ and every relationship kept, with accounts, contacts, opportunities, cases, invoices and products listed below, each with a tick box to add the new ones or update the others.">
+</p>
+
+Untick what you don't want and press **Copy…**. Afterwards you see what was added, updated and refused for each object, and the log has every record's ID in both orgs.
+
+<p align="center">
+  <img src="docs/screenshots/copy-orgs-done-macos.webp" width="900" alt="A finished copy on macOS: 478 records added and 16 updated in acme-uat, 1 case that failed, 12 lookups set once both records were in, and a table of what was added, updated and refused for each object.">
 </p>
 
 ### Run Apex and read the log
