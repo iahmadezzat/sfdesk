@@ -10,7 +10,7 @@
 //! org works only for an org that is in the pool, and sf itself refuses anything that
 //! isn't a scratch org.
 
-use crate::commands::{args, get_sf, AppState, TempFile, R};
+use crate::commands::{args, delete_scratch, get_sf, AppState, TempFile, R};
 use crate::sf::{self, Ran, SfError};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -484,16 +484,7 @@ pub async fn pool_delete_org(state: State<'_, AppState>, id: String, username: S
         return Err(bad("That org isn't in this pool any more."));
     }
     let s = get_sf(&state).await?;
-    let a = args(&[
-        "org",
-        "delete",
-        "scratch",
-        "--target-org",
-        &user,
-        "--no-prompt",
-        "--json",
-    ]);
-    let ran = s.run(&a, Duration::from_secs(3 * 60)).await?;
+    let ran = delete_scratch(&s, &user).await?;
     change(&state.dir, |pools| {
         remove_members(pools, std::slice::from_ref(&user));
         Ok(())

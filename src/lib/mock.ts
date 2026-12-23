@@ -475,6 +475,14 @@ export function mockBackend(): Backend {
       orgs = orgs.filter((x) => x !== o);
       return ran(`sf org logout --target-org ${target} --no-prompt --json`, 700);
     },
+    async orgDeleteScratch(username) {
+      needCli();
+      const o = find(username);
+      if (!o.scratch) fail(`Unable to find a scratch org with username ${username}.`, 'error.unknownScratch');
+      await new Promise((r) => setTimeout(r, 900));
+      orgs = orgs.filter((x) => x !== o);
+      return ran(`sf org delete scratch --target-org ${username} --no-prompt --json`, 900);
+    },
     async aliasSet(alias, username, oldAlias) {
       needCli();
       const o = find(username);

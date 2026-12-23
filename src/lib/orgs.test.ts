@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canSignInAgain, connectionStatus, linkCommand, mergeKnownStatus, nameBreaks, nameList, noticeName, normalizeOrgs, openCommand, pickerGroups, relTime, recentAfterSwitch, recentAfterUse, recentOrgs, removableAlias, slug, sortOrgs, startPage, targetFits, DAY } from './orgs';
+import { canSignInAgain, connectionStatus, isLiveScratch, linkCommand, mergeKnownStatus, nameBreaks, nameList, noticeName, normalizeOrgs, openCommand, pickerGroups, relTime, recentAfterSwitch, recentAfterUse, recentOrgs, removableAlias, scratchDeleteBlock, slug, sortOrgs, startPage, targetFits, DAY } from './orgs';
 import type { Org } from './types';
 
 const NOW = new Date(2026, 10, 30, 12, 0, 0).getTime(); // Nov 30, 2026, local time
@@ -280,6 +280,27 @@ describe('the connection picker', () => {
     expect(recentAfterSwitch(['a'], null, 'b')).toEqual(['b', 'a']);
     // Opened without switching to it, then a switch: the one that was active is newer.
     expect(recentAfterSwitch(recentAfterUse(['a'], 'x'), 'a', 'b')).toEqual(['b', 'a', 'x']);
+  });
+});
+
+describe('deleting a scratch org', () => {
+  it('is for scratch orgs that have not expired', () => {
+    expect(isLiveScratch({ kind: 'scratch', status: 'connected' })).toBe(true);
+    expect(isLiveScratch({ kind: 'scratch', status: 'down' })).toBe(true);
+    expect(isLiveScratch({ kind: 'scratch', status: 'expired' })).toBe(false);
+    expect(isLiveScratch({ kind: 'sandbox', status: 'connected' })).toBe(false);
+    expect(isLiveScratch({ kind: 'prod', status: 'connected' })).toBe(false);
+  });
+
+  it('needs its Dev Hub to be a connection that is signed in', () => {
+    const hub = { username: 'DevHub@acme.example', name: 'acme-hub', status: 'connected' as const };
+    const o = { devHubUsername: 'devhub@acme.example' };
+    expect(scratchDeleteBlock(o, [hub])).toBeNull();
+    // Not checked yet, or unused for a while: worth a try.
+    expect(scratchDeleteBlock(o, [{ ...hub, status: 'unknown' }])).toBeNull();
+    expect(scratchDeleteBlock(o, [{ ...hub, status: 'relogin' }])).toMatch(/acme-hub, again/);
+    expect(scratchDeleteBlock(o, [])).toMatch(/devhub@acme\.example, isn’t one of your connections/);
+    expect(scratchDeleteBlock({ devHubUsername: null }, [hub])).toMatch(/which Dev Hub/);
   });
 });
 

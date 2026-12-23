@@ -1,19 +1,19 @@
 // The menu a right-click on a connection opens: on the active connection in the sidebar
 // or its rail, or on any row of the active connection picker or the Connections page. It
 // opens the org in the browser (home, Setup or a private window), copies its login link or
-// username, shows its details and changes the active connection.
+// username, shows its details, changes the active connection and deletes a scratch org.
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { menuSpot } from '../lib/menu';
 import { openOrgShortcut, openPickedShortcut } from '../lib/palette';
-import type { OpenPage } from '../lib/orgs';
+import { isLiveScratch, type OpenPage } from '../lib/orgs';
 import type { Org } from '../lib/types';
 import { useStore } from '../state/store';
 import { useUi } from '../theme/theme';
 import { useCopy } from './Page';
 
-type Item = { label: string; keys?: string; aria?: string; disabled?: boolean; run: () => void } | 'separator';
+type Item = { label: string; keys?: string; aria?: string; disabled?: boolean; danger?: boolean; run: () => void } | 'separator';
 
 /**
  * `from`: where it opened. On the active connection's card in the sidebar, its last item
@@ -101,6 +101,7 @@ export function ConnectionMenu({ org, x, y, onClose, from = 'card' }: { org: Org
       },
     },
     ...change,
+    ...(isLiveScratch(org) ? (['separator', { label: 'Delete scratch org…', danger: true, run: () => act.askDeleteScratch([org.username]) }] satisfies Item[]) : []),
   ];
 
   return createPortal(
@@ -161,8 +162,9 @@ export function ConnectionMenu({ org, x, y, onClose, from = 'card' }: { org: Org
             aria-keyshortcuts={it.aria}
             disabled={it.disabled}
             onClick={() => {
-              // "Change connection…" moves the focus to the picker's search box itself.
-              onClose(it.label !== 'Change connection…');
+              // "Change connection…" moves the focus to the picker's search box itself, and
+              // "Delete scratch org…" to its dialog.
+              onClose(!it.label.endsWith('…'));
               it.run();
             }}
             style={{
@@ -176,7 +178,7 @@ export function ConnectionMenu({ org, x, y, onClose, from = 'card' }: { org: Org
               border: 0,
               borderRadius: 6,
               background: 'transparent',
-              color: t.text,
+              color: it.danger ? t.danger : t.text,
               fontSize: 13,
               textAlign: 'left',
               whiteSpace: 'nowrap',

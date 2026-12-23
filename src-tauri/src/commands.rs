@@ -644,6 +644,33 @@ pub async fn org_logout(state: State<'_, AppState>, target: String) -> R<Ran> {
     .await
 }
 
+/// Deletes a scratch org for good (`sf org delete scratch`): in its Dev Hub, and its
+/// connection on this computer. sf refuses an org that isn't a scratch org.
+pub(crate) async fn delete_scratch(s: &Sf, user: &str) -> R<Ran> {
+    s.run(
+        &args(&[
+            "org",
+            "delete",
+            "scratch",
+            "--target-org",
+            user,
+            "--no-prompt",
+            "--json",
+        ]),
+        Duration::from_secs(3 * 60),
+    )
+    .await
+}
+
+/// Deletes one scratch org, for the Connections page. A pool it was in drops it when
+/// the connections are listed again.
+#[tauri::command]
+pub async fn org_delete_scratch(state: State<'_, AppState>, username: String) -> R<Ran> {
+    let user = sf::check_target(&username)?;
+    let s = get_sf(&state).await?;
+    delete_scratch(&s, &user).await
+}
+
 /// Renames a connection: sets the new alias, then removes the old one. The new
 /// name follows sfDesk's own rules; the old one may have been made anywhere, so
 /// it only has to be a name sf can be given (like an org URL used as a name). Both

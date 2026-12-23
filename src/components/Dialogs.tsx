@@ -1,6 +1,6 @@
 import { ArrowUpRight, Bug, Download, FileJson, Lightbulb, Plus, TriangleAlert, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { KINDS, plural, slug } from '../lib/orgs';
+import { formatDay, isLiveScratch, KINDS, plural, scratchDeleteBlock, slug } from '../lib/orgs';
 import { buildDefinition, chosen, EDITIONS, FEATURES, settingsCount, type EditionKey, type ScratchFile } from '../lib/scratch';
 import type { Org } from '../lib/types';
 import { addInstanceUrl, cmd, devHubs, useStore, type AddEnv } from '../state/store';
@@ -199,7 +199,7 @@ export function RemoveDialog() {
   const { t } = useUi();
   const list = s.removeTargets.map((u) => s.orgs.find((o) => o.username === u)).filter((o): o is Org => !!o);
   const close = () => !s.removing && act.set({ dialog: null });
-  const liveScratch = list.filter((o) => o.kind === 'scratch' && o.status !== 'expired');
+  const liveScratch = list.filter(isLiveScratch);
   const flex = t.dlgBtnFlex;
   const one = list.length === 1;
   return (
@@ -221,6 +221,14 @@ export function RemoveDialog() {
           <Note>
             {liveScratch.length === 1 ? `${liveScratch[0].name} is a scratch org that is still active.` : `${liveScratch.length} of these are active scratch orgs.`} Unless you have set a password for it, you
             cannot sign back in after removing it.
+            {liveScratch.length === list.length && (
+              <>
+                {' '}
+                <button type="button" onClick={() => act.askDeleteScratch(s.removeTargets)} disabled={s.removing} style={{ padding: 0, border: 0, background: 'transparent', color: t.accentText, fontSize: 'inherit', fontWeight: 600 }}>
+                  Delete the {one ? 'org' : 'orgs'} instead…
+                </button>
+              </>
+            )}
           </Note>
         )}
         {s.settings.showCommands && list.length > 0 && (
@@ -237,6 +245,77 @@ export function RemoveDialog() {
         <PrimaryButton danger onClick={() => act.doRemove()} disabled={s.removing || !list.length} style={{ flex }}>
           {s.removing && <Spinner size={12} />}
           {one ? 'Remove' : `Remove ${list.length}`}
+        </PrimaryButton>
+      </Footer>
+    </Modal>
+  );
+}
+
+/** Deletes scratch orgs themselves, not only their connections. */
+export function DeleteScratchDialog() {
+  const { s, act } = useStore();
+  const { t } = useUi();
+  /** The org being deleted now. */
+  const [now, setNow] = useState<Org | null>(null);
+  const [errors, setErrors] = useState<string[]>([]);
+  const list = s.removeTargets.map((u) => s.orgs.find((o) => o.username === u)).filter((o): o is Org => !!o && isLiveScratch(o));
+  const rows = list.map((o) => ({ o, block: scratchDeleteBlock(o, s.orgs) }));
+  const ready = rows.filter((r) => !r.block).map((r) => r.o);
+  const one = list.length === 1;
+  const close = () => !now && act.set({ dialog: null });
+  const run = async () => {
+    setErrors([]);
+    setNow(ready[0]);
+    const left = await act.deleteScratch(ready, setNow);
+    setNow(null);
+    // What couldn't be deleted stays here, with the reason.
+    if (left.length) setErrors(left);
+    else act.set({ dialog: null });
+  };
+  const flex = t.dlgBtnFlex;
+  return (
+    <Modal onClose={close} labelledBy="od-dlg-title">
+      <div style={{ padding: '22px 24px 4px', display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <h2 id="od-dlg-title" style={{ margin: 0, fontSize: 18, fontWeight: 700, overflowWrap: 'anywhere' }}>
+          {one ? `Delete ${list[0].name}?` : `Delete ${list.length} scratch orgs?`}
+        </h2>
+        <p style={{ margin: 0, fontSize: 13, color: t.text2 }}>
+          Salesforce deletes {one ? 'this scratch org' : 'these scratch orgs'} and everything in {one ? 'it' : 'them'}, and {one ? 'its connection goes' : 'their connections go'} from this computer.
+        </p>
+        <div style={{ maxHeight: 200, overflow: 'auto', padding: '2px 12px', borderRadius: t.cardRadius, background: t.fieldBg, border: t.fieldBorder }}>
+          {rows.map(({ o, block }, i) => (
+            <div key={o.username} style={{ display: 'flex', justifyContent: 'space-between', gap: 12, padding: '8px 0', fontSize: 13, borderBottom: i < rows.length - 1 ? `1px solid ${t.divider}` : 0 }}>
+              <span style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+                <span style={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{o.name}</span>
+                {o.name !== o.username && <span style={{ fontSize: 12, color: t.text2, overflowWrap: 'anywhere' }}>{o.username}</span>}
+                {block && <span style={{ fontSize: 12, color: t.danger, overflowWrap: 'anywhere' }}>Can’t be deleted here. {block}</span>}
+              </span>
+              <span style={{ color: t.text2, flex: '0 0 auto' }}>{o.expirationDate ? `Expires ${formatDay(o.expirationDate)}` : ''}</span>
+            </div>
+          ))}
+        </div>
+        {ready.length > 0 && <Note>This can’t be undone. Retrieve anything you want to keep first.</Note>}
+        {s.settings.showCommands && ready.length > 0 && (
+          <CmdLine>
+            {cmd.deleteScratch(ready[0].username)}
+            {ready.length > 1 ? `   (+${ready.length - 1} more, one per org)` : ''}
+          </CmdLine>
+        )}
+        {errors.length > 0 && (
+          <div role="alert" style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12.5, color: t.danger, overflowWrap: 'anywhere' }}>
+            {errors.map((e) => (
+              <span key={e}>Couldn’t delete {e}</span>
+            ))}
+          </div>
+        )}
+      </div>
+      <Footer>
+        <SecondaryButton onClick={close} disabled={!!now} style={{ flex }}>
+          Cancel
+        </SecondaryButton>
+        <PrimaryButton danger onClick={run} disabled={!!now || !ready.length} style={{ flex }}>
+          {now && <Spinner size={12} />}
+          {now ? `Deleting ${now.name}…` : one || ready.length < 2 ? 'Delete scratch org' : `Delete ${ready.length} scratch orgs`}
         </PrimaryButton>
       </Footer>
     </Modal>

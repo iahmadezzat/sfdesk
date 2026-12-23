@@ -7,14 +7,13 @@ import { getBackend, type Backend } from '../lib/backend';
 import { nameList, noticeName, removableAlias } from '../lib/orgs';
 import { poolsToForget, type Pool, type PoolInput } from '../lib/pools';
 import { dayKey, dismissAll, expiryReminders, type Reminder } from '../lib/reminders';
-import { shellArg } from '../lib/shell';
 import { errorText, isSfError, type Org, type Ran } from '../lib/types';
 import { cmd, useStore } from './store';
 
 /** The commands shown when "Show sf commands" is on. They match what pools.rs runs. */
 export const poolCmd = {
   create: (p: Pool, alias: string) => `${cmd.scratch(p.hub, alias, p.days, false, p.fileName)} --json`,
-  delete: (username: string) => `sf org delete scratch --target-org ${shellArg(username)} --no-prompt --json`,
+  delete: cmd.deleteScratch,
   alias: (alias: string, username: string) => `sf alias set ${alias}=${username} --json`,
   limits: (hub: string) => cmd.orgLimits(hub),
 };

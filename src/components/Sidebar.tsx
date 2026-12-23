@@ -6,6 +6,7 @@ import { useUi } from '../theme/theme';
 import { nameBreaks } from '../lib/orgs';
 import { menuOrigin } from '../lib/menu';
 import { openOrgShortcut } from '../lib/palette';
+import { pageDigit, pageKeys, pageShortcut } from '../lib/page-keys';
 import { RAIL_BUTTON, railFit, railIcon, type RailFit } from '../lib/rail';
 import type { Settings, WindowButtons } from '../lib/types';
 import { KindAvatar, StatusDot } from './ui';
@@ -54,18 +55,13 @@ export function sidebarPopLeft(mac: boolean, collapsed: boolean, b: WindowButton
 }
 
 export const sidebarShortcut = (mac: boolean) => (mac ? '⌃⌘S' : 'Ctrl+B');
-/** The shortcut for the page at position `i`: 1 to 9, then 0 for the tenth. Pages after that have none. */
-export const pageShortcut = (mac: boolean, i: number): string | null => {
-  if (i < 0 || i > 9) return null;
-  const key = i === 9 ? '0' : String(i + 1);
-  return mac ? `⌘${key}` : `Ctrl+${key}`;
-};
 
-/** A page's tooltip: its name, and its shortcut when it has one. */
-const pageTip = (label: string, mac: boolean, i: number) => {
-  const keys = pageShortcut(mac, i);
-  return keys ? `${label} (${keys})` : label;
-};
+const views = (pages: typeof PAGES) => pages.map((p) => p.view);
+
+/** The page behind each of Command-1 to 9 and 0, as picked in Settings or in the sidebar's order. */
+export function shownPageKeys(settings: Pick<Settings, 'showPackages' | 'pageShortcuts'>): (View | '')[] {
+  return pageKeys(settings.pageShortcuts, views(shownPages(settings)), views(PAGES));
+}
 
 /** The keyboard shortcut that collapses or expands the sidebar: Control-Command-S on macOS, Ctrl+B on Windows. */
 export function isSidebarShortcut(e: KeyboardEvent, mac: boolean): boolean {
@@ -73,13 +69,12 @@ export function isSidebarShortcut(e: KeyboardEvent, mac: boolean): boolean {
   return mac ? e.metaKey && e.ctrlKey && e.code === 'KeyS' : e.ctrlKey && !e.metaKey && e.code === 'KeyB';
 }
 
-/** The page a Command-1…9 or Command-0 (Ctrl on Windows) press opens, among those shown. */
-export function pageForShortcut(e: KeyboardEvent, mac: boolean, pages: typeof PAGES = PAGES): View | null {
-  if (e.altKey || e.shiftKey || (mac ? !e.metaKey || e.ctrlKey : !e.ctrlKey || e.metaKey)) return null;
-  const n = /^Digit([0-9])$/.exec(e.code);
-  if (!n) return null;
-  const i = n[1] === '0' ? 9 : Number(n[1]) - 1;
-  return pages[i]?.view ?? null;
+/** The page a Command-1…9 or Command-0 (Ctrl on Windows) press opens. A hidden page doesn't open. */
+export function pageForShortcut(e: KeyboardEvent, mac: boolean, settings: Pick<Settings, 'showPackages' | 'pageShortcuts'>): View | null {
+  const i = pageDigit(e, mac);
+  if (i === null) return null;
+  const view = shownPageKeys(settings)[i];
+  return shownPages(settings).find((p) => p.view === view)?.view ?? null;
 }
 
 /** Height of the sidebar's top row on macOS, so its middle is level with the window buttons. */
@@ -140,6 +135,12 @@ export function Sidebar() {
   const anyUpdate = (appNews || cliNews) && (busy || later !== newsKey);
   const reminder = useReminderNote();
   const pages = shownPages(s.settings);
+  const keys = shownPageKeys(s.settings);
+  /** A page's tooltip: its name, and its shortcut when it has one. */
+  const pageTip = (view: View, label: string) => {
+    const k = pageShortcut(mac, keys, view);
+    return k ? `${label} (${k})` : label;
+  };
 
   // The rail's buttons shrink to fit the window's height, so it doesn't scroll.
   const railRef = useRef<HTMLDivElement>(null);
@@ -269,8 +270,8 @@ export function Sidebar() {
               )}
             </button>
             <span aria-hidden style={{ width: 28, height: 1, margin: '6px 0', background: t.sideDivider, opacity: 0.6 }} />
-            {pages.map(({ view, label, Icon }, i) => (
-              <RailButton key={view} size={size} label={view === 'connections' ? `${label}, ${s.orgs.length}${reminder ? `. ${reminder}` : ''}` : label} tip={pageTip(label, mac, i)} current={s.view === view} onClick={() => act.showView(view)}>
+            {pages.map(({ view, label, Icon }) => (
+              <RailButton key={view} size={size} label={view === 'connections' ? `${label}, ${s.orgs.length}${reminder ? `. ${reminder}` : ''}` : label} tip={pageTip(view, label)} current={s.view === view} onClick={() => act.showView(view)}>
                 {!mac && s.view === view && pill}
                 <Icon size={icon} strokeWidth={1.8} aria-hidden />
                 {view === 'connections' && <ReminderDot corner={Math.round(size / 5)} />}
@@ -364,8 +365,8 @@ export function Sidebar() {
               </div>
             </div>
 
-            {shownPages(s.settings).map(({ view, label, Icon }, i) => (
-              <NavItem key={view} current={s.view === view} onClick={() => act.showView(view)} pill={pill} title={pageTip(label, mac, i)}>
+            {shownPages(s.settings).map(({ view, label, Icon }) => (
+              <NavItem key={view} current={s.view === view} onClick={() => act.showView(view)} pill={pill} title={pageTip(view, label)}>
                 <Icon size={16} strokeWidth={1.8} aria-hidden />
                 <span style={{ flex: 1 }}>{label}</span>
                 {view === 'connections' && <ReminderDot />}

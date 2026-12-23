@@ -2,7 +2,7 @@
 // connection, an action or a saved query, then press Return. Everything it does
 // is something the app already does elsewhere, through the same store actions.
 
-import { ArrowLeftRight, Boxes, Check, Copy, Download, ExternalLink, FlaskConical, Info, Link, Monitor, Moon, Palette as PaletteIcon, PanelLeft, Play, Plus, Radio, RefreshCw, Rocket, Search, Settings as Gear, Settings2, SquareTerminal, Sun, Upload, type LucideIcon } from 'lucide-react';
+import { ArrowLeftRight, Boxes, Check, Copy, Download, ExternalLink, FlaskConical, Info, Link, Monitor, Moon, Palette as PaletteIcon, PanelLeft, Play, Plus, Radio, RefreshCw, Rocket, Search, Settings as Gear, Settings2, SquareTerminal, Sun, Trash2, Upload, type LucideIcon } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { KINDS } from '../lib/orgs';
 import { commandsShortcut, groupEntries, highlightParts, openOrgShortcut, pushRecent, rankEntries, type PaletteEntry } from '../lib/palette';
@@ -13,7 +13,8 @@ import type { Settings } from '../lib/types';
 import { devHubs, useStore } from '../state/store';
 import { useUi } from '../theme/theme';
 import { useCopy, useRemembered } from './Page';
-import { PAGES, pageShortcut, shownPages, sidebarShortcut } from './Sidebar';
+import { pageShortcut } from '../lib/page-keys';
+import { PAGES, shownPageKeys, shownPages, sidebarShortcut } from './Sidebar';
 import { KindAvatar, srOnly } from './ui';
 
 interface Entry extends PaletteEntry {
@@ -73,10 +74,11 @@ export function CommandPalette({ onClose, refresh }: { onClose: () => void; refr
     const kbd = (keys: string) => <Keys keys={keys} />;
     const checkMark = <Check size={15} strokeWidth={2.4} aria-label="Current" />;
 
-    shownPages(s.settings).forEach(({ view, label, Icon, keywords }, i) => {
-      const keys = pageShortcut(mac, i);
+    const pageKeys = shownPageKeys(s.settings);
+    for (const { view, label, Icon, keywords } of shownPages(s.settings)) {
+      const keys = pageShortcut(mac, pageKeys, view);
       out.push({ id: `page:${view}`, group: 'Pages', title: label, keywords: keywords ? `page go to open ${keywords}` : 'page go to open', icon: icon(Icon), meta: keys ? kbd(keys) : undefined, run: () => act.showView(view) });
-    });
+    }
 
     const live = s.orgs.filter((o) => o.status !== 'expired');
     const activeOrg = live.find((o) => o.username === s.settings.activeUsername) ?? null;
@@ -104,6 +106,11 @@ export function CommandPalette({ onClose, refresh }: { onClose: () => void; refr
       out.push({ id: `org-open:${o.username}`, group: 'Connections', title: `Open ${o.name} in browser`, subtitle: orgLine(o), keywords: `${o.username} salesforce web`, boost: 2, icon: icon(ExternalLink), run: () => act.openOrg(o), typedOnly: true });
       out.push({ id: `org-setup:${o.username}`, group: 'Connections', title: `Open ${o.name} Setup`, subtitle: orgLine(o), keywords: `${o.username} salesforce web settings`, icon: icon(Settings2), run: () => act.openOrg(o, 'setup'), typedOnly: true });
       out.push({ id: `org-link:${o.username}`, group: 'Connections', title: `Copy login link for ${o.name}`, subtitle: orgLine(o), keywords: `${o.username} url frontdoor clipboard`, boost: LINK_BOOST, icon: icon(Link), run: () => act.copyLoginLink(o), typedOnly: true });
+    }
+
+    for (const o of live) {
+      if (o.kind !== 'scratch') continue;
+      out.push({ id: `org-delete:${o.username}`, group: 'Connections', title: `Delete scratch org ${o.name}…`, subtitle: orgLine(o), keywords: `${o.username} remove for good`, icon: icon(Trash2), run: () => act.askDeleteScratch([o.username]), typedOnly: true });
     }
 
     // The page's own refresh first: ⌘R does the same. On Connections it's "Check all connections", below.
@@ -174,7 +181,7 @@ export function CommandPalette({ onClose, refresh }: { onClose: () => void; refr
       out.push({ id: `theme:${th.key}`, group: 'Actions', title: `Appearance: ${th.label}`, keywords: 'theme mode color light dark', icon: icon(th.Icon), meta: on ? checkMark : undefined, run: () => act.updateSettings({ theme: th.key }) });
     }
     out.push({ id: 'action:updates', group: 'Actions', title: 'Check for updates', subtitle: 'sfDesk and the Salesforce CLI', keywords: 'upgrade version new', icon: icon(Download), run: () => act.checkUpdates() });
-    out.push({ id: 'action:settings', group: 'Actions', title: 'Settings', keywords: 'preferences options', icon: icon(Gear), meta: kbd(mac ? '⌘,' : 'Ctrl+,'), run: () => act.set({ pop: 'settings' }) });
+    out.push({ id: 'action:settings', group: 'Actions', title: 'Settings', keywords: 'preferences options keyboard shortcuts keys', icon: icon(Gear), meta: kbd(mac ? '⌘,' : 'Ctrl+,'), run: () => act.set({ pop: 'settings' }) });
     out.push({ id: 'action:about', group: 'Actions', title: 'About sfDesk', keywords: 'version license help', icon: icon(Info), run: () => act.set({ dialog: 'about', pop: null }) });
 
     const kindOrder: SnippetKind[] = ['soql', 'graphql', 'apex'];
@@ -378,7 +385,8 @@ export function CommandPalette({ onClose, refresh }: { onClose: () => void; refr
 }
 
 /** A key or shortcut drawn as a small key cap. */
-function Keys({ keys }: { keys: string }) {
+/** A shortcut, drawn as a key. */
+export function Keys({ keys }: { keys: string }) {
   const { t } = useUi();
   return (
     <kbd style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minWidth: 20, height: 20, padding: '0 5px', boxSizing: 'border-box', borderRadius: 5, border: `1px solid ${t.divider}`, background: t.codeBg, color: t.text2, fontFamily: 'inherit', fontSize: 11, fontWeight: 500, lineHeight: 1, whiteSpace: 'nowrap' }}>{keys}</kbd>

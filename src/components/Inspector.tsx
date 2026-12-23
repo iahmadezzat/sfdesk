@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { folderName } from '../lib/analyzer';
 import { getBackend } from '../lib/backend';
 import { canHead, familyChoicesFor, familyKeys, linkHint, linkOf } from '../lib/families';
-import { canSignInAgain, formatDay, KINDS, relTime, slug } from '../lib/orgs';
+import { canSignInAgain, formatDay, isLiveScratch, KINDS, relTime, slug } from '../lib/orgs';
 import { errorText, type Org } from '../lib/types';
 import { cmd, liveStatus, useStore } from '../state/store';
 import { useUi } from '../theme/theme';
@@ -229,6 +229,14 @@ export function Inspector({ o, overlay }: { o: Org; overlay: boolean }) {
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4, borderTop: `1px solid ${t.divider}`, paddingTop: 12 }}>
+          {isLiveScratch(o) && (
+            <>
+              <SecondaryButton danger onClick={() => act.askDeleteScratch([o.username])} style={{ alignSelf: 'flex-start', height: 30, padding: '0 12px' }}>
+                Delete scratch org…
+              </SecondaryButton>
+              <span style={{ marginBottom: 8, fontSize: 11.5, color: t.text2 }}>Deletes the org itself, with everything in it.</span>
+            </>
+          )}
           <SecondaryButton danger onClick={() => act.askRemove([o.username])} style={{ alignSelf: 'flex-start', height: 30, padding: '0 12px' }}>
             Remove connection…
           </SecondaryButton>
