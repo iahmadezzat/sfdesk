@@ -78,6 +78,7 @@ pub fn run() {
             commands::org_create_scratch,
             commands::org_create_scratch_cancel,
             commands::org_logout,
+            commands::org_delete_scratch,
             commands::alias_set,
             commands::config_default,
             commands::data_query,

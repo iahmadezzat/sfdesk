@@ -299,6 +299,18 @@ Needs two published releases, N and N+1.
   and replaces the last search. Space still ticks a focused checkbox, letters
   still pick an option in a drop-down reached with Tab, and typing in a text
   field, a dialog, the connection picker or ⌘K stays there.
+- [ ] Settings, Shortcuts: give ⌘4 another page, swap two, and set one to No page.
+  On Windows, going through a list with the arrow keys changes only that key and
+  the one the page came from.
+  The keys open what they say, from the number row and from a real number
+  keypad, and the sidebar's tooltips and ⌘K show them. On Windows with Num Lock
+  off the keypad does nothing. The choices are still there after a restart, and
+  Use the sidebar's order puts the first ten pages back.
+- [ ] Delete scratch org, from a connection's right-click menu, its details and
+  with two ticked: the orgs are gone from the Dev Hub's Active Scratch Orgs and
+  from `sf org list`. With the Dev Hub's connection removed, the dialog says to
+  add it. When deleting the default org fails (a user without the permission), it is
+  still the default org.
 - [ ] Settings: hiding Packages removes it from the sidebar and ⌘K, and the page
   shortcuts still match the sidebar. Hiding pools removes Pools and the "In pool"
   label from Connections.

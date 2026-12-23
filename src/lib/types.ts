@@ -135,6 +135,8 @@ export interface Settings {
   showPackages: boolean;
   /** Show scratch org pools on Connections. */
   showPools: boolean;
+  /** The pages ⌘1 to ⌘9 and ⌘0 open, in that order, '' for none. Empty: the sidebar's order (see lib/page-keys.ts). */
+  pageShortcuts: string[];
   /** Each connection's project folder, by username. Pages that work on a project open it for the active connection. */
   projects: Record<string, string>;
   /** The code editors' colors (lib/code-themes.ts). */
@@ -159,6 +161,7 @@ export const DEFAULT_SETTINGS: Settings = {
   expiryDismissed: {},
   showPackages: true,
   showPools: true,
+  pageShortcuts: [],
   projects: {},
   codeTheme: 'sfdesk',
 };

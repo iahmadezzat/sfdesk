@@ -73,6 +73,31 @@ describe('login words', () => {
   });
 });
 
+describe('deleting a scratch org', () => {
+  const orgs = ['foo', 'demo'];
+  const about = { subtitle: 'test@example.com · Scratch org · Connected' };
+  const entries = [
+    ...orgs.map((o) => E(`org-switch:${o}`, 'Connections', `Switch to ${o}`, { ...about, keywords: 'active connection org change use', boost: 6 })),
+    ...orgs.flatMap((o) => [E(`org-open:${o}`, 'Connections', `Open ${o} in browser`, { ...about, keywords: 'salesforce web', boost: 2 }), E(`org-link:${o}`, 'Connections', `Copy login link for ${o}`, { ...about, keywords: 'url frontdoor clipboard', boost: -10 })]),
+    ...orgs.map((o) => E(`org-delete:${o}`, 'Connections', `Delete ${o}…`, { ...about, keywords: 'scratch org remove for good', boost: -60 })),
+  ];
+  const found = (query: string) => rankEntries(entries, query).map((r) => r.entry.id);
+  it('comes after everything else about the org', () => {
+    for (const q of ['foo', 'org foo', 'scratch foo', 'scratch org foo']) {
+      const aboutFoo = found(q).filter((id) => id.endsWith(':foo'));
+      expect(found(q)[0]).toBe('org-switch:foo');
+      expect(aboutFoo.at(-1)).toBe('org-delete:foo');
+    }
+    // "de" starts both "Delete" and the org's name.
+    expect(found('de')[0]).toBe('org-switch:demo');
+  });
+  it('is there once "delete" is typed', () => {
+    expect(found('delete foo')).toEqual(['org-delete:foo']);
+    expect(found('delete')).toEqual(['org-delete:foo', 'org-delete:demo']);
+    expect(found('delete scratch org demo')).toEqual(['org-delete:demo']);
+  });
+});
+
 describe('matchEntry', () => {
   it('needs every word typed', () => {
     expect(matchEntry(ENTRIES[4], 'switch uat')).not.toBeNull();

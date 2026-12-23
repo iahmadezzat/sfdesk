@@ -85,7 +85,7 @@ sfDesk shows every Salesforce org your computer is signed in to, and gives you a
 | **Backup** | Back up an org's records, and if you like its files and metadata, to a folder, now or every day or week, and put deleted or changed records back from a backup | |
 | **Org Info** | Check security health, limits, storage, licenses and installed packages, or compare two orgs | |
 
-Shortcuts are shown for macOS. On Windows, use Ctrl for ⌘, Alt for ⌥ and Enter for ↵. Page shortcuts follow the pages you show: ⌘1 to ⌘9, then ⌘0 for the tenth.
+Shortcuts are shown for macOS. On Windows, use Ctrl for ⌘, Alt for ⌥ and Enter for ↵. The page shortcuts follow the sidebar's order until you [pick your own](#make-the-shortcuts-yours) in Settings → Shortcuts.
 
 ### Connections
 
@@ -103,6 +103,7 @@ Shortcuts are shown for macOS. On Windows, use Ctrl for ⌘, Alt for ⌥ and Ent
 ### Scratch orgs
 
 - **Create scratch orgs** from any Dev Hub: pick the edition, how many days it lasts and any of the 330 features, or use your project's definition file.
+- **Delete a scratch org** you're done with, not only its connection: right-click it on the Connections page, open its details, or tick several to delete them together. Salesforce deletes the org through its Dev Hub, so the Dev Hub has to be one of your connections, and sfDesk asks first.
 - **Pools keep scratch orgs ready.** Describe a pool once and **Fill pool** makes the missing orgs, within your Dev Hub's limits. **Take one** hands you the org with the most days left.
 - **Expiry reminders** 1, 3 or 7 days before a scratch org expires: a banner, a dot in the sidebar, and a notification when sfDesk is in the background.
 
@@ -230,10 +231,11 @@ Backups only read from the org; only a restore you confirm writes to it. Each ba
 ### Everywhere
 
 - **⌘K** switches connection, opens an org, goes to a page, runs an action or loads something you saved.
+- **⌘1 to ⌘9 and ⌘0** (Ctrl on Windows) open the pages you choose in Settings → Shortcuts, from the number row or the number keypad.
 - **⌘R** (Ctrl+R or F5 on Windows) refreshes the page you're on, as in a browser: it presses the page's refresh button, or the record panel's when that's open.
 - **Code colors.** Every editor colors SOQL, Apex and GraphQL. Pick the colors in Settings → Appearance: sfDesk, Visual Studio Code, GitHub, One Light and One Dark, Xcode and Solarized follow light and dark mode; Dracula, Monokai, Nord and Tokyo Night stay dark.
 - **Saved queries and scripts.** Every editor has a **Saved** menu (⌘S saves), plus **Format** (⇧⌥F) and **Copy**. Saved items work on any org and stay on your computer.
-- **Editor shortcuts, as in IntelliJ.** ⌘/ comments the line or the selected lines in and out: `//` in Apex and SOQL, `#` in GraphQL. In Apex, ⌥⌘/ (Ctrl+Shift+/ on Windows) adds a `/* */` block comment. ⌘D duplicates the line, ⌥⇧↑ and ⌥⇧↓ move lines, Tab and ⇧Tab indent every selected line, and ⌘⌫ deletes the line on macOS. Salesforce doesn't allow comments in SOQL, so sfDesk takes them out before a query runs.
+- **Editor shortcuts, as in IntelliJ.** ⌘/ comments the line or the selected lines in and out: `//` in Apex and SOQL, `#` in GraphQL. In Apex, ⌥⌘/ (Ctrl+Shift+/ on Windows) adds a `/* */` block comment. The keypad's / works for both. ⌘D duplicates the line, ⌥⇧↑ and ⌥⇧↓ move lines, Tab and ⇧Tab indent every selected line, and ⌘⌫ deletes the line on macOS. Salesforce doesn't allow comments in SOQL, so sfDesk takes them out before a query runs.
 - **Updates** for sfDesk and the Salesforce CLI show as a card in the sidebar, only when there is one.
 - **First run:** if the Salesforce CLI isn't installed, sfDesk downloads Salesforce's official installer, checks its signature and runs it.
 - **See the commands if you want.** Turn on *Show sf commands* in Settings → Advanced (⇧⌘.) to see the `sf` command behind every button. The last one that ran stays at the bottom of the window, with a button to copy it and one to show all of it.
@@ -397,6 +399,22 @@ Open **Org Info**, choose **Compare** and pick the second org. sfDesk reads both
   <img src="docs/screenshots/compare-macos.webp" width="900" alt="The Compare tab of Org Info on macOS: a production org next to its sandbox, with org-wide coverage of 78% against 82%, the 4 details that differ, such as release and instance, and Apex classes whose coverage changed or that only one org has.">
 </p>
 
+### Make the shortcuts yours
+
+⌘1 to ⌘9 and ⌘0 open the first ten pages in the sidebar. To change that, open **Settings** (⌘,), choose **Shortcuts** and pick a page for each key, or **No page** to leave one free. Picking a page that already has a shortcut swaps the two, and **Use the sidebar's order** puts everything back. The new keys show in the sidebar's tooltips and in ⌘K.
+
+<p align="center">
+  <img src="docs/screenshots/shortcuts-macos.webp" width="900" alt="The Shortcuts tab of Settings on macOS: a page picked for each of ⌘1 to ⌘9 and ⌘0, with Users on ⌘4 and Sandboxes on ⌘5, and a button to use the sidebar's order again.">
+</p>
+
+### Delete a scratch org
+
+**Remove connection** only signs you out on your computer, and the scratch org keeps counting against your Dev Hub's limit. **Delete scratch org** deletes the org itself. Right-click one in **Connections**, or tick several and press **Delete scratch orgs…**. sfDesk lists what goes and when each would have expired, and asks before it deletes anything.
+
+<p align="center">
+  <img src="docs/screenshots/delete-scratch-macos.webp" width="900" alt="The Connections page on macOS with a dialog that asks whether to delete two scratch orgs. It lists both with their username and expiry date, and warns that this can't be undone.">
+</p>
+
 ### Windows
 
 The same app follows Windows 11's design: Mica, Fluent controls and the standard window buttons.
@@ -459,6 +477,14 @@ Workbench and Salesforce Inspector work in a browser session for one org, and th
 ### Can sfDesk back up my org?
 
 Yes. The Backup page copies every record of an org to a folder on your computer as CSV files, with the Bulk API, and can add attachments and files and the org's metadata. It can run every day or week while sfDesk is open, copy only what changed since the last backup, and keep only the newest few. It restores too: it compares a backup with the org, then puts back deleted records (undeleting them, or inserting them again with their files and lookups) and rolls changed ones back to the backup's values, as you pick. The metadata folder deploys back with Deploy & Retrieve or `sf project deploy start --metadata-dir`.
+
+### Can I delete a scratch org from sfDesk?
+
+Yes. Right-click it on the Connections page and choose **Delete scratch org…**, or tick several to delete them together. That deletes the org in its Dev Hub with `sf org delete scratch`, while **Remove connection** only signs you out on your computer. The Dev Hub has to be one of your connections.
+
+### Can I change the keyboard shortcuts?
+
+You can choose which page each of ⌘1 to ⌘9 and ⌘0 opens (Ctrl on Windows), in Settings → Shortcuts. They work from the number row and the number keypad. The other shortcuts are fixed.
 
 ### Is there a Linux version?
 

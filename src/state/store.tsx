@@ -130,10 +130,11 @@ export interface State {
   aliasDraft: string | null;
   filter: FilterKey;
   query: string;
-  dialog: 'add' | 'remove' | 'scratch' | 'about' | 'export' | 'import' | null;
+  dialog: 'add' | 'remove' | 'deleteScratch' | 'scratch' | 'about' | 'export' | 'import' | null;
   sc: ScratchForm;
   xp: ExportForm;
   im: ImportForm;
+  /** The connections the remove or delete dialog is about, by username. */
   removeTargets: string[];
   removing: boolean;
   cleaning: boolean;
@@ -259,6 +260,7 @@ export const cmd = {
   login: (url: string, alias: string | null, setDefault = false) =>
     `sf org login web --instance-url ${url}${alias ? ` --alias ${alias}` : ''}${setDefault ? ' --set-default' : ''}`,
   logout: (o: Org) => `sf org logout --target-org ${shellArg(o.target)} --no-prompt`,
+  deleteScratch: (username: string) => `sf org delete scratch --target-org ${shellArg(username)} --no-prompt --json`,
   display: (o: Org) => `sf org display --target-org ${shellArg(o.target)} --json`,
   scratch: (hub: string, alias: string | null, days: number, setDefault: boolean, file: string | null) =>
     `sf org create scratch --target-dev-hub ${shellArg(hub)} --definition-file ${file ?? 'scratch-def.json'} --duration-days ${days}${alias ? ` --alias ${alias}` : ''}${setDefault ? ' --set-default' : ''} --wait 15`,
@@ -354,6 +356,10 @@ export interface Actions {
   relogin(usernames: string[], stopWaiting?: boolean): void;
   askRemove(usernames: string[]): void;
   doRemove(): void;
+  /** Opens the dialog that deletes scratch orgs for good, not only their connections. */
+  askDeleteScratch(usernames: string[]): void;
+  /** Deletes scratch orgs in their Dev Hub, one at a time. Returns what went wrong, one line per org left. */
+  deleteScratch(list: Org[], onNext: (o: Org) => void): Promise<string[]>;
   cleanUp(): void;
   openAdd(): void;
   startLogin(stopWaiting?: boolean): void;
@@ -590,19 +596,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       set((p) => ({ orgs: p.orgs.map((o) => (o.username === username ? { ...o, lastUsedMs: now() } : o)) }));
     };
 
-    /** Signs out of each org on this computer only, one at a time, and drops the ones that worked from the list. */
-    const logoutAll = async (list: Org[]) => {
+    /** Runs an sf command that ends a connection for each org, one at a time, and drops the ones that worked from the list. */
+    const endAll = async (list: Org[], lineOf: (o: Org) => string, call: (o: Org) => Promise<Ran>, onError?: (o: Org) => Promise<void>) => {
       const gone: Org[] = [];
       const errors: string[] = [];
       for (const o of list) {
-        const line = cmd.logout(o);
+        const line = lineOf(o);
         started(line);
         try {
-          record(await b().orgLogout(o.target));
+          record(await call(o));
           gone.push(o);
         } catch (e) {
           failed(line, e);
           errors.push(`${o.name}: ${errorText(e)}`);
+          await onError?.(o);
         }
       }
       const names = new Set(gone.map((o) => o.username));
@@ -615,6 +622,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         inspect: p.inspect && names.has(p.inspect) ? null : p.inspect,
       }));
       return { gone, errors, lostActive };
+    };
+
+    /** Signs out of each org on this computer only. */
+    const logoutAll = (list: Org[]) => endAll(list, cmd.logout, (o) => b().orgLogout(o.target));
+
+    /** sf stops using an org as the default before it deletes the org, so a delete that failed puts it back, unless another org is the default by now. */
+    const restoreDefault = async (o: Org) => {
+      if (!o.isDefault) return;
+      try {
+        const fresh = normalizeOrgs((await b().orgList(false)).result, ref.current.settings, now());
+        const still = fresh.find((x) => x.username === o.username);
+        if (still && !fresh.some((x) => x.isDefault)) await b().configDefault('org', still.target);
+      } catch {
+        // The delete that failed is what the dialog tells about.
+      }
     };
 
     const markStatus = (username: string, status: Org['status'], label?: string) =>
@@ -819,6 +841,24 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         set({ removing: false, dialog: null });
         if (errors.length) toast(errors.length === 1 ? `Couldn't remove ${errors[0]}` : `Couldn't remove ${errors.length} connections. ${errors[0]}`, 'error');
         else if (gone.length) toast(`Removed ${nameList(gone.map((o) => o.name))}` + (lostActive ? '. Pick a new active connection.' : ''));
+      },
+
+      askDeleteScratch(usernames) {
+        if (usernames.length) set({ dialog: 'deleteScratch', removeTargets: usernames, pop: null });
+      },
+
+      async deleteScratch(list, onNext) {
+        const { gone, errors, lostActive } = await endAll(
+          list,
+          (o) => cmd.deleteScratch(o.username),
+          (o) => {
+            onNext(o);
+            return b().orgDeleteScratch(o.username);
+          },
+          restoreDefault,
+        );
+        if (gone.length) toast(`Deleted ${nameList(gone.map((o) => o.name))}` + (lostActive ? '. Pick a new active connection.' : ''));
+        return errors;
       },
 
       async cleanUp() {

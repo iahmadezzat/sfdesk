@@ -48,6 +48,9 @@ pub struct Settings {
     pub show_packages: bool,
     /// Show scratch org pools on Connections.
     pub show_pools: bool,
+    /// The pages Command-1 to 9 and 0 (Ctrl on Windows) open, in that order, "" for none.
+    /// Empty: the pages in the sidebar's order.
+    pub page_shortcuts: Vec<String>,
     /// Each connection's project folder, by username: the pages that work on a
     /// project (Deploy & Retrieve, Code Analyzer, Packages) open it when that
     /// connection is the active one.
@@ -91,6 +94,7 @@ impl Default for Settings {
             expiry_dismissed: BTreeMap::new(),
             show_packages: true,
             show_pools: true,
+            page_shortcuts: Vec::new(),
             projects: BTreeMap::new(),
             code_theme: "sfdesk".into(),
         }
@@ -197,6 +201,14 @@ impl Settings {
         if self.expiry_dismissed.len() > 500 {
             self.expiry_dismissed = self.expiry_dismissed.into_iter().take(500).collect();
         }
+        // A bad entry goes blank rather than away: the others keep their places. The window
+        // knows which pages there are.
+        self.page_shortcuts.truncate(10);
+        for page in &mut self.page_shortcuts {
+            if page.len() > 20 || !page.bytes().all(|b| b.is_ascii_lowercase()) {
+                page.clear();
+            }
+        }
         self.projects.retain(|u, p| project_ok(u, p));
         if self.projects.len() > 500 {
             self.projects = self.projects.into_iter().take(500).collect();
@@ -302,6 +314,21 @@ mod tests {
         assert!(old.sanitized().recent_connections.is_empty());
         s.recent_connections = (0..80).map(|i| format!("u{i}@x.y")).collect();
         assert_eq!(s.sanitized().recent_connections.len(), 50);
+    }
+
+    #[test]
+    fn page_shortcuts_keep_their_places() {
+        let s: Settings =
+            serde_json::from_str("{\"pageShortcuts\":[\"query\",\"\",\"../evil\",\"users\"]}")
+                .unwrap();
+        assert_eq!(s.sanitized().page_shortcuts, vec!["query", "", "", "users"]);
+        let long = Settings {
+            page_shortcuts: vec!["jobs".into(); 40],
+            ..Settings::default()
+        };
+        assert_eq!(long.sanitized().page_shortcuts.len(), 10);
+        let old: Settings = serde_json::from_str("{}").unwrap();
+        assert!(old.sanitized().page_shortcuts.is_empty());
     }
 
     #[test]

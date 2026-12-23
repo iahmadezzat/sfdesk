@@ -1,6 +1,6 @@
 import { Check, ChevronDown, ChevronUp, CircleAlert, Copy, ExternalLink, KeyRound, Search, SquareTerminal, Trash2, Upload, X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { canSignInAgain, KINDS, pickerGroups, recentOrgs, relTime, type PickerRow } from '../lib/orgs';
+import { canSignInAgain, isLiveScratch, KINDS, pickerGroups, recentOrgs, relTime, type PickerRow } from '../lib/orgs';
 import { commandsShortcut, highlightParts, openPickedShortcut } from '../lib/palette';
 import { useStore } from '../state/store';
 import { ACCENTS, type AccentKey } from '../theme/tokens';
@@ -9,8 +9,10 @@ import { highlightHtml } from '../lib/highlight';
 import { useCopy } from './Page';
 import { Select, Tabs } from './Panels';
 import { useUi } from '../theme/theme';
+import { digitShortcut, PAGE_DIGITS, pickPageKey, savedPageKeys } from '../lib/page-keys';
 import { ConnectionMenu } from './ConnectionMenu';
-import { sidebarPopLeft } from './Sidebar';
+import { Keys } from './Palette';
+import { PAGES, shownPageKeys, shownPages, sidebarPopLeft } from './Sidebar';
 import { APP_ICONS, AppIcon, ErrorDetails, KindAvatar, PopHeader, Popover, SecondaryButton, Spinner, srOnly, StatusDot, Switch } from './ui';
 import { REMINDER_CHOICES } from '../lib/reminders';
 
@@ -132,6 +134,8 @@ export function BulkBar() {
   if (!ids.length) return null;
   // Only orgs that are not signed in can usefully sign in again.
   const fixable = s.orgs.filter((o) => s.selected[o.username] && canSignInAgain(o)).map((o) => o.username);
+  // Only when every one of them is a scratch org, so nothing else seems to be deleted.
+  const allScratch = s.orgs.every((o) => !s.selected[o.username] || isLiveScratch(o));
   const btn = { height: 32, padding: '0 12px', display: 'inline-flex', alignItems: 'center', gap: 6, border: 0, borderRadius: t.btnRadius, background: 'transparent', fontSize: 13 } as const;
   return (
     <div
@@ -175,6 +179,12 @@ export function BulkBar() {
         <Trash2 size={15} strokeWidth={1.9} aria-hidden />
         Remove…
       </button>
+      {allScratch && (
+        <button type="button" onClick={() => act.askDeleteScratch(ids)} style={{ ...btn, color: t.danger, fontWeight: 600 }}>
+          <Trash2 size={15} strokeWidth={1.9} aria-hidden />
+          Delete scratch {ids.length === 1 ? 'org' : 'orgs'}…
+        </button>
+      )}
       <button type="button" onClick={() => act.set({ selected: {} })} aria-label="Clear selection" style={{ ...btn, width: 32, padding: 0, justifyContent: 'center', color: t.text2 }}>
         <X size={13} strokeWidth={2.2} aria-hidden />
       </button>
@@ -602,10 +612,11 @@ function CodeColors() {
   );
 }
 
-type SettingsTab = 'general' | 'appearance' | 'advanced';
+type SettingsTab = 'general' | 'appearance' | 'shortcuts' | 'advanced';
 const SETTINGS_TABS: { key: SettingsTab; label: string }[] = [
   { key: 'general', label: 'General' },
   { key: 'appearance', label: 'Appearance' },
+  { key: 'shortcuts', label: 'Shortcuts' },
   { key: 'advanced', label: 'Advanced' },
 ];
 /** The tab Settings opens on: the one used last, while sfDesk is open. */
@@ -621,6 +632,66 @@ function SettingGroup({ title, id, divider, children }: { title: string; id?: st
       </span>
       {children}
     </div>
+  );
+}
+
+/** The page each of ⌘1 to ⌘9 and ⌘0 opens (Ctrl on Windows). */
+function PageShortcuts() {
+  const { s, act } = useStore();
+  const { t, mac } = useUi();
+  const pages = shownPages(s.settings);
+  const shown = pages.map((p) => p.view);
+  const keys = shownPageKeys(s.settings);
+  const custom = s.settings.pageShortcuts.length > 0;
+  /**
+   * The keys as they were when a list got the focus. On Windows a closed list takes each
+   * page the arrow keys pass on the way, so every pick there swaps with these, not with
+   * the pick before it.
+   */
+  const before = useRef<{ i: number; keys: typeof keys } | null>(null);
+  const pick = (i: number, page: (typeof keys)[number]) => {
+    const from = before.current?.i === i ? before.current.keys : keys;
+    act.updateSettings({ pageShortcuts: savedPageKeys(pickPageKey(from, i, page), shown) });
+  };
+  const options = [{ value: '' as const, label: 'No page' }, ...pages.map((p) => ({ value: p.view, label: p.label }))];
+  return (
+    <SettingGroup title="Pages">
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+        {PAGE_DIGITS.map((d, i) => {
+          const view = keys[i];
+          // Picked, then hidden from the sidebar: it opens again once the page is back.
+          const hidden = view && !shown.includes(view) ? PAGES.find((p) => p.view === view) : undefined;
+          return (
+            <div key={d} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <span aria-hidden style={{ flex: `0 0 ${mac ? 32 : 50}px`, display: 'inline-flex' }}>
+                <Keys keys={digitShortcut(mac, d)} />
+              </span>
+              <span onFocus={() => (before.current = { i, keys })} onBlur={() => (before.current = null)} style={{ flex: 1, minWidth: 0, display: 'flex' }}>
+                <Select
+                  label={`${digitShortcut(mac, d)} opens`}
+                  value={view}
+                  options={hidden ? [...options, { value: hidden.view, label: `${hidden.label} (hidden)` }] : options}
+                  onChange={(v) => pick(i, v)}
+                  width={'100%'}
+                  plain
+                />
+              </span>
+            </div>
+          );
+        })}
+      </div>
+      <span style={{ fontSize: 11.5, lineHeight: 1.4, color: t.text2 }}>{custom ? 'Picking a page that has a shortcut swaps the two.' : 'They follow the sidebar’s order until you pick a page.'} The number keypad works too.</span>
+      <SecondaryButton
+        disabled={!custom}
+        onClick={() => {
+          before.current = null;
+          act.updateSettings({ pageShortcuts: [] });
+        }}
+        style={{ alignSelf: 'flex-start', height: 28, padding: '0 12px', fontSize: 12.5 }}
+      >
+        Use the sidebar’s order
+      </SecondaryButton>
+    </SettingGroup>
   );
 }
 
@@ -725,6 +796,7 @@ export function SettingsPopover() {
         </SettingGroup>
       </>
     ),
+    shortcuts: <PageShortcuts />,
     advanced: (
       <>
         <SettingGroup title="Commands">
@@ -750,7 +822,7 @@ export function SettingsPopover() {
     ),
   };
   return (
-    <Popover label="Settings" style={{ left: sidebarPopLeft(mac, s.settings.sidebarCollapsed, s.buttons), bottom: 16, gap: 12, maxHeight: 'calc(100% - 32px)', overflow: 'hidden' }}>
+    <Popover label="Settings" style={{ width: 384, left: sidebarPopLeft(mac, s.settings.sidebarCollapsed, s.buttons), bottom: 16, gap: 12, maxHeight: 'calc(100% - 32px)', overflow: 'hidden' }}>
       <PopHeader title="Settings" onClose={() => act.set({ pop: null })} />
       <Tabs items={SETTINGS_TABS} value={tab} onChange={pick} label="Settings sections" style={{ alignSelf: 'flex-start' }} />
       {/* Every tab sits in the same grid cell, so the popover keeps the tallest

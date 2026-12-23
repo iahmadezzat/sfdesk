@@ -345,6 +345,21 @@ export function nameList(names: string[], max = 3): string {
   return `${names.slice(0, max).join(', ')} and ${names.length - max} more`;
 }
 
+/** A scratch org that is still there to delete. One that expired is gone already: only its connection is left. */
+export const isLiveScratch = (o: Pick<Org, 'kind' | 'status'>): boolean => o.kind === 'scratch' && o.status !== 'expired';
+
+/**
+ * Why a scratch org can't be deleted from here now, or null when it can. Salesforce deletes
+ * it through its Dev Hub, so that has to be a connection that is signed in.
+ */
+export function scratchDeleteBlock(o: Pick<Org, 'devHubUsername'>, orgs: readonly Pick<Org, 'username' | 'name' | 'status'>[]): string | null {
+  const user = o.devHubUsername;
+  if (!user) return 'sf doesn’t know which Dev Hub made it.';
+  const hub = orgs.find((x) => x.username.toLowerCase() === user.toLowerCase());
+  if (!hub) return `Its Dev Hub, ${user}, isn’t one of your connections. Add it first.`;
+  return hub.status === 'relogin' ? `Sign in to its Dev Hub, ${hub.name}, again first.` : null;
+}
+
 /** True when signing in again could help: not for scratch orgs, and not for orgs that are signed in. */
 export function canSignInAgain(o: Pick<Org, 'kind' | 'status' | 'signedIn'>): boolean {
   return o.kind !== 'scratch' && o.status !== 'expired' && !o.signedIn;

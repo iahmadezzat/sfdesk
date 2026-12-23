@@ -496,14 +496,15 @@ export function CodeEditor({ id, label, value, onChange, onRun, placeholder, hei
             // Line editing, as in IntelliJ. ⌘ is Ctrl on Windows.
             const cmd = mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
             const { selectionStart: from, selectionEnd: to } = el;
-            // ⌘/ comments lines (Ctrl+/; the / key, or one that types /, like Shift+7 on a German keyboard).
-            if (comments && cmd && !e.altKey && (e.code === 'Slash' ? !e.shiftKey : e.key === '/')) {
+            // ⌘/ comments lines (Ctrl+/; the / key, here or on the keypad, or one that types /, like Shift+7 on a German keyboard).
+            const slash = e.code === 'Slash' || e.code === 'NumpadDivide';
+            if (comments && cmd && !e.altKey && (slash ? !e.shiftKey : e.key === '/')) {
               e.preventDefault();
               applyEdit(el, toggleLineComment(el.value, from, to, comments.line));
               return;
             }
             // ⌥⌘/ (Ctrl+Shift+/) adds or takes away a block comment, in Apex only.
-            if (comments?.block && e.code === 'Slash' && (mac ? e.metaKey && e.altKey && !e.ctrlKey && !e.shiftKey : e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey)) {
+            if (comments?.block && slash && (mac ? e.metaKey && e.altKey && !e.ctrlKey && !e.shiftKey : e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey)) {
               e.preventDefault();
               applyEdit(el, toggleBlockComment(el.value, from, to));
               return;

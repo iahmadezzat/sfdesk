@@ -48,6 +48,8 @@ export interface Backend {
   orgLoginWeb(instanceUrl: string, alias: string | null, setDefault: boolean, stopWaiting?: boolean): Promise<Ran>;
   orgLoginCancel(): Promise<void>;
   orgLogout(target: string): Promise<Ran>;
+  /** Deletes a scratch org for good (`sf org delete scratch`), in its Dev Hub and on this computer. */
+  orgDeleteScratch(username: string): Promise<Ran>;
   orgCreateScratch(hub: string, alias: string | null, days: number, definition: Record<string, unknown>, setDefault: boolean): Promise<Ran>;
   orgCreateScratchCancel(): Promise<void>;
   aliasSet(alias: string, username: string, oldAlias: string | null): Promise<Ran>;
@@ -534,6 +536,7 @@ async function tauriBackend(): Promise<Backend> {
     orgLoginWeb: (instanceUrl, alias, setDefault, stopWaiting = false) => invoke('org_login_web', { instanceUrl, alias, setDefault, stopWaiting }),
     orgLoginCancel: () => invoke('org_login_cancel'),
     orgLogout: (target) => invoke('org_logout', { target }),
+    orgDeleteScratch: (username) => invoke('org_delete_scratch', { username }),
     orgCreateScratch: (hub, alias, days, definition, setDefault) => invoke('org_create_scratch', { hub, alias, days, definition, setDefault }),
     orgCreateScratchCancel: () => invoke('org_create_scratch_cancel'),
     aliasSet: (alias, username, oldAlias) => invoke('alias_set', { alias, username, oldAlias }),

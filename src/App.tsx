@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Header, Filters, ExpiredBanner, OrgTable } from './components/Connections';
-import { AboutDialog, AddDialog, RemoveDialog, ScratchDialog } from './components/Dialogs';
+import { AboutDialog, AddDialog, DeleteScratchDialog, RemoveDialog, ScratchDialog } from './components/Dialogs';
 import { ExportDialog, ImportDialog } from './components/Transfer';
 import { FirstRun } from './components/FirstRun';
 import { Inspector } from './components/Inspector';
@@ -24,7 +24,7 @@ import { ActivePicker, BulkBar, LastCommand, SettingsPopover, Toast, UpdatesPopo
 import { CommandPalette } from './components/Palette';
 import { isCommandsShortcut, isOpenOrgShortcut, isPaletteShortcut } from './lib/palette';
 import { isRefreshShortcut, refreshButton, refreshWhat } from './lib/refresh';
-import { Sidebar, SidebarToggle, isSidebarShortcut, pageForShortcut, shownPages, sidebarWidth } from './components/Sidebar';
+import { Sidebar, SidebarToggle, isSidebarShortcut, pageForShortcut, sidebarWidth } from './components/Sidebar';
 import { AppIcon } from './components/ui';
 import { getBackend } from './lib/backend';
 import { installScrollbars } from './lib/scrollbars';
@@ -98,16 +98,16 @@ function Shell() {
   opened.current.add(s.view);
 
   // Control-Command-S on macOS, Ctrl+B on Windows: collapse or expand the sidebar.
-  // Command-1 to 9 and 0 (Ctrl+1 to 9 and 0) open the pages shown in the sidebar, in order,
-  // and Command-comma (Ctrl+comma) Settings. Shift-Command-O (Ctrl+Shift+O) opens the active
+  // Command-1 to 9 and 0 (Ctrl+1 to 9 and 0) open the pages picked in Settings, or those in
+  // the sidebar in order, and Command-comma (Ctrl+comma) Settings. Shift-Command-O (Ctrl+Shift+O) opens the active
   // connection in the browser.
   const collapsed = s.settings.sidebarCollapsed;
-  const showPackages = s.settings.showPackages;
+  const { showPackages, pageShortcuts } = s.settings;
   const activeOrg = s.orgs.find((o) => o.username === s.settings.activeUsername) ?? null;
   useEffect(() => {
     if (s.firstRun) return;
     const onKey = (e: KeyboardEvent) => {
-      const page = pageForShortcut(e, mac, shownPages({ showPackages }));
+      const page = pageForShortcut(e, mac, { showPackages, pageShortcuts });
       if (page) {
         e.preventDefault();
         act.showView(page);
@@ -132,7 +132,7 @@ function Shell() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [s.firstRun, s.dialog, mac, collapsed, showPackages, activeOrg, act]);
+  }, [s.firstRun, s.dialog, mac, collapsed, showPackages, pageShortcuts, activeOrg, act]);
 
   // Command-K (Ctrl+K) opens or closes the command palette, from anywhere: also from a
   // code editor or a field that keeps its keys to itself, so it listens before them.
@@ -359,6 +359,7 @@ function Shell() {
       <SettingsPopover />
       {s.dialog === 'add' && <AddDialog />}
       {s.dialog === 'remove' && <RemoveDialog />}
+      {s.dialog === 'deleteScratch' && <DeleteScratchDialog />}
       {s.dialog === 'scratch' && <ScratchDialog />}
       {s.dialog === 'about' && <AboutDialog />}
       {s.dialog === 'export' && <ExportDialog />}
