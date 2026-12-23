@@ -23,7 +23,7 @@ use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-type Res<T> = Result<T, String>;
+pub(crate) type Res<T> = Result<T, String>;
 
 macro_rules! ensure {
     ($cond:expr, $($msg:tt)+) => {
@@ -33,13 +33,38 @@ macro_rules! ensure {
     };
 }
 
-struct Org {
+pub(crate) struct Org {
     sf: Sf,
-    target: String,
+    pub(crate) target: String,
     api: String,
 }
 
 impl Org {
+    /// The org to test in. Never anything but a sandbox.
+    pub(crate) async fn sandbox(state: &AppState, target: String) -> Self {
+        let sf = get_sf(state).await.expect("sf not found");
+        let api = crate::orginfo::data_api(&sf, &target).await;
+        let org = Org { sf, target, api };
+        let info = org
+            .query(
+                "SELECT Id, Name, IsSandbox, OrganizationType FROM Organization",
+                false,
+            )
+            .await
+            .expect("couldn't ask the org what it is");
+        let o = info.first().cloned().unwrap_or_default();
+        println!(
+            "org {} ({}, {}), IsSandbox {}, API {}",
+            o["Name"], o["Id"], o["OrganizationType"], o["IsSandbox"], org.api
+        );
+        assert_eq!(
+            o["IsSandbox"],
+            Value::Bool(true),
+            "SFDESK_E2E_ORG must be a sandbox"
+        );
+        org
+    }
+
     async fn run(&self, a: &[&str]) -> Res<Value> {
         let mut list = args(a);
         list.extend(args(&["--target-org", &self.target, "--json"]));
@@ -56,7 +81,7 @@ impl Org {
     }
 
     /// Records of a query; `all` includes deleted ones.
-    async fn query(&self, soql: &str, all: bool) -> Res<Vec<Value>> {
+    pub(crate) async fn query(&self, soql: &str, all: bool) -> Res<Vec<Value>> {
         let file = TempFile::write("e2e", "soql", soql).map_err(|e| e.to_string())?;
         let f = file.arg();
         let mut a = vec!["data", "query", "--file", &f];
@@ -71,7 +96,7 @@ impl Org {
             .unwrap_or_default())
     }
 
-    async fn rest(&self, method: &str, path: &str, body: &Value) -> Res<Value> {
+    pub(crate) async fn rest(&self, method: &str, path: &str, body: &Value) -> Res<Value> {
         let file = TempFile::write("e2e", "json", &body.to_string()).map_err(|e| e.to_string())?;
         let full = format!("{}/{path}", self.api);
         let mut list = args(&[
@@ -94,7 +119,7 @@ impl Org {
     }
 
     /// Inserts records of one object; all or none.
-    async fn insert(&self, object: &str, records: Vec<Value>) -> Res<Vec<String>> {
+    pub(crate) async fn insert(&self, object: &str, records: Vec<Value>) -> Res<Vec<String>> {
         let records: Vec<Value> = records
             .into_iter()
             .map(|mut r| {
@@ -826,7 +851,7 @@ async fn scenario(state: &AppState, org: &Org, stamp: &str, folder: &Path) -> Re
 }
 
 /// Deletes everything the test made, from the Recycle Bin too.
-async fn clean_up(org: &Org, stamp: &str) {
+pub(crate) async fn clean_up(org: &Org, stamp: &str) {
     let p = format!("sfDesk e2e {stamp}%");
     let code = format!(
         "String p = '{p}';\n\
@@ -861,28 +886,7 @@ fn backs_up_and_restores_a_sandbox() {
         std::fs::create_dir_all(&folder).unwrap();
         let state = AppState::new(folder.join("app"), Settings::default());
         std::fs::create_dir_all(&state.dir).unwrap();
-        let sf = get_sf(&state).await.expect("sf not found");
-        let api = crate::orginfo::data_api(&sf, &target).await;
-        let org = Org { sf, target, api };
-
-        // Never anything but a sandbox.
-        let info = org
-            .query(
-                "SELECT Id, Name, IsSandbox, OrganizationType FROM Organization",
-                false,
-            )
-            .await
-            .expect("couldn't ask the org what it is");
-        let o = info.first().cloned().unwrap_or_default();
-        println!(
-            "org {} ({}, {}), IsSandbox {}, API {}",
-            o["Name"], o["Id"], o["OrganizationType"], o["IsSandbox"], org.api
-        );
-        assert_eq!(
-            o["IsSandbox"],
-            Value::Bool(true),
-            "SFDESK_E2E_ORG must be a sandbox"
-        );
+        let org = Org::sandbox(&state, target).await;
 
         let backups = folder.join("backups");
         std::fs::create_dir_all(&backups).unwrap();

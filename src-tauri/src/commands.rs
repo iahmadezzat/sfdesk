@@ -51,6 +51,8 @@ pub struct AppState {
     pub backup: std::sync::Mutex<crate::backup::BackupState>,
     /// The Backup page's restore: comparing, applying, or the last one.
     pub restore: std::sync::Mutex<crate::restore::RestoreState>,
+    /// The Import & Export page's copy between orgs: checking, copying, or the last one.
+    pub copy: std::sync::Mutex<crate::orgcopy::CopyState>,
     /// The Deploy & Retrieve page's comparison with the org, until it closes.
     pub deploy: std::sync::Mutex<crate::deploy::DeployState>,
     /// Stops a comparison's retrieve, or a retrieve into the project.
@@ -78,6 +80,7 @@ impl AppState {
             data: std::sync::Mutex::new(Default::default()),
             backup: std::sync::Mutex::new(Default::default()),
             restore: std::sync::Mutex::new(Default::default()),
+            copy: std::sync::Mutex::new(Default::default()),
             deploy: std::sync::Mutex::new(Default::default()),
             compare_cancel: std::sync::Mutex::new(None),
             retrieve_cancel: std::sync::Mutex::new(None),

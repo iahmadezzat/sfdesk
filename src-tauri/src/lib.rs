@@ -17,6 +17,10 @@ mod jobs;
 mod latest;
 mod login_port;
 mod net;
+mod orgcopy;
+#[cfg(test)]
+mod orgcopy_e2e;
+mod orgcopy_rules;
 mod orginfo;
 mod packages;
 mod pools;
@@ -200,6 +204,12 @@ pub fn run() {
             restore::restore_clear,
             restore::restore_apply,
             restore::restore_reveal,
+            orgcopy::copy_check,
+            orgcopy::copy_status,
+            orgcopy::copy_stop,
+            orgcopy::copy_clear,
+            orgcopy::copy_start,
+            orgcopy::copy_reveal,
             deploy::deploy_inventory,
             deploy::deploy_ignore_file,
             deploy::deploy_source_read,
