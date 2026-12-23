@@ -277,9 +277,9 @@ async fn copies_there_again_and_back() {
     );
     // The log names every record.
     let log = PathBuf::from(s["log"].as_str().unwrap());
-    let accounts = std::fs::read_to_string(log.join("Account.csv")).unwrap();
-    assert_eq!(accounts.lines().count(), 1 + 4 + 1, "{accounts}");
-    assert!(accounts.contains(harbor["Id"].as_str().unwrap()));
+    let csv = std::fs::read_to_string(log.join("Account.csv")).unwrap();
+    assert_eq!(csv.lines().count(), 1 + 4 + 1, "{csv}");
+    assert!(csv.contains(harbor["Id"].as_str().unwrap()));
     assert!(log.join("copy.json").is_file());
 
     // ---- Again: everything is there, and the same ----
