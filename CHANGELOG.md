@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.4.0](https://github.com/iahmadezzat/sfdesk/compare/v1.3.0...v1.4.0) (2026-12-23)
+
+
+### Features
+
+* choose what ⌘0 to ⌘9 open, and delete scratch orgs ([#72](https://github.com/iahmadezzat/sfdesk/issues/72)) ([f975866](https://github.com/iahmadezzat/sfdesk/commit/f9758666909f5df565d33652ddbb51db7accc02e))
+* copy an org's login link ([#71](https://github.com/iahmadezzat/sfdesk/issues/71)) ([0d4e03e](https://github.com/iahmadezzat/sfdesk/commit/0d4e03e5c9556076d6380f9833028369a3ec2693))
+* start searching connections as soon as you type ([#68](https://github.com/iahmadezzat/sfdesk/issues/68)) ([8879e5c](https://github.com/iahmadezzat/sfdesk/commit/8879e5cf17c46be9e2d823f6835276768ff5c59e))
+
+
+### Bug Fixes
+
+* find Salesforce CLI updates on networks that block npm ([#70](https://github.com/iahmadezzat/sfdesk/issues/70)) ([7d9fa79](https://github.com/iahmadezzat/sfdesk/commit/7d9fa79e153b1beabbad1c08f66b296833dfe27d))
+
 ## [1.3.0](https://github.com/iahmadezzat/sfdesk/compare/v1.2.0...v1.3.0) (2026-12-22)
 
 
