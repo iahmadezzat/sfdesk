@@ -305,8 +305,9 @@ Needs two published releases, N and N+1.
   a record in the target and copy the other way: only that one differs, and
   Update brings back its value but not the .invalid email. Turn off Bring the
   records they point to: the check says which lookups stay blank. A record a
-  validation rule refuses is listed with its reason, and records under it say
-  they need it. Stop one halfway: what was added stays, the log says so, and a
+  validation rule refuses is listed with its reason. Records under it that need
+  it fail too; the others go in, listed as missing it, and a new check offers to
+  update them once it's in. Stop one halfway: what was added stays, the log says so, and a
   new check finds it. The log folder in Downloads has a CSV per object and
   copy.json. With a production org as the target, stop at the red Copy to
   production button. On Windows, use connections whose names have spaces.

@@ -26,7 +26,7 @@ use crate::backup::{
 use crate::commands::{args, get_sf, join_err, org_class, AppState, TempFile, R};
 use crate::dataio::{clean_error, rest_body};
 use crate::orgcopy_rules::{
-    changed_record, copied, copy_order, differences, fields, id_of, identity_fields, is_owner,
+    changed_record, copied, copy_order, differences, fields, filled_in, id_of, identity_fields,
     links_name, lookup_label, made_by_salesforce, match_by, new_record, quoted, read_links,
     same_record, same_username, setup_keys, status_after, text, truthy, username_condition, Emails,
     Ids, New, Rec, Rules, To,
@@ -37,13 +37,13 @@ use crate::sf::{self, Sf, SfError};
 use chrono::Local;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::{HashMap, HashSet};
+use std::collections::{hash_map::Entry, HashMap, HashSet};
+use std::fs::File;
 use std::future::Future;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, MutexGuard};
 use tauri::{AppHandle, State};
 use tokio::sync::{watch, Semaphore};
 
@@ -60,6 +60,9 @@ pub(crate) const QUERIES: usize = 25;
 pub(crate) const IDS: usize = 300;
 /// Values looked for in one query, and the longest condition a person can write.
 const VALUES: usize = 60;
+/// Queries of more than a page followed at once. Salesforce keeps a person's last
+/// 10 and forgets the others, and they may have some of their own open.
+const OPEN: usize = 5;
 const MAX_CONDITION: usize = 10_000;
 /// Most objects picked, and how many rounds of parents of parents are followed.
 const MAX_NODES: usize = 60;
@@ -68,7 +71,6 @@ const MAX_ROUNDS: usize = 25;
 const SHOWN_PROBLEMS: usize = 30;
 /// Salesforce counts about 2 KB of storage for a record.
 const RECORD_KB: u64 = 2;
-const LONG: Duration = Duration::from_secs(10 * 60);
 
 // ---------------------------------------------------------------------------
 // What the person asks for
@@ -113,6 +115,9 @@ pub struct CheckInput {
     pub same_org: bool,
     #[serde(skip)]
     pub as_new: bool,
+    /// Also for tests: something smaller than MAX_RECORDS.
+    #[serde(skip)]
+    pub most: Option<usize>,
 }
 
 /// The main object's condition, without a WHERE in front.
@@ -230,6 +235,9 @@ pub struct ObjectStatus {
     pub inserted: u64,
     pub updated: u64,
     pub failed: u64,
+    /// Records that are in, but without something: a lookup to a record that
+    /// failed, or a status.
+    pub partly: u64,
     pub problems: Vec<Problem>,
 }
 
@@ -278,7 +286,7 @@ struct Side {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Org {
+pub(crate) enum Org {
     From,
     To,
 }
@@ -378,7 +386,7 @@ impl Writer for Run {
 
 #[derive(Default)]
 pub struct CopyState {
-    run: Option<Arc<Run>>,
+    pub(crate) run: Option<Arc<Run>>,
     started: u64,
     /// A check or a copy is starting (between its checks and its run).
     starting: bool,
@@ -483,7 +491,9 @@ pub(crate) async fn check_start(state: &AppState, input: CheckInput, logs: PathB
         state: "checking",
         phase: "describe",
         started: now(),
-        emails_off: input.emails_off,
+        // Only a sandbox's addresses are switched off, whatever the page asks:
+        // production's have to work.
+        emails_off: input.emails_off && to.sandbox,
         ..Status::default()
     };
     let run = Arc::new(Run {
@@ -505,8 +515,8 @@ pub(crate) async fn check_start(state: &AppState, input: CheckInput, logs: PathB
         condition,
         limit,
         parents: input.parents,
-        emails_off: input.emails_off,
         as_new: input.as_new,
+        most: input.most.unwrap_or(MAX_RECORDS),
     };
     tauri::async_runtime::spawn(check(run, ask));
     Ok(snapshot)
@@ -526,7 +536,11 @@ pub(crate) fn status_of(state: &AppState) -> R<Option<Status>> {
 /// says which they are.
 #[tauri::command]
 pub fn copy_stop(state: State<'_, AppState>) -> R<()> {
-    if let Some(run) = copies(&state)?.run.clone() {
+    stop(&state)
+}
+
+pub(crate) fn stop(state: &AppState) -> R<()> {
+    if let Some(run) = copies(state)?.run.clone() {
         if busy(&run.snapshot()) {
             run.by_person.store(true, Ordering::SeqCst);
             run.stop.send_replace(true);
@@ -618,13 +632,32 @@ pub(crate) async fn start(state: &AppState, input: StartInput) -> R<Status> {
         let confirm = org.key(&snap.to);
         return Err(SfError::Production { org, confirm });
     }
+    // Without it, nobody would know later which record became which. Inside one
+    // org (only tests do that) there's nothing to remember.
+    let links = if key(&run.from.org_id) == key(&run.to.org_id) {
+        None
+    } else {
+        Some(open_links(&run.links).map_err(|e| {
+            invalid(format!(
+                "Couldn't open the list of copied records ({}), so nothing was copied: {e}",
+                run.links.display()
+            ))
+        })?)
+    };
+    let log = new_folder(&run.logs, &log_name(&snap.from_name, &snap.to_name))?;
     let book = run
         .book
         .lock()
         .map_err(join_err)?
         .take()
         .ok_or_else(|| invalid("Check again before copying."))?;
-    let log = new_folder(&run.logs, &log_name(&snap.from_name, &snap.to_name))?;
+    let out = Out {
+        ids: Mutex::default(),
+        refused: Mutex::default(),
+        dir: log.clone(),
+        logs: Mutex::default(),
+        links: Mutex::new(links),
+    };
     run.stop.send_replace(false);
     run.update(|s| {
         s.state = "copying";
@@ -641,7 +674,7 @@ pub(crate) async fn start(state: &AppState, input: StartInput) -> R<Status> {
         }
     });
     let snapshot = run.snapshot();
-    tauri::async_runtime::spawn(copy(run, book, picked, log));
+    tauri::async_runtime::spawn(copy(run, book, picked, out));
     Ok(snapshot)
 }
 
@@ -739,34 +772,92 @@ fn tidy(v: Value) -> Option<Rec> {
     }
 }
 
-/// Runs queries and gives every record of each, however many pages it takes.
-async fn queries(run: &Arc<Run>, org: Org, soql: &[String]) -> R<Vec<Vec<Rec>>> {
+/// Reads one page of each query, adds its records to the query's, and gives the
+/// pages after them, with how many records the queries have in all.
+async fn pages(
+    run: &Arc<Run>,
+    org: Org,
+    ask: Vec<(usize, String)>,
+    out: &mut [Vec<Rec>],
+) -> R<(Vec<(usize, String)>, usize)> {
+    let (at, urls): (Vec<usize>, Vec<String>) = ask.into_iter().unzip();
+    let (mut next, mut total) = (Vec::new(), 0);
+    for (i, r) in at.into_iter().zip(gets(run, org, urls).await?) {
+        let mut r = r.map_err(|message| SfError::Command {
+            message,
+            name: None,
+        })?;
+        total += r.get("totalSize").and_then(Value::as_u64).unwrap_or(0) as usize;
+        if let Some(url) = r.get("nextRecordsUrl").and_then(Value::as_str) {
+            next.push((i, url.trim_start_matches("/services/data/").to_owned()));
+        }
+        if let Some(Value::Array(list)) = r.get_mut("records").map(Value::take) {
+            out[i].extend(list.into_iter().filter_map(tidy));
+        }
+    }
+    Ok((next, total))
+}
+
+/// Runs queries and gives every record of each, however many pages it takes. More
+/// than `most` records in all is an error, found before they're all read.
+async fn queries_up_to(
+    run: &Arc<Run>,
+    org: Org,
+    soql: &[String],
+    most: Option<usize>,
+) -> R<Vec<Vec<Rec>>> {
     let v = version(&run.side(org).api).to_owned();
+    let first = |i: usize| (i, format!("{v}/query?q={}", encode(&soql[i])));
     let mut out: Vec<Vec<Rec>> = soql.iter().map(|_| Vec::new()).collect();
-    let mut next: Vec<(usize, String)> = soql
-        .iter()
-        .enumerate()
-        .map(|(i, q)| (i, format!("{v}/query?q={}", encode(q))))
-        .collect();
-    while !next.is_empty() {
-        let (at, urls): (Vec<usize>, Vec<String>) = next.drain(..).unzip();
-        for (i, r) in at.into_iter().zip(gets(run, org, urls).await?) {
-            let mut r = r.map_err(|message| SfError::Command {
-                message,
-                name: None,
-            })?;
-            if let Some(url) = r.get("nextRecordsUrl").and_then(Value::as_str) {
-                next.push((i, url.trim_start_matches("/services/data/").to_owned()));
+    let mut open: Vec<(usize, String)> = Vec::new();
+    let mut total = 0;
+    let all: Vec<usize> = (0..soql.len()).collect();
+    for wave in all.chunks(QUERIES * READING) {
+        let ask = wave.iter().map(|i| first(*i)).collect();
+        let (more, n) = pages(run, org, ask, &mut out).await?;
+        open.extend(more);
+        total += n;
+        if let Some(most) = most.filter(|m| total > *m) {
+            return Err(too_many(most));
+        }
+    }
+    // Past a handful, Salesforce has let go of the first ones: those are asked
+    // again, a few at a time, each to its end.
+    let again = open.len() > OPEN;
+    for some in open.chunks(OPEN) {
+        let mut next = some.to_vec();
+        if again {
+            for (i, url) in &mut next {
+                out[*i].clear();
+                *url = first(*i).1;
             }
-            if let Some(Value::Array(list)) = r.get_mut("records").map(Value::take) {
-                out[i].extend(list.into_iter().filter_map(tidy));
-            }
+        }
+        while !next.is_empty() {
+            next = pages(run, org, next, &mut out).await?.0;
         }
     }
     Ok(out)
 }
 
-/// `SELECT <fields> FROM <object> WHERE <field> IN (<ids>)`, for every Id.
+pub(crate) async fn queries(run: &Arc<Run>, org: Org, soql: &[String]) -> R<Vec<Vec<Rec>>> {
+    queries_up_to(run, org, soql, None).await
+}
+
+/// `SELECT <fields> FROM <object> WHERE <field> IN (<ids>)`, in queries for all of
+/// the Ids.
+fn in_ids(object: &str, fields: &[&str], field: &str, ids: &[String]) -> Vec<String> {
+    ids.chunks(IDS)
+        .map(|c| {
+            format!(
+                "SELECT {} FROM {object} WHERE {field} IN ({})",
+                fields.join(","),
+                quoted(c.iter().map(String::as_str))
+            )
+        })
+        .collect()
+}
+
+/// The records whose `field` holds one of `ids`.
 async fn select_in(
     run: &Arc<Run>,
     org: Org,
@@ -775,21 +866,13 @@ async fn select_in(
     field: &str,
     ids: &[String],
 ) -> R<Vec<Rec>> {
-    let soql: Vec<String> = ids
-        .chunks(IDS)
-        .map(|c| {
-            format!(
-                "SELECT {} FROM {object} WHERE {field} IN ({})",
-                fields.join(","),
-                quoted(c.iter().map(String::as_str))
-            )
-        })
-        .collect();
-    Ok(queries(run, org, &soql)
-        .await?
-        .into_iter()
-        .flatten()
-        .collect())
+    let found = queries(run, org, &in_ids(object, fields, field, ids)).await?;
+    Ok(found.into_iter().flatten().collect())
+}
+
+/// Whether Salesforce refused one request, and may still answer others.
+fn refused_only(e: &SfError) -> bool {
+    matches!(e, SfError::Command { message, name } if !needs_sign_in(&format!("{message} {name:?}")))
 }
 
 /// Records by their Ids, with `fields`. Ones that aren't there, are in the Recycle
@@ -891,8 +974,9 @@ struct Ask {
     condition: String,
     limit: Option<u32>,
     parents: bool,
-    emails_off: bool,
     as_new: bool,
+    /// The most records one copy takes.
+    most: usize,
 }
 
 /// One object of the copy, with its records.
@@ -961,7 +1045,7 @@ fn lookups<'a>(o: &'a Obj, rec: &'a Rec, rules: &'a Rules) -> Vec<(&'a str, &'a 
             {
                 return None;
             }
-            Some((n.as_str(), id, !f.nillable && f.createable && !is_owner(n)))
+            Some((n.as_str(), id, !f.nillable && f.createable && !filled_in(n)))
         })
         .collect();
     // A person account's contact goes in with its account.
@@ -1032,7 +1116,7 @@ async fn check_all(run: &Arc<Run>, ask: &Ask) -> R<Book> {
     let mut book = Book {
         rules: Rules {
             // A sandbox's switched-off addresses work again in production.
-            emails: if ask.emails_off {
+            emails: if run.snapshot().emails_off {
                 Emails::Off
             } else if !run.to.sandbox && run.from.sandbox {
                 Emails::On
@@ -1040,6 +1124,7 @@ async fn check_all(run: &Arc<Run>, ask: &Ask) -> R<Book> {
                 Emails::Keep
             },
             with: ask.nodes.iter().map(|n| n.object.clone()).collect(),
+            ..Rules::default()
         },
         ..Book::default()
     };
@@ -1050,6 +1135,9 @@ async fn check_all(run: &Arc<Run>, ask: &Ask) -> R<Book> {
         }
     }
     cx.describe(&mut book, &names, true).await?;
+    // Ones that can't be copied don't come.
+    let Book { objs, rules, .. } = &mut book;
+    rules.with.retain(|n| objs.iter().any(|o| &o.name == n));
 
     // 1. The records picked.
     run.update(|s| s.phase = "read");
@@ -1057,15 +1145,24 @@ async fn check_all(run: &Arc<Run>, ask: &Ask) -> R<Book> {
 
     // 2. Those records and the ones they point to, round by round: which are in
     //    the target, and which come along.
-    let links: HashMap<String, String> = std::fs::read_to_string(&run.links)
-        .map(|t| read_links(&t, run.links_forward))
-        .unwrap_or_default();
+    let links = match std::fs::read_to_string(&run.links) {
+        Ok(t) => read_links(&t, run.links_forward),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => HashMap::new(),
+        // Going on without it would copy the same records again.
+        Err(e) => {
+            return Err(invalid(format!(
+                "Couldn't read which records earlier copies made ({}): {e}",
+                run.links.display()
+            )))
+        }
+    };
     let mut setup: HashMap<String, HashSet<String>> = HashMap::new();
     cx.gather(&mut book, picked, &links, &mut setup).await?;
     run.update(|s| s.phase = "compare");
     cx.price_book_entries(&mut book).await?;
     cx.people(&mut book).await?;
     cx.setup(&mut book, setup).await?;
+    cx.drafts(&mut book).await?;
 
     // 3. What copying would do.
     cx.compare(&mut book).await?;
@@ -1202,11 +1299,12 @@ impl Cx<'_> {
         .and_then(Value::as_u64)
         .unwrap_or(0);
         let take = self.ask.limit.map_or(count, |l| count.min(u64::from(l)));
-        if take > MAX_RECORDS as u64 {
+        let most = self.ask.most;
+        if take > most as u64 {
             return Err(invalid(format!(
                 "That's {} {main} records. sfDesk copies up to {} at a time: narrow them down with a condition, or take only the newest ones.",
                 group(take),
-                group(MAX_RECORDS as u64)
+                group(most as u64)
             )));
         }
         let newest = book
@@ -1227,14 +1325,14 @@ impl Cx<'_> {
         };
         let root = if take == 0 {
             Vec::new()
-        } else if take <= 2000 {
+        } else {
             let r = queries(run, Org::From, &[q]).await.blame(run, Org::From)?;
             ids(r.into_iter().flatten().collect())
-        } else {
-            ids(self.long_query(&q).await.blame(run, Org::From)?)
         };
         run.update(|s| s.read += root.len() as u64);
 
+        // An object can be picked under several others: each record counts once.
+        let mut all: HashSet<String> = root.iter().map(|i| key(i).to_owned()).collect();
         let mut found: Vec<Vec<String>> = vec![root];
         for n in &self.ask.nodes[1..] {
             let above = &found[n.parent.unwrap_or(0)];
@@ -1243,17 +1341,15 @@ impl Cx<'_> {
                 found.push(Vec::new());
                 continue;
             }
-            let got = select_in(run, Org::From, &n.object, &["Id"], field, above).await;
-            let got = match got {
-                Ok(r) => ids(r),
+            let soql = in_ids(&n.object, &["Id"], field, above);
+            let got = match queries_up_to(run, Org::From, &soql, Some(most)).await {
+                Ok(r) => ids(r.into_iter().flatten().collect()),
                 // Some objects can't be looked up this way; the rest still can.
-                Err(SfError::Command { message, name })
-                    if !needs_sign_in(&format!("{message} {name:?}")) =>
-                {
+                Err(e) if refused_only(&e) => {
                     run.object(&n.object, |o| {
                         o.message = Some(format!(
                             "Couldn't find its records by {field}: {}",
-                            clean_error(&message)
+                            clean_error(&e.to_string())
                         ));
                     });
                     Vec::new()
@@ -1261,12 +1357,12 @@ impl Cx<'_> {
                 Err(e) => return Err(e).blame(run, Org::From),
             };
             run.update(|s| s.read += got.len() as u64);
-            found.push(got);
-            if found.iter().map(Vec::len).sum::<usize>() > MAX_RECORDS {
-                return Err(too_many());
+            all.extend(got.iter().map(|i| key(i).to_owned()));
+            if all.len() > most {
+                return Err(too_many(most));
             }
+            found.push(got);
         }
-        // An object can be picked under several others: each record comes once.
         let mut out: Vec<(String, Vec<String>)> = Vec::new();
         let mut seen: HashSet<String> = HashSet::new();
         for (n, ids) in self.ask.nodes.iter().zip(found) {
@@ -1280,28 +1376,6 @@ impl Cx<'_> {
             }
         }
         Ok(out)
-    }
-
-    /// A query of many pages, which sf follows by itself.
-    async fn long_query(&self, soql: &str) -> R<Vec<Rec>> {
-        let run = self.run;
-        let file = TempFile::write("copy", "soql", soql)?;
-        let a = args(&[
-            "data",
-            "query",
-            "--file",
-            &file.arg(),
-            "--target-org",
-            &run.from.target,
-            "--json",
-        ]);
-        let mut stop = run.stop.subscribe();
-        let r = until_stopped(&mut stop, run.sf.run_data(&a, LONG)).await?;
-        let mut result = r.result;
-        Ok(match result.get_mut("records").map(Value::take) {
-            Some(Value::Array(l)) => l.into_iter().filter_map(tidy).collect(),
-            _ => Vec::new(),
-        })
     }
 
     /// Reads the picked records and finds them in the target; then the records the
@@ -1357,7 +1431,7 @@ impl Cx<'_> {
                     }
                 });
                 let found = self
-                    .find(&book.objs[i], &recs, links)
+                    .find(&book.objs[i], &recs, links, &book.ids)
                     .await
                     .blame(run, Org::To)?;
                 for r in recs {
@@ -1382,8 +1456,8 @@ impl Cx<'_> {
                     s.state = "ready";
                 });
             }
-            if book.count() > MAX_RECORDS {
-                return Err(too_many());
+            if book.count() > self.ask.most {
+                return Err(too_many(self.ask.most));
             }
             run.update(|s| s.phase = "parents");
 
@@ -1501,9 +1575,24 @@ impl Cx<'_> {
         o: &Obj,
         recs: &[Rec],
         links: &HashMap<String, String>,
+        known: &Ids,
     ) -> R<HashMap<String, (String, How)>> {
         let run = self.run;
         let mut out: HashMap<String, (String, How)> = HashMap::new();
+        // The standard price book is the same one everywhere.
+        if o.name == "Pricebook2" {
+            if let Some(r) = recs.iter().find(|r| truthy(r, "IsStandard")) {
+                let q = "SELECT Id FROM Pricebook2 WHERE IsStandard = true".to_owned();
+                let std = queries(run, Org::To, &[q])
+                    .await?
+                    .into_iter()
+                    .flatten()
+                    .next();
+                if let Some(t) = std {
+                    out.insert(key(id_of(r)).to_owned(), (id_of(&t).to_owned(), How::Field));
+                }
+            }
+        }
         if self.ask.as_new {
             return Ok(out);
         }
@@ -1538,22 +1627,15 @@ impl Cx<'_> {
                 out.insert(k.to_owned(), (id_of(t).to_owned(), How::Id));
             }
         }
-        // The standard price book is the same one everywhere.
-        if o.name == "Pricebook2" {
-            if let Some(r) = recs.iter().find(|r| truthy(r, "IsStandard")) {
-                let q = "SELECT Id FROM Pricebook2 WHERE IsStandard = true".to_owned();
-                let std = queries(run, Org::To, &[q])
-                    .await?
-                    .into_iter()
-                    .flatten()
-                    .next();
-                if let Some(t) = std {
-                    out.insert(key(id_of(r)).to_owned(), (id_of(&t).to_owned(), How::Field));
-                }
-            }
-        }
-        // By a field no two records share.
-        for f in identity_fields(&o.from, &o.to) {
+        // By a field that says which record it is. One that's another record's
+        // match already is taken.
+        let mut taken: HashSet<String> = known
+            .known
+            .values()
+            .chain(out.values().map(|(id, _)| id))
+            .map(|id| key(id).to_owned())
+            .collect();
+        for (f, unique) in identity_fields(&o.from, &o.to) {
             let left: Vec<&Rec> = recs
                 .iter()
                 .filter(|r| r.contains_key(&f) && !out.contains_key(key(id_of(r))))
@@ -1561,35 +1643,61 @@ impl Cx<'_> {
             if left.is_empty() {
                 continue;
             }
-            let number =
-                o.to.fields
-                    .get(&f)
-                    .is_some_and(|m| matches!(m.kind.as_str(), "double" | "int"));
-            let soql: Vec<String> = left
-                .chunks(VALUES)
-                .map(|c| {
-                    let list = if number {
-                        c.iter()
-                            .filter_map(|r| r.get(&f))
-                            .map(Value::to_string)
-                            .collect::<Vec<_>>()
-                            .join(",")
-                    } else {
-                        quoted(c.iter().filter_map(|r| text(r, &f)))
-                    };
-                    format!("SELECT Id, {f} FROM {} WHERE {f} IN ({list})", o.name)
-                })
-                .collect();
-            let there: Vec<Rec> = queries(run, Org::To, &soql)
-                .await?
-                .into_iter()
-                .flatten()
-                .collect();
-            for (k, to) in match_by(&left, &there, &[f.as_str()]) {
-                out.insert(k, (to, How::Field));
+            let there = self.with_values(Org::To, o, &f, &left).await?;
+            let mut same = if unique {
+                match_by(&left, &there, &[f.as_str()])
+            } else {
+                // Records this copy doesn't take can have the same value.
+                let values: Vec<&Rec> = there.iter().collect();
+                let from = self
+                    .with_values(Org::From, o, &f, &values)
+                    .await
+                    .blame(run, Org::From)?;
+                match_by(&from.iter().collect::<Vec<_>>(), &there, &[f.as_str()])
+            };
+            let asked: HashSet<&str> = left.iter().map(|r| key(id_of(r))).collect();
+            same.retain(|(k, _)| asked.contains(k.as_str()));
+            for (k, to) in same {
+                if taken.insert(key(&to).to_owned()) {
+                    out.insert(k, (to, How::Field));
+                }
             }
         }
         Ok(out)
+    }
+
+    /// The records of an org that have one of the values `recs` have in `field`.
+    async fn with_values(&self, org: Org, o: &Obj, field: &str, recs: &[&Rec]) -> R<Vec<Rec>> {
+        let number =
+            o.to.fields
+                .get(field)
+                .is_some_and(|m| matches!(m.kind.as_str(), "double" | "int"));
+        let soql: Vec<String> = recs
+            .chunks(VALUES)
+            .map(|c| {
+                let list = if number {
+                    c.iter()
+                        .filter_map(|r| r.get(field))
+                        .map(Value::to_string)
+                        .collect::<Vec<_>>()
+                        .join(",")
+                } else {
+                    quoted(c.iter().filter_map(|r| text(r, field)))
+                };
+                format!(
+                    "SELECT Id, {field} FROM {} WHERE {field} IN ({list})",
+                    o.name
+                )
+            })
+            .collect();
+        let found = queries(self.run, org, &soql).await?;
+        // A value asked for in two queries brings its records twice.
+        let mut seen: HashSet<String> = HashSet::new();
+        Ok(found
+            .into_iter()
+            .flatten()
+            .filter(|r| seen.insert(key(id_of(r)).to_owned()))
+            .collect())
     }
 
     /// Price book entries are the same one when their product, price book and
@@ -1735,11 +1843,7 @@ impl Cx<'_> {
             let there = match select_in(run, Org::To, &object, &there_fields, "Id", &native).await {
                 Ok(r) => r,
                 // An object that can't be asked about leaves its lookups blank.
-                Err(SfError::Command { message, name })
-                    if !needs_sign_in(&format!("{message} {name:?}")) =>
-                {
-                    continue;
-                }
+                Err(e) if refused_only(&e) => continue,
                 Err(e) => return Err(e).blame(run, Org::To),
             };
             let inactive = |r: &Rec, k: &str, ids: &mut Ids| {
@@ -1817,6 +1921,35 @@ impl Cx<'_> {
         Ok(())
     }
 
+    /// What the target calls a draft order or contract: every new one starts as one.
+    async fn drafts(&self, book: &mut Book) -> R<()> {
+        for object in ["Order", "Contract"] {
+            if !book
+                .at(object)
+                .is_some_and(|i| !book.objs[i].fresh.is_empty())
+            {
+                continue;
+            }
+            let q = format!("SELECT ApiName, IsDefault, SortOrder, StatusCode FROM {object}Status");
+            let mut found = match queries(self.run, Org::To, &[q]).await {
+                Ok(r) => r.concat(),
+                // Not every org has it. Then it's "Draft", as Salesforce ships it.
+                Err(e) if refused_only(&e) => continue,
+                Err(e) => return Err(e).blame(self.run, Org::To),
+            };
+            found
+                .retain(|r| text(r, "StatusCode").is_some_and(|c| c.eq_ignore_ascii_case("Draft")));
+            found.sort_by_key(|r| {
+                let at = r.get("SortOrder").and_then(Value::as_f64);
+                (!truthy(r, "IsDefault"), at.map_or(i64::MAX, |n| n as i64))
+            });
+            if let Some(name) = found.first().and_then(|r| text(r, "ApiName")) {
+                book.rules.drafts.insert(object.to_owned(), name.to_owned());
+            }
+        }
+        Ok(())
+    }
+
     /// Compares the records the target has already with the source's.
     async fn compare(&self, book: &mut Book) -> R<()> {
         let run = self.run;
@@ -1876,10 +2009,10 @@ impl Cx<'_> {
     }
 }
 
-fn too_many() -> SfError {
+fn too_many(most: usize) -> SfError {
     invalid(format!(
         "With the records that belong to them, that's more than {} records, the most sfDesk copies at a time. Narrow them down with a condition, take only the newest ones, or pick fewer related objects.",
-        group(MAX_RECORDS as u64)
+        group(most as u64)
     ))
 }
 
@@ -1982,80 +2115,127 @@ fn storage(run: &Run, book: &Book, limits: Option<&Value>) {
 // Copying
 // ---------------------------------------------------------------------------
 
-/// One record's result, for the log.
-#[derive(Clone)]
-struct Logged {
-    from: String,
-    to: String,
-    action: &'static str,
-    problem: String,
-}
-
 /// What the copy's steps write to.
 struct Out {
     ids: Mutex<Ids>,
-    logs: Mutex<HashMap<String, Vec<Logged>>>,
-    /// The file that remembers which record became which. Each is written as it
-    /// goes in, so a copy that's cut short isn't made twice.
-    links: Mutex<Option<std::fs::File>>,
+    /// The source's records that didn't go in, by Id (15 characters).
+    refused: Mutex<HashSet<String>>,
+    /// The log folder, and each object's file in it: every record's Id in both
+    /// orgs, what was done and any problem. Each line is written as its answer
+    /// comes, so a copy that's cut short still says what it did.
+    dir: PathBuf,
+    logs: Mutex<HashMap<String, csv::Writer<File>>>,
+    /// The file that remembers which record became which, written the same way, so
+    /// nothing is copied twice.
+    links: Mutex<Option<File>>,
 }
 
 impl Out {
-    fn ids(&self) -> std::sync::MutexGuard<'_, Ids> {
+    fn ids(&self) -> MutexGuard<'_, Ids> {
         self.ids.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn log(&self, object: &str, line: Logged) {
-        self.logs
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .entry(object.to_owned())
-            .or_default()
-            .push(line);
+    fn refused(&self) -> MutexGuard<'_, HashSet<String>> {
+        self.refused.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn link(&self, run: &Run, from: &str, to: &str) {
-        if let Ok(mut f) = self.links.lock() {
-            if let Some(f) = f.as_mut() {
-                let (a, b) = if run.links_forward {
-                    (from, to)
-                } else {
-                    (to, from)
-                };
-                let _ = writeln!(f, "{a},{b}");
-            }
+    fn log(&self, run: &Run, object: &str, from: &str, to: &str, action: &str, problem: &str) {
+        let mut logs = self.logs.lock().unwrap_or_else(|e| e.into_inner());
+        let mut write = || -> std::io::Result<()> {
+            let w = match logs.entry(object.to_owned()) {
+                Entry::Occupied(w) => w.into_mut(),
+                Entry::Vacant(v) => {
+                    let mut w = csv::Writer::from_path(self.dir.join(format!("{object}.csv")))?;
+                    w.write_record(["Source Id", "Target Id", "Action", "Problem"])?;
+                    v.insert(w)
+                }
+            };
+            w.write_record([from, to, action, problem])?;
+            w.flush()
+        };
+        if let Err(e) = write() {
+            run.halt(
+                format!("Couldn't write the log, so sfDesk stopped copying: {e}"),
+                false,
+            );
         }
     }
 
+    fn link(&self, run: &Run, from: &str, to: &str) {
+        let mut links = self.links.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(f) = links.as_mut() else { return };
+        let (a, b) = if run.links_forward {
+            (from, to)
+        } else {
+            (to, from)
+        };
+        if let Err(e) = f.write_all(format!("{a},{b}\n").as_bytes()) {
+            run.halt(
+                format!("Couldn't save which records were copied, so sfDesk stopped before copying more: {e}"),
+                false,
+            );
+        }
+    }
+
+    /// Of a record's lookups, the labels of those to records that failed.
+    fn lost(&self, o: &Obj, rec: &Rec, lookups: &[String], ids: &Ids) -> Vec<String> {
+        let refused = self.refused();
+        let gone = |id: &str| refused.contains(key(id)) && !ids.known.contains_key(key(id));
+        lookups
+            .iter()
+            .filter(|f| text(rec, f).is_some_and(gone))
+            .map(|f| label_of(o, f))
+            .collect()
+    }
+
+    /// A record that wasn't written.
     fn failed(&self, run: &Run, object: &str, from: &str, problem: String) {
-        self.log(
-            object,
-            Logged {
-                from: from.to_owned(),
-                to: String::new(),
-                action: "failed",
-                problem: problem.clone(),
-            },
-        );
+        self.refused().insert(key(from).to_owned());
+        self.log(run, object, from, "", "failed", &problem);
         run.object(object, |o| {
             o.failed += 1;
-            if o.problems.len() < SHOWN_PROBLEMS {
-                o.problems.push(Problem {
-                    id: from.to_owned(),
-                    message: problem,
-                });
-            }
+            show(o, from, problem);
+        });
+    }
+
+    /// A record that's in, but without something.
+    fn partly(&self, run: &Run, object: &str, from: &str, to: &str, problem: String) {
+        self.log(run, object, from, to, "not finished", &problem);
+        run.object(object, |o| {
+            o.partly += 1;
+            show(o, from, problem);
         });
     }
 }
 
-fn open_links(path: &Path) -> Option<std::fs::File> {
-    std::fs::create_dir_all(path.parent()?).ok()?;
-    std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path)
-        .ok()
+/// What the page calls a lookup.
+fn label_of(o: &Obj, field: &str) -> String {
+    let f = o.to.fields.get(field);
+    f.map_or(field, |f| lookup_label(field, f)).to_owned()
+}
+
+/// Lists a problem on the page, while there's room.
+fn show(o: &mut ObjectStatus, id: &str, message: String) {
+    if o.problems.len() < SHOWN_PROBLEMS {
+        o.problems.push(Problem {
+            id: id.to_owned(),
+            message,
+        });
+    }
+}
+
+/// Opens the list of copied records to add to it.
+fn open_links(path: &Path) -> std::io::Result<File> {
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    // A line that was cut short mustn't take the next one with it.
+    let cut = std::fs::read(path).is_ok_and(|t| t.last().is_some_and(|c| *c != b'\n'));
+    let mut f = File::options().create(true).append(true).open(path)?;
+    if cut {
+        f.write_all(b"\n")?;
+    }
+    Ok(f)
 }
 
 /// A field set once every record is in: the record, the field, and the source Id
@@ -2072,7 +2252,7 @@ enum AfterValue {
     Status(String),
 }
 
-async fn copy(run: Arc<Run>, mut book: Book, picked: Vec<Choice>, log_dir: PathBuf) {
+async fn copy(run: Arc<Run>, mut book: Book, picked: Vec<Choice>, out: Out) {
     let picks = |f: fn(&Choice) -> bool| -> HashSet<&str> {
         picked
             .iter()
@@ -2093,17 +2273,11 @@ async fn copy(run: Arc<Run>, mut book: Book, picked: Vec<Choice>, log_dir: PathB
             }
         }
     }
+    // What a field is left out for only counts when it's really copied.
+    book.rules.with.retain(|o| copies.contains(o.as_str()));
     let order = order_of(&book, &copies);
-    let same_org = key(&run.from.org_id) == key(&run.to.org_id);
-    let out = Arc::new(Out {
-        ids: Mutex::new(std::mem::take(&mut book.ids)),
-        logs: Mutex::new(HashMap::new()),
-        links: Mutex::new(if same_org {
-            None
-        } else {
-            open_links(&run.links)
-        }),
-    });
+    *out.ids() = std::mem::take(&mut book.ids);
+    let out = Arc::new(out);
 
     // 1. New records, parents first.
     let mut after: Vec<After> = Vec::new();
@@ -2154,7 +2328,7 @@ async fn copy(run: Arc<Run>, mut book: Book, picked: Vec<Choice>, log_dir: PathB
     }
 
     run.update(|s| s.phase = "summary");
-    finish(&run, &out, &log_dir);
+    finish(&run, &out.dir);
 }
 
 /// The objects to copy, parents first, by where their new records really point.
@@ -2207,6 +2381,8 @@ async fn insert(
     let mut after: Vec<After> = Vec::new();
     let mut items: Vec<(String, Rec)> = Vec::new();
     let mut refused: Vec<(String, String)> = Vec::new();
+    // Lookups left blank because the record they point to didn't go in.
+    let mut lost: Vec<(String, Vec<String>)> = Vec::new();
     {
         let ids = out.ids();
         for r in recs {
@@ -2215,7 +2391,11 @@ async fn insert(
             }
             let from = id_of(r).to_owned();
             match new_record(&o.name, &o.to, &o.write, r, &ids, rules) {
-                Ok(New { rec, later, .. }) => {
+                Ok(New { rec, later, blank }) => {
+                    let blank = out.lost(o, r, &blank, &ids);
+                    if !blank.is_empty() {
+                        lost.push((from.clone(), blank));
+                    }
                     let mut put = |field: String, value: AfterValue| {
                         after.push(After {
                             object: o.name.clone(),
@@ -2250,15 +2430,7 @@ async fn insert(
                     ids.known.insert(key(&from).to_owned(), to.clone());
                 }
                 out.link(&run, &from, &to);
-                out.log(
-                    &object,
-                    Logged {
-                        from,
-                        to,
-                        action: "created",
-                        problem: String::new(),
-                    },
-                );
+                out.log(&run, &object, &from, &to, "created", "");
                 run.object(&object, |s| s.inserted += 1);
             }
             Err(m) => {
@@ -2268,9 +2440,28 @@ async fn insert(
         })
     };
     send_collections(run, "POST", items, each).await;
+    for (from, fields) in lost {
+        let to = out.ids().known.get(key(&from)).cloned();
+        if let Some(to) = to {
+            out.partly(run, &o.name, &from, &to, without(&fields));
+        }
+    }
     let ids = out.ids();
     after.retain(|a| ids.known.contains_key(key(&a.id)));
     after
+}
+
+/// What's missing from a record whose lookups point to ones that failed.
+fn without(fields: &[String]) -> String {
+    match fields {
+        [one] => {
+            format!("It's in without its {one}: the record that points to couldn't be copied.")
+        }
+        _ => format!(
+            "It's in without its {}: the records those point to couldn't be copied.",
+            fields.join(", ")
+        ),
+    }
 }
 
 /// The contacts that belong to the target's person accounts: from each pair of a
@@ -2308,7 +2499,6 @@ async fn new_people(run: &Arc<Run>, out: &Out, book: &Book, accounts: &Obj) {
             })
             .collect()
     };
-    // Without an answer their lookups stay blank, which the log can't say better.
     let found = if pairs.is_empty() {
         HashMap::new()
     } else {
@@ -2317,8 +2507,10 @@ async fn new_people(run: &Arc<Run>, out: &Out, book: &Book, accounts: &Obj) {
     let mut ids = out.ids();
     let contacts = book.objs.iter().filter(|o| o.name == "Contact");
     for r in contacts.flat_map(|o| &o.fresh) {
-        if truthy(r, "IsPersonAccount") {
-            ids.pending.remove(key(id_of(r)));
+        let k = key(id_of(r));
+        // One whose account failed isn't there either, and lookups to it say so.
+        if truthy(r, "IsPersonAccount") && ids.pending.remove(k) && !found.contains_key(k) {
+            out.refused().insert(k.to_owned());
         }
     }
     for (from, to) in &found {
@@ -2335,39 +2527,31 @@ async fn set_after(run: &Arc<Run>, out: &Arc<Out>, book: &Book, after: Vec<After
     let mut records: Vec<(String, String, Rec, u64)> = Vec::new();
     let mut at: HashMap<String, usize> = HashMap::new();
     for a in after {
-        let updateable = book
-            .objs
-            .iter()
-            .find(|o| o.name == a.object)
-            .and_then(|o| o.to.fields.get(&a.field))
-            .is_some_and(|f| f.updateable);
-        let (me, value, lookup) = {
-            let ids = out.ids();
-            let Some(me) = ids.known.get(key(&a.id)).cloned() else {
-                continue;
-            };
-            match &a.value {
-                AfterValue::Status(s) => (me, s.clone(), 0),
-                // The record it points to wasn't copied after all.
-                AfterValue::Lookup(id) => match ids.find(id) {
-                    To::Id(to) => (me, to, 1),
-                    _ => continue,
-                },
-            }
+        let Some(o) = book.objs.iter().find(|o| o.name == a.object) else {
+            continue;
         };
-        if !updateable {
-            out.log(
-                &a.object,
-                Logged {
-                    from: a.id,
-                    to: me,
-                    action: "not linked",
-                    problem: format!(
-                        "{} can't be changed after a record is created, and the record it points to went in later.",
-                        a.field
-                    ),
-                },
+        let to = |id: &str| match out.ids().find(id) {
+            To::Id(to) => Some(to),
+            _ => None,
+        };
+        let Some(me) = to(&a.id) else { continue };
+        let (value, lookup) = match a.value {
+            AfterValue::Status(s) => (s, 0),
+            AfterValue::Lookup(id) => match to(&id) {
+                Some(to) => (to, 1),
+                None => {
+                    let m = without(&[label_of(o, &a.field)]);
+                    out.partly(run, &o.name, &a.id, &me, m);
+                    continue;
+                }
+            },
+        };
+        if !o.to.fields.get(&a.field).is_some_and(|f| f.updateable) {
+            let m = format!(
+                "It's in without its {}: Salesforce sets that only when a record is made, and the record it points to went in later.",
+                label_of(o, &a.field)
             );
+            out.partly(run, &o.name, &a.id, &me, m);
             continue;
         }
         let i = *at.entry(key(&a.id).to_owned()).or_insert_with(|| {
@@ -2402,23 +2586,7 @@ async fn set_after(run: &Arc<Run>, out: &Arc<Out>, book: &Book, after: Vec<After
                 Err(m) => {
                     let to = out.ids().known.get(key(&from)).cloned().unwrap_or_default();
                     let m = format!("It's in, but its last fields couldn't be set: {m}");
-                    out.log(
-                        &object,
-                        Logged {
-                            from: from.clone(),
-                            to,
-                            action: "not finished",
-                            problem: m.clone(),
-                        },
-                    );
-                    run.object(&object, |s| {
-                        if s.problems.len() < SHOWN_PROBLEMS {
-                            s.problems.push(Problem {
-                                id: from,
-                                message: m,
-                            });
-                        }
-                    });
+                    out.partly(&run, &object, &from, &to, m);
                 }
             })
         };
@@ -2430,11 +2598,16 @@ async fn set_after(run: &Arc<Run>, out: &Arc<Out>, book: &Book, after: Vec<After
 /// differ.
 async fn update(run: &Arc<Run>, out: &Arc<Out>, o: &Obj, rules: &Rules) {
     let mut items: Vec<((String, String), Rec)> = Vec::new();
+    let mut lost: Vec<(&str, &str, Vec<String>)> = Vec::new();
     let mut nothing = 0;
     {
         let ids = out.ids();
         for (at, differ) in &o.differ {
             let (r, to) = &o.there[*at];
+            let lookups = out.lost(o, r, differ, &ids);
+            if !lookups.is_empty() {
+                lost.push((id_of(r), to, lookups));
+            }
             match changed_record(&o.name, &o.to, differ, r, to, &ids, rules) {
                 Some(rec) => items.push(((id_of(r).to_owned(), to.clone()), rec)),
                 // Only a lookup to a record that didn't go in.
@@ -2445,19 +2618,18 @@ async fn update(run: &Arc<Run>, out: &Arc<Out>, o: &Obj, rules: &Rules) {
     if nothing > 0 {
         run.object(&o.name, |s| s.differs -= nothing);
     }
+    for (from, to, fields) in lost {
+        let m = format!(
+            "Its {} still differs: the record to point it at couldn't be copied.",
+            fields.join(", ")
+        );
+        out.partly(run, &o.name, from, to, m);
+    }
     let each: Each<(String, String)> = {
         let (run, out, object) = (run.clone(), out.clone(), o.name.clone());
         Arc::new(move |(from, to), r| match r {
             Ok(_) => {
-                out.log(
-                    &object,
-                    Logged {
-                        from,
-                        to,
-                        action: "updated",
-                        problem: String::new(),
-                    },
-                );
+                out.log(&run, &object, &from, &to, "updated", "");
                 run.object(&object, |s| s.updated += 1);
             }
             Err(m) => out.failed(&run, &object, &from, m),
@@ -2466,12 +2638,8 @@ async fn update(run: &Arc<Run>, out: &Arc<Out>, o: &Obj, rules: &Rules) {
     send_collections(run, "PATCH", items, each).await;
 }
 
-/// Writes the log and says how it went.
-fn finish(run: &Run, out: &Out, log_dir: &Path) {
-    let logs = out.logs.lock().map(|l| l.clone()).unwrap_or_default();
-    for (object, lines) in &logs {
-        let _ = write_log(&log_dir.join(format!("{object}.csv")), lines);
-    }
+/// Says how it went, on the page and in the log folder.
+fn finish(run: &Run, log_dir: &Path) {
     let by_person = run.by_person.load(Ordering::SeqCst);
     run.update(|s| {
         let cut = by_person || s.error.is_some();
@@ -2511,20 +2679,11 @@ fn finish(run: &Run, out: &Out, log_dir: &Path) {
             "created": o.inserted,
             "updated": o.updated,
             "failed": o.failed,
+            "notFinished": o.partly,
             "log": format!("{}.csv", o.name),
         })).collect::<Vec<_>>(),
     });
     if let Ok(t) = serde_json::to_string_pretty(&summary) {
         let _ = std::fs::write(log_dir.join("copy.json"), t);
     }
-}
-
-/// One object's log: every record's Id in both orgs, what was done and any problem.
-fn write_log(path: &Path, lines: &[Logged]) -> std::io::Result<()> {
-    let mut w = csv::Writer::from_path(path)?;
-    w.write_record(["Source Id", "Target Id", "Action", "Problem"])?;
-    for l in lines {
-        w.write_record([l.from.as_str(), l.to.as_str(), l.action, l.problem.as_str()])?;
-    }
-    w.flush()
 }

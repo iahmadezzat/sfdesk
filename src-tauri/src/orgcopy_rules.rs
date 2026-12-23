@@ -159,23 +159,31 @@ pub fn quoted<'a>(values: impl IntoIterator<Item = &'a str>) -> String {
 /// A record's values in `fields`, lower-cased, to match records by. None when the
 /// last one, the name, is empty.
 pub fn key_of(rec: &Rec, fields: &[&str]) -> Option<Vec<String>> {
-    text(rec, fields.last()?)?;
+    let named = rec.get(*fields.last()?)?;
+    if named.is_null() || named.as_str() == Some("") {
+        return None;
+    }
     Some(
         fields
             .iter()
             .map(|f| match rec.get(*f) {
                 None | Some(Value::Null) => String::new(),
                 Some(Value::String(s)) => s.to_lowercase(),
-                Some(v) => v.to_string(),
+                // 7 and 7.0 are one number.
+                Some(v) => v.as_f64().map_or_else(|| v.to_string(), |n| n.to_string()),
             })
             .collect(),
     )
 }
 
 /// Source records matched to target ones with the same values in `fields`: the
-/// source's Id (15 characters) and the target's. Values that several of the
-/// target's records share match nothing, as there's no telling which one is meant.
+/// source's Id (15 characters) and the target's. Values that several records of
+/// one org share match nothing, as there's no telling which one is meant.
 pub fn match_by(from: &[&Rec], to: &[Rec], fields: &[&str]) -> Vec<(String, String)> {
+    let mut times: HashMap<Vec<String>, usize> = HashMap::new();
+    for k in from.iter().filter_map(|f| key_of(f, fields)) {
+        *times.entry(k).or_default() += 1;
+    }
     let mut have: HashMap<Vec<String>, Option<&str>> = HashMap::new();
     for t in to {
         if let Some(k) = key_of(t, fields) {
@@ -190,15 +198,17 @@ pub fn match_by(from: &[&Rec], to: &[Rec], fields: &[&str]) -> Vec<(String, Stri
     }
     from.iter()
         .filter_map(|f| {
-            let id = (*have.get(&key_of(f, fields)?)?)?;
-            Some((key(id_of(f)).to_owned(), id.to_owned()))
+            let k = key_of(f, fields)?;
+            let id = (*have.get(&k)?)?;
+            (times.get(&k) == Some(&1)).then(|| (key(id_of(f)).to_owned(), id.to_owned()))
         })
         .collect()
 }
 
-/// Fields whose value says which record it is: ones Salesforce keeps unique, and
-/// external IDs. Numbers Salesforce hands out itself differ between orgs.
-pub fn identity_fields(from: &Meta, to: &Meta) -> Vec<String> {
+/// Fields whose value says which record it is, and whether Salesforce keeps it
+/// unique in both orgs. An external ID doesn't have to be: several records can
+/// share a region's code. Numbers Salesforce hands out itself differ between orgs.
+pub fn identity_fields(from: &Meta, to: &Meta) -> Vec<(String, bool)> {
     let ok = |f: &FieldMeta| {
         (f.unique || f.external_id)
             && !f.auto_number
@@ -211,12 +221,14 @@ pub fn identity_fields(from: &Meta, to: &Meta) -> Vec<String> {
     let mut out: Vec<(bool, String)> = from
         .fields
         .iter()
-        .filter(|(n, f)| ok(f) && to.fields.get(*n).is_some_and(ok))
-        .map(|(n, f)| (!f.unique, n.clone()))
+        .filter_map(|(n, f)| {
+            let t = to.fields.get(n).filter(|t| ok(f) && ok(t))?;
+            Some((!(f.unique && t.unique), n.clone()))
+        })
         .collect();
     // Unique ones first: they can't match two records.
     out.sort();
-    out.into_iter().map(|(_, n)| n).collect()
+    out.into_iter().map(|(shared, n)| (n, !shared)).collect()
 }
 
 // ---------------------------------------------------------------------------
@@ -320,19 +332,28 @@ pub enum Emails {
 }
 
 const INVALID: &str = ".invalid";
+/// After a record's Id, the address of one whose own is too long for ".invalid".
+const STAND_IN: &str = "@example.invalid";
 /// Longest email address Salesforce stores.
 const EMAIL_LENGTH: usize = 80;
 
-pub fn email(mode: Emails, value: &str, id: &str) -> String {
-    match mode {
+/// The address to write for `value`. None for one that stands in for an address
+/// too long to switch off: the real one is only in the org it came from.
+pub fn email(mode: Emails, value: &str, id: &str) -> Option<String> {
+    Some(match mode {
         Emails::Keep => value.to_owned(),
+        Emails::On if stands_in(value) => return None,
         Emails::On => value.strip_suffix(INVALID).unwrap_or(value).to_owned(),
         Emails::Off if value.ends_with(INVALID) => value.to_owned(),
         Emails::Off if value.len() + INVALID.len() > EMAIL_LENGTH => {
-            format!("{}@example{INVALID}", id.to_lowercase())
+            format!("{}{STAND_IN}", id.to_lowercase())
         }
         Emails::Off => format!("{value}{INVALID}"),
-    }
+    })
+}
+
+fn stands_in(value: &str) -> bool {
+    value.strip_suffix(STAND_IN).is_some_and(is_id)
 }
 
 // ---------------------------------------------------------------------------
@@ -370,6 +391,8 @@ pub fn left_out(object: &str, field: &str, rec: &Rec, with: &HashSet<String>) ->
             "Product2Id" => rec.contains_key("PricebookEntryId"),
             _ => false,
         },
+        // Salesforce works out a price that follows the standard one.
+        "PricebookEntry" => field == "UnitPrice" && truthy(rec, "UseStandardPrice"),
         // Setting it makes a contact role, which is copied itself when picked.
         "Opportunity" => field == "ContactId" && with.contains("OpportunityContactRole"),
         // A series would make its other events again.
@@ -430,6 +453,9 @@ impl Ids {
 pub struct Rules {
     pub emails: Emails,
     pub with: HashSet<String>,
+    /// What the target calls a draft Order or Contract, by object. "Draft" when it
+    /// didn't say: the names can be changed, and follow the org's language.
+    pub drafts: HashMap<String, String>,
 }
 
 /// A new record, ready to insert.
@@ -446,6 +472,12 @@ pub struct New {
 /// person copying the owner when it's left out.
 pub fn is_owner(field: &str) -> bool {
     field == "OwnerId"
+}
+
+/// Whether Salesforce fills a lookup in itself when it's left out, with the person
+/// copying, however the field says it's required.
+pub fn filled_in(field: &str) -> bool {
+    is_owner(field) || matches!(field, "CreatedById" | "LastModifiedById")
 }
 
 /// What to call a lookup: Salesforce labels its own "Account ID".
@@ -478,7 +510,8 @@ pub fn new_record(
             continue;
         }
         if name == "Status" && status_after(object, rec).is_some() {
-            out.insert(name.clone(), json!("Draft"));
+            let draft = rules.drafts.get(object).map_or("Draft", String::as_str);
+            out.insert(name.clone(), json!(draft));
             continue;
         }
         if f.kind == "reference" {
@@ -500,8 +533,7 @@ pub fn new_record(
                         "It needs its {label} first, and that record needs this one."
                     ))
                 }
-                // Salesforce fills in the owner itself, however the field says it's required.
-                To::Missing if f.nillable || is_owner(name) => blank.push(name.clone()),
+                To::Missing if f.nillable || filled_in(name) => blank.push(name.clone()),
                 To::Missing => {
                     return Err(format!(
                         "It needs its {label}, and that record isn't in the target."
@@ -510,7 +542,9 @@ pub fn new_record(
             }
             continue;
         }
-        out.insert(name.clone(), value(f, v, id_of(rec), rules));
+        if let Some(v) = value(f, v, id_of(rec), rules) {
+            out.insert(name.clone(), v);
+        }
     }
     Ok(New {
         rec: out,
@@ -519,10 +553,11 @@ pub fn new_record(
     })
 }
 
-fn value(f: &FieldMeta, v: &Value, id: &str, rules: &Rules) -> Value {
+/// What to write in a field for the source's value, when there's anything to.
+fn value(f: &FieldMeta, v: &Value, id: &str, rules: &Rules) -> Option<Value> {
     match v.as_str() {
-        Some(s) if f.kind == "email" => Value::String(email(rules.emails, s, id)),
-        _ => v.clone(),
+        Some(s) if f.kind == "email" => email(rules.emails, s, id).map(Value::String),
+        _ => Some(v.clone()),
     }
 }
 
@@ -540,6 +575,10 @@ pub fn differences(
     ids: &Ids,
     rules: &Rules,
 ) -> Vec<String> {
+    // A person account's contact has its account's values.
+    if object == "Contact" && truthy(rec, "IsPersonAccount") {
+        return Vec::new();
+    }
     write
         .iter()
         .filter(|name| {
@@ -567,7 +606,7 @@ pub fn differences(
             if f.kind == "email" && same(&f.kind, v, there.get(*name)) {
                 return false;
             }
-            !same(&f.kind, &value(f, v, id_of(rec), rules), there.get(*name))
+            value(f, v, id_of(rec), rules).is_some_and(|v| !same(&f.kind, &v, there.get(*name)))
         })
         .cloned()
         .collect()
@@ -595,8 +634,8 @@ pub fn changed_record(
             if let Some(To::Id(id)) = v.as_str().map(|v| ids.find(v)) {
                 out.insert(name.clone(), Value::String(id));
             }
-        } else {
-            out.insert(name.clone(), value(f, v, id_of(rec), rules));
+        } else if let Some(v) = value(f, v, id_of(rec), rules) {
+            out.insert(name.clone(), v);
         }
     }
     (out.len() > 2).then_some(out)
@@ -823,6 +862,16 @@ mod tests {
     }
 
     #[test]
+    fn values_several_records_share_match_nothing() {
+        let one =
+            |n: u8, v: Value| rec(json!({ "Id": format!("001AA000000000{n}AAA"), "Ext__c": v }));
+        let (a, b, c) = (one(1, json!("EU")), one(2, json!("eu")), one(3, json!(7)));
+        let to = [one(8, json!("EU")), one(9, json!(7.0))];
+        assert_eq!(match_by(&[&a, &b], &to, &["Ext__c"]), []);
+        assert_eq!(match_by(&[&a, &c], &to, &["Ext__c"]).len(), 2);
+    }
+
+    #[test]
     fn identity_fields_leave_out_numbers_salesforce_hands_out() {
         let m = meta(json!([
             { "name": "Ext__c", "type": "string", "externalId": true },
@@ -830,7 +879,14 @@ mod tests {
             { "name": "Auto__c", "type": "string", "unique": true, "autoNumber": true },
             { "name": "Name", "type": "string" },
         ]));
-        assert_eq!(identity_fields(&m, &m), ["Key__c", "Ext__c"]);
+        let own = |n: &str, unique| (n.to_owned(), unique);
+        assert_eq!(
+            identity_fields(&m, &m),
+            [own("Key__c", true), own("Ext__c", false)]
+        );
+        // One of the orgs lets several records have it.
+        let loose = meta(json!([{ "name": "Key__c", "type": "string", "externalId": true }]));
+        assert_eq!(identity_fields(&m, &loose), [own("Key__c", false)]);
         assert!(identity_fields(&m, &meta(json!([]))).is_empty());
     }
 
@@ -858,17 +914,28 @@ mod tests {
 
     #[test]
     fn emails_are_switched_off_and_on_again() {
-        assert_eq!(email(Emails::Off, "a@x.com", CON), "a@x.com.invalid");
-        assert_eq!(
-            email(Emails::Off, "a@x.com.invalid", CON),
-            "a@x.com.invalid"
-        );
-        assert_eq!(email(Emails::On, "a@x.com.invalid", CON), "a@x.com");
-        assert_eq!(email(Emails::On, "a@x.com", CON), "a@x.com");
-        assert_eq!(email(Emails::Keep, "a@x.com", CON), "a@x.com");
+        let to = |mode, v: &str| email(mode, v, CON).unwrap_or_default();
+        assert_eq!(to(Emails::Off, "a@x.com"), "a@x.com.invalid");
+        assert_eq!(to(Emails::Off, "a@x.com.invalid"), "a@x.com.invalid");
+        assert_eq!(to(Emails::On, "a@x.com.invalid"), "a@x.com");
+        assert_eq!(to(Emails::On, "a@x.com"), "a@x.com");
+        assert_eq!(to(Emails::Keep, "a@x.com"), "a@x.com");
+        // One too long for that gets another address, which never goes back.
         let long = format!("{}@x.com", "a".repeat(70));
-        let off = email(Emails::Off, &long, CON);
+        let off = to(Emails::Off, &long);
         assert!(off.len() <= EMAIL_LENGTH && off.ends_with(INVALID), "{off}");
+        assert_eq!(email(Emails::On, &off, CON), None);
+        let m = meta(json!([field("Email", "email")]));
+        let on = Rules {
+            emails: Emails::On,
+            ..Rules::default()
+        };
+        let back = rec(json!({ "Id": CON, "Email": off }));
+        let there = rec(json!({ "Email": long }));
+        let ids = Ids::default();
+        assert!(differences("Contact", &m, &names(&m), &back, &there, &ids, &on).is_empty());
+        let n = new_record("Contact", &m, &names(&m), &back, &ids, &on).unwrap();
+        assert!(!n.rec.contains_key("Email"));
     }
 
     #[test]
@@ -905,6 +972,21 @@ mod tests {
         let n = new_record("Contact", &m, &names(&m), &r, &ids, &rules).unwrap();
         assert!(!n.rec.contains_key("OwnerId"));
         assert_eq!(n.blank, ["Gone__c", "OwnerId"]);
+    }
+
+    #[test]
+    fn salesforce_fills_in_people_the_target_doesnt_have() {
+        let m = meta(json!([
+            lookup("OwnerId", true),
+            lookup("CreatedById", true),
+            lookup("LastModifiedById", true),
+        ]));
+        let r = rec(
+            json!({ "Id": ACC, "OwnerId": USER, "CreatedById": USER, "LastModifiedById": USER }),
+        );
+        let (ids, rules) = (Ids::default(), Rules::default());
+        let n = new_record("Account", &m, &names(&m), &r, &ids, &rules).unwrap();
+        assert_eq!(n.blank, ["CreatedById", "LastModifiedById", "OwnerId"]);
     }
 
     #[test]
@@ -973,6 +1055,14 @@ mod tests {
         assert!(left_out("OpportunityLineItem", "TotalPrice", &r, &none));
         assert!(left_out("OpportunityLineItem", "Product2Id", &r, &none));
         assert!(!left_out("OpportunityLineItem", "UnitPrice", &r, &none));
+        let price = |standard: bool| rec(json!({ "UnitPrice": 5, "UseStandardPrice": standard }));
+        assert!(left_out("PricebookEntry", "UnitPrice", &price(true), &none));
+        assert!(!left_out(
+            "PricebookEntry",
+            "UnitPrice",
+            &price(false),
+            &none
+        ));
     }
 
     #[test]
@@ -982,16 +1072,15 @@ mod tests {
             field("StatusCode", "picklist")
         ]));
         let r = rec(json!({ "Id": ACC, "Status": "Shipped", "StatusCode": "Activated" }));
-        let n = new_record(
-            "Order",
-            &m,
-            &names(&m),
-            &r,
-            &Ids::default(),
-            &Rules::default(),
-        )
-        .unwrap();
-        assert_eq!(n.rec["Status"], "Draft");
+        let mut rules = Rules::default();
+        let add = |rules: &Rules| {
+            new_record("Order", &m, &names(&m), &r, &Ids::default(), rules).unwrap()
+        };
+        assert_eq!(add(&rules).rec["Status"], "Draft");
+        // As the target calls it.
+        rules.drafts.insert("Order".into(), "Entwurf".into());
+        let n = add(&rules);
+        assert_eq!(n.rec["Status"], "Entwurf");
         assert!(!n.rec.contains_key("StatusCode"));
         assert_eq!(status_after("Order", &r).as_deref(), Some("Shipped"));
         let draft = rec(json!({ "Status": "Draft", "StatusCode": "Draft" }));
@@ -1031,6 +1120,11 @@ mod tests {
             diff(&there("b@x.com", ACC, "Old"), &ids),
             ["Email__c", "Name", "ParentId"]
         );
+        // A person account's contact changes with its account.
+        let mut person = r.clone();
+        person.insert("IsPersonAccount".into(), json!(true));
+        let old = there("b@x.com", ACC, "Old");
+        assert!(differences("Contact", &m, &names(&m), &person, &old, &ids, &rules).is_empty());
         // A parent the target doesn't have leaves the lookup as it is.
         assert!(diff(&there("a@x.com", ACC, "Acme"), &Ids::default()).is_empty());
 

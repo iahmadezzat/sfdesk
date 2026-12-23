@@ -80,6 +80,7 @@ function schema() {
       'Product2Id >Product2 !+',
       'Pricebook2Id >Pricebook2 !+',
       'UnitPrice currency !',
+      'UseStandardPrice boolean',
       'IsActive boolean',
     ]),
     object('006', 'Opportunity', [
@@ -114,6 +115,7 @@ function schema() {
       'Pricebook2Id >Pricebook2',
       OWNER,
     ]),
+    object('0Os', 'OrderStatus', ['ApiName string', 'SortOrder int', 'IsDefault boolean', 'StatusCode string'], false),
     object('802', 'OrderItem', [
       'OrderId >Order !+',
       'PricebookEntryId >PricebookEntry !+',
@@ -147,7 +149,8 @@ function org(key, id, sandbox) {
     OrganizationType: 'Enterprise Edition',
     TrialExpirationDate: null,
   })
-  return { key, last: 1000, free: 100, objects }
+  // `rules` refuse records with a value, and `slow` answers writes late (in ms).
+  return { key, last: 1000, free: 100, cursors: [], rules: [], slow: 0, objects }
 }
 
 export function orgs() {
@@ -215,8 +218,16 @@ export function orgs() {
   const price = put(prod, 'PricebookEntry', 6, { Product2Id: brewer, Pricebook2Id: wholesale, UnitPrice: 700, IsActive: true })
   const deal = put(prod, 'Opportunity', 31, { Name: 'Harbor machines', StageName: 'Proposal', AccountId: harbor, Pricebook2Id: wholesale, Amount: 1400, OwnerId: di })
   put(prod, 'OpportunityLineItem', 31, { OpportunityId: deal, PricebookEntryId: price, Product2Id: brewer, Quantity: 2, UnitPrice: 700, TotalPrice: 1400 })
-  const order = put(prod, 'Order', 41, { OrderNumber: '00000041', AccountId: harbor, Status: 'Activated', StatusCode: 'A', Pricebook2Id: wholesale })
+  const order = put(prod, 'Order', 41, { OrderNumber: '00000041', AccountId: harbor, Status: 'Activated', StatusCode: 'Activated', Pricebook2Id: wholesale })
   put(prod, 'OrderItem', 41, { OrderId: order, PricebookEntryId: price, Product2Id: brewer, Quantity: 2, UnitPrice: 700 })
+
+  // The sandbox's draft status has another name.
+  const statuses = (to, draft) =>
+    [['On Hold', 'Draft', false], ['Activated', 'Activated', false], [draft, 'Draft', true]].forEach(([ApiName, StatusCode, IsDefault], i) =>
+      put(to, 'OrderStatus', i + 1, { ApiName, StatusCode, IsDefault, SortOrder: i + 1 }),
+    )
+  statuses(prod, 'Draft')
+  statuses(uat, 'Entwurf')
 
   const first = put(prod, 'Case', 51, { CaseNumber: '00001051', Subject: 'Machine leaks', AccountId: pia, ContactId: piaContact })
   put(prod, 'Case', 52, { CaseNumber: '00001052', Subject: 'Still leaks', AccountId: pia, ContactId: piaContact, ParentId: first })

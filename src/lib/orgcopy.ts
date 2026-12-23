@@ -29,7 +29,7 @@ export interface CopyInput {
   limit: number | null;
   /** Bring the records that the copied ones point to. */
   parents: boolean;
-  /** Put ".invalid" after email addresses. */
+  /** Put ".invalid" after email addresses. Only a sandbox's: elsewhere they have to work. */
   emailsOff: boolean;
 }
 
@@ -76,6 +76,8 @@ export interface CopyObject {
   inserted: number;
   updated: number;
   failed: number;
+  /** Records that are in, but without something: a lookup to one that failed, or a status. */
+  partly: number;
   problems: { id: string; message: string }[];
 }
 
@@ -283,6 +285,12 @@ export function copyTotals(s: CopyStatus, choices: CopyChoices): { insert: numbe
 
 const listed = (parts: string[], most = 3) => (parts.length > most ? `${parts.slice(0, most).join(', ')} and ${(parts.length - most).toLocaleString()} more` : parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`);
 
+/** Lookups Salesforce fills in itself, with the person copying, when the target doesn't have the user. */
+const FILLED_IN = new Set(['OwnerId', 'CreatedById', 'LastModifiedById']);
+
+/** Lookups of an object's new records that end up empty. */
+export const lostLookups = (o: CopyObject) => o.blank.reduce((n, b) => n + (FILLED_IN.has(b.field) ? 0 : b.count), 0);
+
 export interface CopyNote {
   tone: 'plain' | 'amber' | 'red';
   text: string;
@@ -296,11 +304,9 @@ export function copyNotes(o: CopyObject, into: string): CopyNote[] {
   if (o.fresh > 0 && !o.canInsert) out.push({ tone: 'amber', text: `Salesforce doesn’t let you create these in ${into}.` });
   for (const b of o.blank) {
     const n = recordsText(b.count);
-    out.push(
-      b.field === 'OwnerId'
-        ? { tone: 'plain', text: `You’ll own ${n}: ${b.count === 1 ? 'its owner has' : 'their owners have'} no active user in ${into}.` }
-        : { tone: 'amber', text: `${b.label} stays blank on ${n}: ${into} doesn’t have the ${b.objects.length === 1 ? b.objects[0] : 'record'} it points to.` },
-    );
+    if (b.field === 'OwnerId') out.push({ tone: 'plain', text: `You’ll own ${n}: ${b.count === 1 ? 'its owner has' : 'their owners have'} no active user in ${into}.` });
+    else if (FILLED_IN.has(b.field)) out.push({ tone: 'plain', text: `${b.field === 'CreatedById' ? 'Created By' : 'Last Modified By'} shows you on ${n}: ${into} doesn’t have the user.` });
+    else out.push({ tone: 'amber', text: `${b.label} stays blank on ${n}: ${into} doesn’t have the ${b.objects.length === 1 ? b.objects[0] : 'record'} it points to.` });
   }
   if (o.missingFields.length) out.push({ tone: 'amber', text: `${into} can’t take ${o.missingFields.length === 1 ? 'a field' : `${o.missingFields.length.toLocaleString()} fields`}: ${listed(o.missingFields)}.` });
   if (o.message) out.push({ tone: 'plain', text: o.message });
@@ -361,13 +367,13 @@ export function copyPhaseText(s: CopyStatus): string {
 /** The finished copy in one sentence. */
 export function copySummary(s: CopyStatus): string {
   const picked = s.objects.filter((o) => o.copy || o.update);
-  const sum = (k: 'inserted' | 'updated' | 'failed') => picked.reduce((n, o) => n + o[k], 0);
-  const [inserted, updated, failed] = [sum('inserted'), sum('updated'), sum('failed')];
+  const sum = (k: 'inserted' | 'updated' | 'failed' | 'partly') => picked.reduce((n, o) => n + o[k], 0);
+  const [inserted, updated, failed, partly] = [sum('inserted'), sum('updated'), sum('failed'), sum('partly')];
   const objects = objectsText(picked.filter((o) => o.inserted + o.updated > 0).length);
   const parts = [inserted ? `added ${recordsText(inserted)}` : '', updated ? `updated ${updated.toLocaleString()}${inserted ? '' : updated === 1 ? ' record' : ' records'}` : ''].filter(Boolean);
   const body = parts.length ? `${parts.join(' and ')} in ${objects}` : 'nothing was written';
   const lead = s.state === 'stopped' ? 'Stopped: ' : s.state === 'failed' ? 'The copy ended early: ' : parts.length ? `Copied to ${s.toName}: ` : 'Done: ';
-  return `${lead}${body}.${failed ? ` ${recordsText(failed)} failed.` : ''}`;
+  return `${lead}${body}.${failed ? ` ${recordsText(failed)} failed.` : ''}${partly ? ` ${recordsText(partly)} ${partly === 1 ? 'is' : 'are'} missing something.` : ''}`;
 }
 
 export function copyTone(s: CopyStatus): 'green' | 'amber' | 'red' {

@@ -89,6 +89,7 @@ export function mockOrgCopyCalls(host: Host): OrgCopyCalls {
     inserted: 0,
     updated: 0,
     failed: 0,
+    partly: 0,
     problems: [],
   });
 

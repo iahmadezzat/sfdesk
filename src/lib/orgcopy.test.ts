@@ -12,6 +12,7 @@ import {
   defaultCopyChoices,
   defaultPair,
   familyOf,
+  lostLookups,
   matchedText,
   relatedOf,
   togglePath,
@@ -58,6 +59,7 @@ const object = (o: Partial<CopyObject>): CopyObject => ({
   inserted: 0,
   updated: 0,
   failed: 0,
+  partly: 0,
   problems: [],
   ...o,
 });
@@ -172,12 +174,16 @@ describe('a check', () => {
       missingFields: ['A', 'B', 'C', 'D'],
       blank: [
         { field: 'OwnerId', label: 'Owner', objects: ['User', 'Group'], count: 2 },
+        { field: 'CreatedById', label: 'Created By', objects: ['User'], count: 3 },
         { field: 'ParentId', label: 'Parent Account', objects: ['Account'], count: 1 },
       ],
     });
+    // Salesforce fills in people; only the parent is lost.
+    expect(lostLookups(o)).toBe(1);
     expect(copyNotes(o, 'acme-uat').map((n) => n.text)).toEqual([
       '1 record can’t go in. It needs its Region, and that record isn’t in the target.',
       'You’ll own 2 records: their owners have no active user in acme-uat.',
+      'Created By shows you on 3 records: acme-uat doesn’t have the user.',
       'Parent Account stays blank on 1 record: acme-uat doesn’t have the Account it points to.',
       'acme-uat can’t take 4 fields: A, B, C and 1 more.',
     ]);
@@ -194,6 +200,9 @@ describe('a copy', () => {
     expect(copyProgress(done)).toBe(1);
     expect(copySummary(done)).toBe('Copied to acme-uat: added 4 records and updated 3 in 1 object. 1 record failed.');
     expect(copyTone(done)).toBe('amber');
+    const partly = status({ state: 'done', objects: [object({ copy: true, fresh: 2, inserted: 2, partly: 1, problems: [{ id: '003', message: 'No account.' }] })] });
+    expect(copySummary(partly)).toBe('Copied to acme-uat: added 2 records in 1 object. 1 record is missing something.');
+    expect(copyTone(partly)).toBe('amber');
     expect(copySummary(status({ state: 'stopped', objects: [object({ copy: true, fresh: 5 })] }))).toBe('Stopped: nothing was written.');
     expect(copyTone(status({ state: 'done' }))).toBe('green');
     expect(copyTone(status({ state: 'failed' }))).toBe('red');

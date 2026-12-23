@@ -154,7 +154,7 @@ impl Org {
             .collect())
     }
 
-    async fn apex(&self, code: &str) -> Res<()> {
+    pub(crate) async fn apex(&self, code: &str) -> Res<()> {
         let file = TempFile::write("e2e", "apex", code).map_err(|e| e.to_string())?;
         let out = self.run(&["apex", "run", "--file", &file.arg()]).await;
         match out {

@@ -17,6 +17,8 @@ const FILE = path.join(folder, 'orgs.json')
 const LOCK = path.join(folder, 'lock')
 // Small, so that following pages is tried too.
 const PAGE = 4
+// Unfinished queries a person can have before the oldest is let go.
+const CURSORS = 10
 
 const flag = (name) => {
   const i = argv.indexOf(name)
@@ -38,7 +40,9 @@ function locked(work) {
   try {
     const all = fs.existsSync(FILE) ? JSON.parse(fs.readFileSync(FILE, 'utf8')) : orgs()
     const out = work(all)
-    fs.writeFileSync(FILE, JSON.stringify(all))
+    // In one go: the tests read it at any time.
+    fs.writeFileSync(`${FILE}.new`, JSON.stringify(all))
+    fs.renameSync(`${FILE}.new`, FILE)
     return out
   } finally {
     fs.rmdirSync(LOCK)
@@ -217,6 +221,11 @@ function select(org, soql) {
 // ---- Writing ----
 
 const required = (f) => !f.nillable && f.createable && !f.defaultedOnCreate
+const statusCode = (org, name) => {
+  const s = org.objects.OrderStatus.records.find((r) => r.ApiName === name)
+  if (!s) throw new Refused('INVALID_OR_NULL_FOR_RESTRICTED_PICKLIST', `Status: bad value for restricted picklist field: ${name}`)
+  return s.StatusCode
+}
 const now = () => new Date().toISOString().replace('Z', '+0000')
 const error = (e) => ({
   success: false,
@@ -265,6 +274,17 @@ function check(org, def, before, sent, creating) {
       }
     }
     rec[name] = v
+  }
+  // What an admin of the org doesn't allow.
+  const rule = org.rules.find((r) => r.object === def.name && rec[r.field] === r.value)
+  if (rule) throw new Refused('FIELD_CUSTOM_VALIDATION_EXCEPTION', rule.message)
+  if (def.name === 'PricebookEntry' && rec.UseStandardPrice) {
+    if (sent.UnitPrice !== undefined) {
+      throw new Refused('FIELD_INTEGRITY_EXCEPTION', "unit price can't be set with the standard price in use")
+    }
+    rec.UnitPrice = def.records.find(
+      (r) => k15(r.Product2Id) === k15(rec.Product2Id) && get(org, 'Pricebook2', r.Pricebook2Id).IsStandard,
+    )?.UnitPrice
   }
   const empty = def.fields.filter((f) => (creating ? required(f) : !f.nillable && f.name in sent))
   const none = empty.filter((f) => rec[f.name] === undefined || rec[f.name] === null)
@@ -387,14 +407,14 @@ function insert(org, sent) {
       break
     }
     case 'Order': {
-      if (rec.Status !== 'Draft') {
+      rec.StatusCode = statusCode(org, rec.Status)
+      if (rec.StatusCode !== 'Draft') {
         throw new Refused('FAILED_ACTIVATION', 'Choose a valid order status and save your changes.')
       }
-      rec.StatusCode = 'D'
       break
     }
     case 'OrderItem': {
-      if (get(org, 'Order', rec.OrderId).Status !== 'Draft') {
+      if (get(org, 'Order', rec.OrderId).StatusCode !== 'Draft') {
         throw new Refused('FAILED_ACTIVATION', "An activated order's products can't be added to.")
       }
       break
@@ -408,7 +428,7 @@ function update(org, sent) {
   if (!found) throw new Refused('ENTITY_IS_DELETED', 'entity is deleted')
   const { def, rec } = found
   Object.assign(rec, check(org, def, rec, sent, false))
-  if (def.name === 'Order') rec.StatusCode = rec.Status === 'Draft' ? 'D' : 'A'
+  if (def.name === 'Order') rec.StatusCode = statusCode(org, rec.Status)
   return rec.Id
 }
 
@@ -455,14 +475,19 @@ function rest(org, method, url, body) {
     return { ...def, keyPrefix: prefix, updateable: true, queryable: true, childRelationships: [] }
   }
   if (at[0] === 'query') {
-    // A page's address holds the whole query, so nothing has to be kept.
-    const [soql, from] = at[1]
+    // A page's address holds the whole query, so only its number has to be kept.
+    const [soql, from, cursor] = at[1]
       ? JSON.parse(Buffer.from(at[1], 'base64url').toString())
-      : [new URLSearchParams(query).get('q'), 0]
+      : [new URLSearchParams(query).get('q'), 0, (org.last += 1)]
+    if (from && !org.cursors.includes(cursor)) {
+      throw new Refused('INVALID_QUERY_LOCATOR', 'invalid query locator')
+    }
     const { count, recs } = select(org, soql)
     if (count !== undefined) return { totalSize: count, done: true, records: [] }
     const done = from + PAGE >= recs.length
-    const next = Buffer.from(JSON.stringify([soql, from + PAGE])).toString('base64url')
+    if (done) org.cursors = org.cursors.filter((c) => c !== cursor)
+    else if (!from) org.cursors = [...org.cursors, cursor].slice(-CURSORS)
+    const next = Buffer.from(JSON.stringify([soql, from + PAGE, cursor])).toString('base64url')
     return {
       totalSize: recs.length,
       done,
@@ -488,6 +513,7 @@ function rest(org, method, url, body) {
     return body.records.map((r) => {
       try {
         const id = method === 'POST' ? insert(org, r) : update(org, r)
+        wrote = org.slow
         return { id, success: true, errors: [] }
       } catch (e) {
         if (!(e instanceof Refused) || e.whole) throw e
@@ -500,6 +526,8 @@ function rest(org, method, url, body) {
 
 // ---- The command line ----
 
+// How long to keep quiet about records that are saved already.
+let wrote = 0
 const answer = locked((all) => {
   const org = all[flag('--target-org')]
   const read = (f) => fs.readFileSync(f, 'utf8')
@@ -530,5 +558,6 @@ const answer = locked((all) => {
     return { status: 1, name: e.code, message: e.message }
   }
 })
+if (wrote) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, wrote)
 process.stdout.write(JSON.stringify(answer))
 process.exitCode = answer.status

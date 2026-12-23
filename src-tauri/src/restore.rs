@@ -1677,7 +1677,9 @@ fn record_json(
     Ok(rec)
 }
 
-/// Sends a request with a JSON body through `sf api request rest`.
+/// Sends a request with a JSON body through `sf api request rest`. Stopping the job
+/// lets one that's on its way end: Salesforce may have saved its records already,
+/// and they'd be in the org without the log knowing.
 async fn send<W: Writer>(run: &W, method: &str, path: &str, body: &str) -> R<Value> {
     let file = TempFile::write("restore", "json", body)?;
     let target = run.org();
@@ -1698,10 +1700,14 @@ async fn send<W: Writer>(run: &W, method: &str, path: &str, body: &str) -> R<Val
         &target,
         "--json",
     ]);
-    let mut stop = run.stop().subscribe();
-    let raw = until_stopped(&mut stop, run.sf().run_raw(&a, REQUEST_TIME)).await;
+    let raw = run.sf().run_raw(&a, REQUEST_TIME).await;
     drop(file);
-    rest_body(&raw?)
+    match raw {
+        Err(SfError::Timeout) => Err(invalid(
+            "Salesforce took too long to answer, so this may be saved anyway. Look for it in the org before trying again.",
+        )),
+        raw => rest_body(&raw?),
+    }
 }
 
 /// Each record's answer from an sObject collection request: its Id, or why not.
@@ -1790,7 +1796,6 @@ pub(crate) async fn send_collections<W: Writer, T: Send + Clone + 'static>(
                         each(tag, r);
                     }
                 }
-                Err(SfError::Cancelled) => {}
                 Err(e) => {
                     let m = clean_error(&e.to_string());
                     if needs_sign_in(&format!("{m} {e:?}")) {
@@ -2277,7 +2282,6 @@ async fn insert_files(
                             run.update(|s| s.files.bytes += size);
                             Ok(v.get("id").and_then(Value::as_str).unwrap_or("").to_owned())
                         }
-                        Err(SfError::Cancelled) => return,
                         Err(e) => Err(clean_error(&e.to_string())),
                     }
                 }
@@ -2286,7 +2290,6 @@ async fn insert_files(
                     rec.remove("attributes");
                     match send(&*run, "POST", &path, &Value::Object(rec).to_string()).await {
                         Ok(v) => Ok(v.get("id").and_then(Value::as_str).unwrap_or("").to_owned()),
-                        Err(SfError::Cancelled) => return,
                         Err(e) => Err(clean_error(&e.to_string())),
                     }
                 }

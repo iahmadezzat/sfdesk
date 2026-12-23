@@ -28,6 +28,7 @@ import {
   familyOf,
   freshOf,
   isSameOrg,
+  lostLookups,
   matchedText,
   relatedOf,
   togglePath,
@@ -191,7 +192,7 @@ function Setup({
   const object = prefs.copyObject;
   const paths = useMemo(() => (draft.picked.object === object ? draft.picked.paths : new Set<string>()), [draft.picked, object]);
   const nodes = object ? copyNodes(object, paths) : [];
-  const emailsOff = prefs.copyEmailsOff && to?.kind !== 'prod';
+  const emailsOff = prefs.copyEmailsOff && to?.kind === 'sandbox';
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const signedOut = [from, to].filter((o): o is Org => o?.status === 'expired');
@@ -301,7 +302,7 @@ function Setup({
                 : `Lookups to records ${to.name} doesn’t have stay blank. Ones a record can’t be saved without come anyway.`
             }
           />
-          {to.kind !== 'prod' && (
+          {to.kind === 'sandbox' && (
             <Switch
               on={prefs.copyEmailsOff}
               onClick={() => save({ copyEmailsOff: !prefs.copyEmailsOff })}
@@ -312,7 +313,7 @@ function Setup({
         </div>
         <Hint>
           Users, queues and record types are never copied: lookups to them point at {to.name}’s own. Files and attachments aren’t copied yet.
-          {to.kind === 'prod' && from.kind === 'sandbox' ? ' Email addresses a copy switched off with “.invalid” work again in production.' : ''}
+          {to.kind !== 'sandbox' && from.kind === 'sandbox' ? ` Email addresses a copy switched off with “.invalid” work again in ${to.name}.` : ''}
         </Hint>
       </Step>
 
@@ -538,7 +539,7 @@ function Checked({ s, refresh, onBack }: { s: CopyStatus; refresh: (next?: CopyS
   const sum = (f: (o: CopyObject) => number) => s.objects.reduce((n, o) => n + f(o), 0);
   const blocked = sum((o) => o.blocked);
   const differs = sum((o) => o.differs);
-  const lost = sum((o) => o.blank.filter((b) => b.field !== 'OwnerId').reduce((n, b) => n + b.count, 0));
+  const lost = sum(lostLookups);
   const set = (name: string, p: Partial<CopyChoices[string]>) => setChoices((c) => ({ ...c, [name]: { ...(c[name] ?? { copy: false, update: false }), ...p } }));
   const allUpdates = s.objects.filter(canUpdate).every((o) => choices[o.name]?.update);
   const box = { width: 14, height: 14, margin: 0, accentColor: t.accent };
@@ -749,7 +750,7 @@ function Result({ s, signInOrg, onDone }: { s: CopyStatus; signInOrg: Org | unde
   const { t, mac } = useUi();
   const picked = s.objects.filter((o) => o.copy || o.update);
   const problems = picked.reduce((n, o) => n + o.problems.length, 0);
-  const failed = picked.reduce((n, o) => n + o.failed, 0);
+  const all = picked.reduce((n, o) => n + o.failed + o.partly, 0);
   const reveal = async () => {
     const b = await getBackend();
     await b.copyReveal().catch((e) => act.toast(errorText(e), 'error'));
@@ -803,7 +804,7 @@ function Result({ s, signInOrg, onDone }: { s: CopyStatus; signInOrg: Org | unde
           </div>
         ))}
       </div>
-      <Fold title="Records with problems" count={Math.max(failed, problems)} tone="amber">
+      <Fold title="Records with problems" count={all} tone="amber">
         {picked.flatMap((o) =>
           o.problems.map((p, i) => (
             <Problem key={`${o.name}:${p.id}:${i}`} name={`${o.label} ${p.id}`}>
@@ -811,7 +812,7 @@ function Result({ s, signInOrg, onDone }: { s: CopyStatus; signInOrg: Org | unde
             </Problem>
           )),
         )}
-        {failed > problems && <span>The full list is in the log.</span>}
+        {all > problems && <span>The full list is in the log.</span>}
       </Fold>
       <Hint>
         The log is a folder in Downloads: a CSV per object with each record’s ID in both orgs, what was done and any problem. sfDesk remembers which record became which, so copying again, in either direction, finds them instead of adding them twice.
