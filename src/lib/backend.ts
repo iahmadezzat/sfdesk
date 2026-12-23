@@ -14,6 +14,7 @@ import type { Direction, Item } from './deploy';
 import type { UserShow } from './users';
 import type { OpenPage } from './orgs';
 import type { BackupPick, BackupPlan, BackupStatus } from './backup';
+import type { CopyChoice, CopyInput, CopyStatus } from './orgcopy';
 import type { RestoreChoice, RestoreStatus } from './restore';
 
 export type SaveKind = 'csv' | 'json' | 'log' | 'svg';
@@ -305,6 +306,17 @@ export interface Backend {
   restoreApply(input: { id: number; choices: RestoreChoice[]; confirmed: string | null }): Promise<RestoreStatus>;
   /** Shows the restore's log folder in Finder or File Explorer. */
   restoreReveal(): Promise<void>;
+  /** Starts reading what copying records to another org would do (only reads). */
+  copyCheck(input: CopyInput): Promise<CopyStatus>;
+  /** The copy checking or copying, or the last one; null when there's none. */
+  copyStatus(): Promise<CopyStatus | null>;
+  copyStop(): Promise<void>;
+  /** Puts the last copy away. */
+  copyClear(): Promise<void>;
+  /** Copies what was checked, as chosen. Production asks first (SfError kind production). */
+  copyStart(input: { id: number; choices: CopyChoice[]; confirmed: string | null }): Promise<CopyStatus>;
+  /** Shows the copy's log folder in Finder or File Explorer. */
+  copyReveal(): Promise<void>;
 
   /** Every component in the project's package folders. Result: {items, packageDirs}. */
   deployInventory(project: string): Promise<Ran>;
@@ -695,6 +707,12 @@ async function tauriBackend(): Promise<Backend> {
     restoreClear: () => invoke('restore_clear'),
     restoreApply: (input) => invoke('restore_apply', { input }),
     restoreReveal: () => invoke('restore_reveal'),
+    copyCheck: (input) => invoke('copy_check', { input }),
+    copyStatus: () => invoke('copy_status'),
+    copyStop: () => invoke('copy_stop'),
+    copyClear: () => invoke('copy_clear'),
+    copyStart: (input) => invoke('copy_start', { input }),
+    copyReveal: () => invoke('copy_reveal'),
     deployInventory: (project) => invoke('deploy_inventory', { project }),
     deployIgnoreFile: (project, file) => invoke('deploy_ignore_file', { project, file }),
     deploySourceRead: (project, kind, name) => invoke('deploy_source_read', { project, kind, name }),

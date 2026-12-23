@@ -52,5 +52,5 @@ export function useSchema(org: Org | null, enabled: boolean) {
     }
   };
 
-  return { names, lookup, need };
+  return { names, lookup, need, failed: list?.state === 'error' };
 }
