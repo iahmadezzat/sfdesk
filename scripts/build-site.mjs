@@ -132,6 +132,7 @@ export function structuredData(values, faq) {
       'Scratch org pools and expiry reminders',
       'SOQL queries with autocomplete, Tooling API and GraphQL',
       'Import CSV and Excel files with the Bulk API, and export records',
+      'Copy records between a production org and its sandboxes, with their relationships',
       'Anonymous Apex, Apex tests and code coverage',
       'Debug logs with insights and trace flags',
       'Scheduled, batch, queueable and future Apex jobs: progress, errors and abort',

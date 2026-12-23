@@ -72,7 +72,7 @@ sfDesk shows every Salesforce org your computer is signed in to, and gives you a
 | **Schema** | Browse objects, fields, relationships and record types, or draw a diagram of how objects connect | ⌘2 |
 | **Query** | Run SOQL, then sort, search, copy, save or delete the results | ⌘3 |
 | **GraphQL** | Run read-only GraphQL queries | ⌘4 |
-| **Import & Export** | Load CSV or Excel files into an object, and export records | ⌘5 |
+| **Import & Export** | Load CSV or Excel files into an object, export records, and copy records between production and its sandboxes | ⌘5 |
 | **Anonymous Apex** | Run Apex scripts in tabs and read their debug log | ⌘6 |
 | **Apex Tests** | Run tests, follow them live and check code coverage | ⌘7 |
 | **Debug Logs** | Read and clean up logs, and turn logging on for a user | ⌘8 |
@@ -120,6 +120,13 @@ Don't use scratch orgs much? Hide pools in Settings → General.
 - **GraphQL** (UI API) shows records in the same table, with the full JSON one click away. Mutations are refused.
 - **Import** a CSV file or a sheet of an Excel workbook to insert, update, upsert or delete records with the Bulk API. sfDesk matches columns to fields by name, finds related records by an external ID (`Account.ERP_Id__c`), and checks every row first: rows with a bad date, number, email or picklist value are left out and can be saved to fix. It then follows the job and lists the rows Salesforce refused, with the reason.
 - **Export** an object's records, or what a query selects, as CSV, Excel or JSON. The file goes to Downloads.
+- **Copy between orgs** takes records from a production org to one of its sandboxes, back the other way, or from one sandbox to another, and keeps their relationships:
+  - **Pick an object** and, if you like, a condition or only the newest few, then tick the related records to bring: an account's contacts, its opportunities, their products, and so on.
+  - **A check comes first, only reading.** It shows how many records are new, how many are there already, which ones differ and in which fields, and which lookups would stay blank.
+  - **Records already there aren't added twice.** sfDesk finds them by their Id (a sandbox keeps the Ids it was copied with), by a unique field such as an external ID, or because an earlier copy made them. They're updated only if you tick **Update**.
+  - **Lookups point at the right record.** Parents go in first and records that point to each other are joined up at the end. A parent you didn't pick comes along when the other org doesn't have it, or its lookup stays blank if you prefer.
+  - **Users, queues and record types are never copied**: records use the ones the other org has. Email addresses going to a sandbox get `.invalid` after them unless you turn that off, so nothing there writes to a real person.
+  - A copy takes up to 50,000 records, and files and attachments aren't copied yet. Production asks first. Each copy saves a log in Downloads: a CSV per object with every record's Id in both orgs and what happened.
 - **Open any record** by clicking its Id: every field in a side panel, with lookups you can follow. **Edit** shows exactly what will change, and in which org, before it saves.
 
 ### Apex and tests
@@ -281,6 +288,14 @@ Open **Import & Export** (⌘5), choose what to do and the object, and drop a CS
 
 <p align="center">
   <img src="docs/screenshots/import-macos.webp" width="900" alt="The Import tab on macOS: the columns of a Contacts file matched to Contact fields, accounts found by their ERP ID, and a check that leaves out 2 of 2,480 rows, one with a bad email and one with a bad date.">
+</p>
+
+### Copy records to a sandbox
+
+Open **Import & Export** (⌘5) and choose **Copy between orgs**. Pick the two orgs, an object and the related records to bring, and press **Check what would be copied**. Nothing has changed yet: you see what is new, what is there already and what differs, object by object. Untick what you don't want and press **Copy…**.
+
+<p align="center">
+  <img src="docs/screenshots/copy-orgs-macos.webp" width="900" alt="The Copy between orgs tab on macOS, from acme-prod to acme-uat: 479 new records, 1,513 already there, 51 that differ and every relationship kept, with accounts, contacts, opportunities, cases, invoices and products listed below, each with a tick box to add the new ones or update the others.">
 </p>
 
 ### Run Apex and read the log
@@ -464,7 +479,7 @@ Yes. Deploy & Retrieve, Code Analyzer and Packages work on a Salesforce DX proje
 
 ### Is it safe to use with a production org?
 
-sfDesk stores no passwords or tokens: the Salesforce CLI keeps your sign-ins, as it does in a terminal. Queries and backups only read, unless you tick records and confirm a delete. Production orgs ask before the first Apex run, before a record edit is saved, before a deploy, before a restore, and before aborting jobs or changing a user. Refreshing or deleting a sandbox asks you to type its name first. [SECURITY.md](SECURITY.md) has the details.
+sfDesk stores no passwords or tokens: the Salesforce CLI keeps your sign-ins, as it does in a terminal. Queries and backups only read, unless you tick records and confirm a delete. Production orgs ask before the first Apex run, before a record edit is saved, before a deploy, before a restore, before records are copied into them, and before aborting jobs or changing a user. Refreshing or deleting a sandbox asks you to type its name first. [SECURITY.md](SECURITY.md) has the details.
 
 ### Does it send my data anywhere?
 
@@ -477,6 +492,10 @@ Workbench and Salesforce Inspector work in a browser session for one org, and th
 ### Can sfDesk back up my org?
 
 Yes. The Backup page copies every record of an org to a folder on your computer as CSV files, with the Bulk API, and can add attachments and files and the org's metadata. It can run every day or week while sfDesk is open, copy only what changed since the last backup, and keep only the newest few. It restores too: it compares a backup with the org, then puts back deleted records (undeleting them, or inserting them again with their files and lookups) and rolls changed ones back to the backup's values, as you pick. The metadata folder deploys back with Deploy & Retrieve or `sf project deploy start --metadata-dir`.
+
+### Can I copy data from production to a sandbox?
+
+Yes, with **Copy between orgs** on the Import & Export page, and from a sandbox to production or to another sandbox too. Pick an object, a condition if you want one, and the related records to bring. sfDesk shows what is new, already there or different before it writes anything, then adds parents first and points every lookup at the right record, so relationships survive even though new records get new Ids. Copying again doesn't make duplicates. Both orgs have to be connected and belong to the same production org. Users, queues and record types aren't copied, and neither are files and attachments yet.
 
 ### Can I delete a scratch org from sfDesk?
 
@@ -596,6 +615,7 @@ cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings &
 | `src-tauri/src/health.rs` | The Health Check: Salesforce's score and settings, and the checks sfDesk adds |
 | `src-tauri/src/records.rs` | Deleting the records picked in query results |
 | `src-tauri/src/dataio.rs` | Reading CSV and Excel files, checking their rows, and Bulk API loads and exports |
+| `src-tauri/src/orgcopy.rs`, `orgcopy_rules.rs` | Copying records between orgs of the same family: reading, matching, re-pointing lookups and the log; and the rules that need no org to test |
 | `src-tauri/src/guard.rs` | Checks with the org itself whether it is production before Apex runs |
 | `src-tauri/src/install.rs` | First-run download and signature check of the CLI installer |
 | `src-tauri/src/net.rs` | The few web requests sfDesk makes itself: the CLI's latest version and its installer |
