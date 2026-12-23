@@ -278,14 +278,6 @@ function check(org, def, before, sent, creating) {
   // What an admin of the org doesn't allow.
   const rule = org.rules.find((r) => r.object === def.name && rec[r.field] === r.value)
   if (rule) throw new Refused('FIELD_CUSTOM_VALIDATION_EXCEPTION', rule.message)
-  if (def.name === 'PricebookEntry' && rec.UseStandardPrice) {
-    if (sent.UnitPrice !== undefined) {
-      throw new Refused('FIELD_INTEGRITY_EXCEPTION', "unit price can't be set with the standard price in use")
-    }
-    rec.UnitPrice = def.records.find(
-      (r) => k15(r.Product2Id) === k15(rec.Product2Id) && get(org, 'Pricebook2', r.Pricebook2Id).IsStandard,
-    )?.UnitPrice
-  }
   const empty = def.fields.filter((f) => (creating ? required(f) : !f.nillable && f.name in sent))
   const none = empty.filter((f) => rec[f.name] === undefined || rec[f.name] === null)
   if (none.length) {
@@ -294,9 +286,17 @@ function check(org, def, before, sent, creating) {
       `Required fields are missing: [${none.map((f) => f.name).join(', ')}]`,
     )
   }
+  // One that follows the standard price takes no other, seen on a real org.
+  if (def.name === 'PricebookEntry' && rec.UseStandardPrice) {
+    const standard = def.records.find((r) => k15(r.Product2Id) === k15(rec.Product2Id) && isStandard(org, r))
+    if (standard && standard.UnitPrice !== rec.UnitPrice) {
+      throw new Refused('FIELD_INTEGRITY_EXCEPTION', 'field integrity exception')
+    }
+  }
   return rec
 }
 
+const isStandard = (org, entry) => get(org, 'Pricebook2', entry.Pricebook2Id).IsStandard === true
 const get = (org, object, id) => org.objects[object].records.find((r) => k15(r.Id) === k15(id))
 const newId = (org, def) => {
   org.last += 1
@@ -429,6 +429,11 @@ function update(org, sent) {
   const { def, rec } = found
   Object.assign(rec, check(org, def, rec, sent, false))
   if (def.name === 'Order') rec.StatusCode = statusCode(org, rec.Status)
+  if (def.name === 'PricebookEntry' && isStandard(org, rec)) {
+    for (const r of def.records) {
+      if (r.UseStandardPrice && k15(r.Product2Id) === k15(rec.Product2Id)) r.UnitPrice = rec.UnitPrice
+    }
+  }
   return rec.Id
 }
 

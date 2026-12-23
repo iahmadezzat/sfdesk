@@ -26,10 +26,10 @@ use crate::backup::{
 use crate::commands::{args, get_sf, join_err, org_class, AppState, TempFile, R};
 use crate::dataio::{clean_error, rest_body};
 use crate::orgcopy_rules::{
-    changed_record, copied, copy_order, differences, fields, filled_in, id_of, identity_fields,
-    links_name, lookup_label, made_by_salesforce, match_by, new_record, quoted, read_links,
-    same_record, same_username, setup_keys, status_after, text, truthy, username_condition, Emails,
-    Ids, New, Rec, Rules, To,
+    changed_record, copied, copy_order, differences, fields, filled_in, follows_standard, id_of,
+    identity_fields, links_name, lookup_label, made_by_salesforce, match_by, new_record, quoted,
+    read_links, same_record, same_username, setup_keys, status_after, text, truthy,
+    username_condition, Emails, Ids, New, Rec, Rules, To,
 };
 use crate::orginfo::data_api;
 use crate::restore::{key, meta, send_collections, Each, FieldCount, Meta, Problem, Writer};
@@ -991,9 +991,12 @@ struct Obj {
     fresh: Vec<Rec>,
     /// Records it has: the source's, and the target's Id.
     there: Vec<(Rec, String)>,
-    /// Of `there`, the fields that differ, by its place in the list.
-    differ: Vec<(usize, Vec<String>)>,
+    differ: Vec<Differs>,
 }
+
+/// One of the records the target has: its place in `there`, and the fields that
+/// differ.
+type Differs = (usize, Vec<String>);
 
 /// Everything a check found, for the copy.
 #[derive(Default)]
@@ -1020,6 +1023,12 @@ enum How {
 impl Book {
     fn at(&self, name: &str) -> Option<usize> {
         self.objs.iter().position(|o| o.name == name)
+    }
+
+    /// Whether a record goes ahead of others of its object: a standard price.
+    fn goes_first(&self, object: &str, rec: &Rec) -> bool {
+        object == "PricebookEntry"
+            && text(rec, "Pricebook2Id").is_some_and(|p| self.standard.contains(key(p)))
     }
 
     fn count(&self) -> usize {
@@ -1430,6 +1439,11 @@ impl Cx<'_> {
                         s.read += recs.len() as u64;
                     }
                 });
+                if object == "Pricebook2" {
+                    let standard = recs.iter().filter(|r| truthy(r, "IsStandard"));
+                    book.standard
+                        .extend(standard.map(|r| key(id_of(r)).to_owned()));
+                }
                 let found = self
                     .find(&book.objs[i], &recs, links, &book.ids)
                     .await
@@ -2290,13 +2304,8 @@ async fn copy(run: Arc<Run>, mut book: Book, picked: Vec<Choice>, out: Out) {
         };
         run.object(name, |s| s.state = "copying");
         // A product's standard price has to be in before its other prices.
-        let (first, then): (Vec<&Rec>, Vec<&Rec>) = if name == "PricebookEntry" {
-            o.fresh.iter().partition(|r| {
-                text(r, "Pricebook2Id").is_some_and(|p| book.standard.contains(key(p)))
-            })
-        } else {
-            (o.fresh.iter().collect(), Vec::new())
-        };
+        let (first, then): (Vec<&Rec>, Vec<&Rec>) =
+            o.fresh.iter().partition(|r| book.goes_first(&o.name, r));
         for wave in [first, then] {
             if !wave.is_empty() && !run.stopped() {
                 after.extend(insert(&run, &out, o, &wave, &book.rules).await);
@@ -2324,7 +2333,16 @@ async fn copy(run: Arc<Run>, mut book: Book, picked: Vec<Choice>, out: Out) {
         }
         run.update(|s| s.phase = "update");
         run.object(&o.name, |s| s.state = "copying");
-        update(&run, &out, o, &book.rules).await;
+        // The same here, for the ones that follow it.
+        let (first, then): (Vec<&Differs>, Vec<&Differs>) = o
+            .differ
+            .iter()
+            .partition(|(at, _)| book.goes_first(&o.name, &o.there[*at].0));
+        for wave in [first, then] {
+            if !wave.is_empty() && !run.stopped() {
+                update(&run, &out, o, &wave, &book.rules).await;
+            }
+        }
     }
 
     run.update(|s| s.phase = "summary");
@@ -2383,6 +2401,7 @@ async fn insert(
     let mut refused: Vec<(String, String)> = Vec::new();
     // Lookups left blank because the record they point to didn't go in.
     let mut lost: Vec<(String, Vec<String>)> = Vec::new();
+    let mut follow: Vec<(usize, Priced)> = Vec::new();
     {
         let ids = out.ids();
         for r in recs {
@@ -2409,6 +2428,9 @@ async fn insert(
                     }
                     if let Some(s) = status_after(&o.name, r) {
                         put("Status".into(), AfterValue::Status(s));
+                    }
+                    if follows_standard(&o.name, r) {
+                        follow.extend(priced(r, &ids).map(|p| (items.len(), p)));
                     }
                     items.push((from, rec));
                 }
@@ -2439,6 +2461,7 @@ async fn insert(
             }
         })
     };
+    set_standard_prices(run, o, &mut items, follow).await;
     send_collections(run, "POST", items, each).await;
     for (from, fields) in lost {
         let to = out.ids().known.get(key(&from)).cloned();
@@ -2449,6 +2472,56 @@ async fn insert(
     let ids = out.ids();
     after.retain(|a| ids.known.contains_key(key(&a.id)));
     after
+}
+
+/// What a price is for, in the target: the product (15 characters) and currency.
+type Priced = (String, String);
+
+fn priced(rec: &Rec, ids: &Ids) -> Option<Priced> {
+    let To::Id(product) = ids.find(text(rec, "Product2Id")?) else {
+        return None;
+    };
+    let currency = text(rec, "CurrencyIsoCode").unwrap_or("").to_owned();
+    Some((key(&product).to_owned(), currency))
+}
+
+/// Gives the price book entries that follow the standard price the one the target
+/// has now: Salesforce refuses them with any other price, and without one.
+async fn set_standard_prices<T>(
+    run: &Arc<Run>,
+    o: &Obj,
+    items: &mut [(T, Rec)],
+    follow: Vec<(usize, Priced)>,
+) {
+    let mut products: Vec<String> = follow.iter().map(|(_, (p, _))| p.clone()).collect();
+    products.sort();
+    products.dedup();
+    if products.is_empty() {
+        return;
+    }
+    let mut f = vec!["Id", "Product2Id", "UnitPrice"];
+    if o.to.fields.contains_key("CurrencyIsoCode") {
+        f.push("CurrencyIsoCode");
+    }
+    let of = "Pricebook2.IsStandard = true AND Product2Id";
+    // Without an answer they go with the source's price, and Salesforce says
+    // what's wrong with it.
+    let found = select_in(run, Org::To, &o.name, &f, of, &products)
+        .await
+        .unwrap_or_default();
+    let prices: HashMap<Priced, &Value> = found
+        .iter()
+        .filter_map(|r| {
+            let product = key(text(r, "Product2Id")?).to_owned();
+            let currency = text(r, "CurrencyIsoCode").unwrap_or("").to_owned();
+            Some(((product, currency), r.get("UnitPrice")?))
+        })
+        .collect();
+    for (at, what) in follow {
+        if let Some(price) = prices.get(&what) {
+            items[at].1.insert("UnitPrice".into(), (*price).clone());
+        }
+    }
 }
 
 /// What's missing from a record whose lookups point to ones that failed.
@@ -2596,20 +2669,33 @@ async fn set_after(run: &Arc<Run>, out: &Arc<Out>, book: &Book, after: Vec<After
 
 /// Gives records already in the target the source's values in the fields that
 /// differ.
-async fn update(run: &Arc<Run>, out: &Arc<Out>, o: &Obj, rules: &Rules) {
+async fn update(run: &Arc<Run>, out: &Arc<Out>, o: &Obj, differ: &[&Differs], rules: &Rules) {
     let mut items: Vec<((String, String), Rec)> = Vec::new();
     let mut lost: Vec<(&str, &str, Vec<String>)> = Vec::new();
+    let mut follow: Vec<(usize, Priced)> = Vec::new();
     let mut nothing = 0;
     {
         let ids = out.ids();
-        for (at, differ) in &o.differ {
+        for (at, differ) in differ {
             let (r, to) = &o.there[*at];
             let lookups = out.lost(o, r, differ, &ids);
             if !lookups.is_empty() {
                 lost.push((id_of(r), to, lookups));
             }
             match changed_record(&o.name, &o.to, differ, r, to, &ids, rules) {
-                Some(rec) => items.push(((id_of(r).to_owned(), to.clone()), rec)),
+                Some(mut rec) => {
+                    // Following the standard price, or not any more, takes a price.
+                    if let Some(price) = r
+                        .get("UnitPrice")
+                        .filter(|_| rec.contains_key("UseStandardPrice"))
+                    {
+                        rec.insert("UnitPrice".into(), price.clone());
+                        if follows_standard(&o.name, r) {
+                            follow.extend(priced(r, &ids).map(|p| (items.len(), p)));
+                        }
+                    }
+                    items.push(((id_of(r).to_owned(), to.clone()), rec));
+                }
                 // Only a lookup to a record that didn't go in.
                 None => nothing += 1,
             }
@@ -2635,6 +2721,7 @@ async fn update(run: &Arc<Run>, out: &Arc<Out>, o: &Obj, rules: &Rules) {
             Err(m) => out.failed(&run, &object, &from, m),
         })
     };
+    set_standard_prices(run, o, &mut items, follow).await;
     send_collections(run, "PATCH", items, each).await;
 }
 

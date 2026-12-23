@@ -658,30 +658,88 @@ async fn copies_nothing_it_cant_remember() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn prices_that_follow_the_standard_one_go_in_without_a_price() {
+async fn prices_that_follow_the_standard_one_get_the_targets() {
     let p = Pretend::new("prices");
     p.check(accounts(PROD, UAT)).await;
+    let wholesale = p.one(PROD, "Pricebook2", "Name", "Wholesale")["Id"].clone();
+    let grinder = p.one(UAT, "Product2", "Name", "Grinder")["Id"].clone();
+    // The brewer's wholesale price follows its standard one, and so does the
+    // grinder's, whose standard price isn't the same in the sandbox.
     p.edit(|all| {
-        let prices = &mut all[PROD]["objects"]["PricebookEntry"]["records"];
-        for r in prices.as_array_mut().unwrap() {
-            if r["UnitPrice"] == 700 {
+        let entries = |all: &mut Value, org: &str| {
+            let list = &mut all[org]["objects"]["PricebookEntry"]["records"];
+            std::mem::take(list.as_array_mut().unwrap())
+        };
+        let mut prod = entries(all, PROD);
+        for r in &mut prod {
+            if r["Pricebook2Id"] == wholesale {
                 r["UnitPrice"] = json!(900);
                 r["UseStandardPrice"] = json!(true);
             }
         }
+        prod.push(json!({
+            "Id": "01u5a0000000099AAA", "CreatedDate": "2026-12-01T08:00:00.000+0000",
+            "Product2Id": grinder, "Pricebook2Id": wholesale, "UnitPrice": 200,
+            "UseStandardPrice": true, "IsActive": true,
+        }));
+        all[PROD]["objects"]["PricebookEntry"]["records"] = json!(prod);
+        let mut uat = entries(all, UAT);
+        uat[0]["UnitPrice"] = json!(180);
+        all[UAT]["objects"]["PricebookEntry"]["records"] = json!(uat);
     });
     let ask = json!({
         "from": PROD, "fromName": "p", "to": UAT, "toName": "u",
-        "nodes": [{ "object": "PricebookEntry" }], "condition": "UseStandardPrice = true",
+        "nodes": [{ "object": "PricebookEntry" }],
+    });
+    // The sandbox's prices, and whether each follows the standard one.
+    let prices = || {
+        let orgs = p.orgs();
+        let list = orgs[UAT]["objects"]["PricebookEntry"]["records"].as_array();
+        let mut out: Vec<(i64, bool)> = list
+            .unwrap()
+            .iter()
+            .map(|r| {
+                (
+                    r["UnitPrice"].as_i64().unwrap(),
+                    r["UseStandardPrice"] == true,
+                )
+            })
+            .collect();
+        out.sort();
+        out
+    };
+    let s = p.check(ask.clone()).await;
+    expect(&s, "PricebookEntry", json!({ "fresh": 3, "differs": 1 }));
+    let new = json!([
+        { "object": "PricebookEntry", "copy": true },
+        { "object": "Product2", "copy": true },
+        { "object": "Pricebook2", "copy": true },
+    ]);
+    let s = p.copy(&s, new, None).await;
+    expect(&s, "PricebookEntry", json!({ "inserted": 3, "failed": 0 }));
+    assert_eq!(
+        prices(),
+        [(180, false), (180, true), (900, false), (900, true)]
+    );
+
+    // Updating moves the standard price first, and then what follows it.
+    p.edit(|all| {
+        let list = &mut all[UAT]["objects"]["PricebookEntry"]["records"];
+        for r in list.as_array_mut().unwrap() {
+            if r["UnitPrice"] == 180 && r["UseStandardPrice"] == true {
+                r["UnitPrice"] = json!(500);
+                r["UseStandardPrice"] = json!(false);
+            }
+        }
     });
     let s = p.check(ask.clone()).await;
+    expect(&s, "PricebookEntry", json!({ "fresh": 0, "differs": 2 }));
     let s = p.copy(&s, everything(&s), None).await;
-    assert_eq!(s["state"], "done", "{s:#}");
-    expect(&s, "PricebookEntry", json!({ "inserted": 2, "failed": 0 }));
-    let prices = &p.orgs()[UAT]["objects"]["PricebookEntry"]["records"];
-    let following = |r: &&Value| r["UseStandardPrice"] == true;
-    let price = prices.as_array().unwrap().iter().find(following).unwrap();
-    assert_eq!(price["UnitPrice"], 900);
+    expect(&s, "PricebookEntry", json!({ "updated": 2, "failed": 0 }));
+    assert_eq!(
+        prices(),
+        [(200, false), (200, true), (900, false), (900, true)]
+    );
     let s = p.check(ask).await;
     expect(&s, "PricebookEntry", json!({ "fresh": 0, "differs": 0 }));
 }
@@ -930,7 +988,10 @@ async fn sell(org: &Org, tag: &str) -> Res<()> {
         price(&standard["Id"], json!({ "UnitPrice": 25 })),
     )
     .await?;
-    let follows = price(&json!(book), json!({ "UseStandardPrice": true }));
+    let follows = price(
+        &json!(book),
+        json!({ "UnitPrice": 25, "UseStandardPrice": true }),
+    );
     let entry = one("PricebookEntry", follows).await?;
     let buyer = one("Account", json!({ "Name": format!("{tag} Buyer") })).await?;
     let order = one(
@@ -1018,8 +1079,9 @@ async fn sales(state: &AppState, org: &Org, tag: &str, logs: &Path) -> Res<()> {
     Ok(())
 }
 
-/// Deletes what `sell` made, and its copies. An activated order can't be deleted.
-async fn clean_up_sales(org: &Org, tag: &str) {
+/// Deletes what `sell` made, and its copies, and says what's still there. An
+/// activated order can't be deleted, so they're drafts again first.
+async fn clean_up_sales(org: &Org, tag: &str) -> Res<()> {
     let code = format!(
         "String p = '{tag}%';\n\
          List<Order> orders = [SELECT Id FROM Order WHERE Account.Name LIKE :p];\n\
@@ -1032,15 +1094,15 @@ async fn clean_up_sales(org: &Org, tag: &str) {
          }} catch (Exception e) {{ System.debug(e); }}\n\
          try {{ delete products; }} catch (Exception e) {{ System.debug(e); }}\n\
          try {{ delete books; }} catch (Exception e) {{ System.debug(e); }}\n\
-         try {{\n\
-           Database.emptyRecycleBin(orders);\n\
-           Database.emptyRecycleBin(products);\n\
-           Database.emptyRecycleBin(books);\n\
-         }} catch (Exception e) {{ System.debug(e); }}"
+         // An empty list ends the whole script, whatever catches it.\n\
+         for (List<SObject> l : new List<List<SObject>>{{ orders, products, books }}) {{\n\
+           if (!l.isEmpty()) {{ try {{ Database.emptyRecycleBin(l); }} catch (Exception e) {{ System.debug(e); }} }}\n\
+         }}"
     );
     if let Err(e) = org.apex(&code).await {
         println!("cleaning up the order: {e}");
     }
+    let mut left = Vec::new();
     for (object, field) in [
         ("Order", "Account.Name"),
         ("Product2", "Name"),
@@ -1049,13 +1111,16 @@ async fn clean_up_sales(org: &Org, tag: &str) {
         let soql = format!("SELECT Id FROM {object} WHERE {field} LIKE '{tag}%'");
         match org.query(&soql, false).await {
             Ok(r) if r.is_empty() => println!("no {object} left"),
-            Ok(r) => println!(
-                "CLEAN-UP INCOMPLETE: {} {object} of {tag} left: {r:?}",
-                r.len()
-            ),
-            Err(e) => println!("{object} not checked ({e})"),
+            Ok(r) => left.push(format!("{object} {r:?}")),
+            Err(e) => left.push(format!("{object} not checked ({e})")),
         }
     }
+    ensure!(
+        left.is_empty(),
+        "CLEAN-UP INCOMPLETE, delete what's named {tag} by hand: {}",
+        left.join(", ")
+    );
+    Ok(())
 }
 
 #[test]
@@ -1076,9 +1141,9 @@ fn copies_inside_a_sandbox() {
         if result.is_ok() {
             result = sales(&state, &org, &tag, &folder).await;
         }
-        clean_up_sales(&org, &tag).await;
+        let cleaned = clean_up_sales(&org, &tag).await;
         clean_up(&org, &stamp).await;
-        match result {
+        match result.and(cleaned) {
             Ok(()) => {
                 let _ = std::fs::remove_dir_all(&folder);
                 println!("\nPASSED");

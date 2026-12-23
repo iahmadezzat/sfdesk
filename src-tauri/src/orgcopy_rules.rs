@@ -391,8 +391,6 @@ pub fn left_out(object: &str, field: &str, rec: &Rec, with: &HashSet<String>) ->
             "Product2Id" => rec.contains_key("PricebookEntryId"),
             _ => false,
         },
-        // Salesforce works out a price that follows the standard one.
-        "PricebookEntry" => field == "UnitPrice" && truthy(rec, "UseStandardPrice"),
         // Setting it makes a contact role, which is copied itself when picked.
         "Opportunity" => field == "ContactId" && with.contains("OpportunityContactRole"),
         // A series would make its other events again.
@@ -400,6 +398,11 @@ pub fn left_out(object: &str, field: &str, rec: &Rec, with: &HashSet<String>) ->
         "Order" | "Contract" => matches!(field, "StatusCode" | "ActivatedDate" | "ActivatedById"),
         _ => false,
     }
+}
+
+/// Whether a price book entry has the standard price, whatever that is in its org.
+pub fn follows_standard(object: &str, rec: &Rec) -> bool {
+    object == "PricebookEntry" && truthy(rec, "UseStandardPrice")
 }
 
 /// Orders and contracts go in as drafts, since Salesforce adds nothing to an
@@ -589,6 +592,7 @@ pub fn differences(
                 || v.is_null()
                 || is_owner(name)
                 || left_out(object, name, rec, &rules.with)
+                || (*name == "UnitPrice" && follows_standard(object, rec))
             {
                 return false;
             }
@@ -1055,14 +1059,25 @@ mod tests {
         assert!(left_out("OpportunityLineItem", "TotalPrice", &r, &none));
         assert!(left_out("OpportunityLineItem", "Product2Id", &r, &none));
         assert!(!left_out("OpportunityLineItem", "UnitPrice", &r, &none));
-        let price = |standard: bool| rec(json!({ "UnitPrice": 5, "UseStandardPrice": standard }));
-        assert!(left_out("PricebookEntry", "UnitPrice", &price(true), &none));
-        assert!(!left_out(
-            "PricebookEntry",
-            "UnitPrice",
-            &price(false),
-            &none
-        ));
+    }
+
+    #[test]
+    fn a_price_that_follows_the_standard_one_is_the_targets_own() {
+        let m = meta(json!([
+            field("UnitPrice", "currency"),
+            field("UseStandardPrice", "boolean"),
+        ]));
+        let price =
+            |n: u8, follows: bool| rec(json!({ "UnitPrice": n, "UseStandardPrice": follows }));
+        let (ids, rules) = (Ids::default(), Rules::default());
+        let diff =
+            |a: &Rec, b: &Rec| differences("PricebookEntry", &m, &names(&m), a, b, &ids, &rules);
+        assert!(diff(&price(5, true), &price(7, true)).is_empty());
+        assert_eq!(
+            diff(&price(5, true), &price(7, false)),
+            ["UseStandardPrice"]
+        );
+        assert_eq!(diff(&price(5, false), &price(7, false)), ["UnitPrice"]);
     }
 
     #[test]
