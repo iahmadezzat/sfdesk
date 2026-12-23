@@ -424,6 +424,11 @@ function rest(org, method, url, body) {
     if (body.batchRequests.length > 25) throw new Refused('LIMIT_EXCEEDED', 'too many requests')
     const results = body.batchRequests.map((r) => {
       try {
+        // A batch reads records, counts, limits and one object's fields. The list
+        // of objects and other composite calls have to go on their own.
+        if (!/^\/?v[\d.]+\/(limits$|query[/?]|sobjects\/\w+)/.test(r.url)) {
+          throw new Refused('INVALID_BATCH_REQUEST', 'Cannot access this resource in a batch request')
+        }
         return { statusCode: 200, result: rest(org, r.method, r.url, undefined) }
       } catch (e) {
         if (!(e instanceof Refused)) throw e

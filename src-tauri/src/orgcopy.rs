@@ -55,9 +55,9 @@ pub const MAX_RECORDS: usize = 50_000;
 const READING: usize = 3;
 /// Records read in one request (Salesforce allows 2,000), queries in one batch,
 /// and Ids in one query, whose text has to fit in a URL.
-const RETRIEVE: usize = 1000;
-const QUERIES: usize = 25;
-const IDS: usize = 300;
+pub(crate) const RETRIEVE: usize = 1000;
+pub(crate) const QUERIES: usize = 25;
+pub(crate) const IDS: usize = 300;
 /// Values looked for in one query, and the longest condition a person can write.
 const VALUES: usize = 60;
 const MAX_CONDITION: usize = 10_000;
@@ -707,6 +707,26 @@ async fn gets(run: &Arc<Run>, org: Org, urls: Vec<String>) -> R<Vec<Result<Value
     Ok(all(jobs).await?.into_iter().flatten().collect())
 }
 
+/// One GET request on its own, for what Salesforce refuses in a batch: the list of
+/// an org's objects.
+async fn get_one(run: &Run, org: Org, what: &str) -> R<Value> {
+    let side = run.side(org);
+    let a = args(&[
+        "api",
+        "request",
+        "rest",
+        &format!("{}/{what}", side.api),
+        "--method",
+        "GET",
+        "--target-org",
+        &side.target,
+        "--json",
+    ]);
+    let mut stop = run.stop.subscribe();
+    let raw = until_stopped(&mut stop, run.sf.run_raw(&a, BATCH_TIME)).await?;
+    rest_body(&raw)
+}
+
 /// A record without its empty fields and Salesforce's `attributes`.
 fn tidy(v: Value) -> Option<Rec> {
     match v {
@@ -998,19 +1018,15 @@ impl<T> Blame<T> for R<T> {
 
 async fn check_all(run: &Arc<Run>, ask: &Ask) -> R<Book> {
     // Both orgs' objects, and the target's storage.
-    let list = |org: Org, more: &[&str]| {
-        let v = version(&run.side(org).api).to_owned();
-        let mut urls = vec![format!("{v}/sobjects")];
-        urls.extend(more.iter().map(|m| format!("{v}/{m}")));
-        gets(run, org, urls)
-    };
-    let first = |r: Vec<Result<Value, String>>| -> R<(Catalog, Option<Value>)> {
-        let mut r = r.into_iter();
-        let body = r.next().unwrap_or(Err(String::new())).map_err(invalid)?;
-        Ok((Catalog::read(&body), r.next().and_then(Result::ok)))
-    };
-    let (from, _) = first(list(Org::From, &[]).await.blame(run, Org::From)?)?;
-    let (to, limits) = first(list(Org::To, &["limits"]).await.blame(run, Org::To)?)?;
+    let (from, to, limits) = tokio::join!(
+        get_one(run, Org::From, "sobjects"),
+        get_one(run, Org::To, "sobjects"),
+        get_one(run, Org::To, "limits"),
+    );
+    let from = Catalog::read(&from.blame(run, Org::From)?);
+    let to = Catalog::read(&to.blame(run, Org::To)?);
+    // Without the limits, the page just says nothing about storage.
+    let limits = limits.ok();
     let cx = Cx { run, ask, from, to };
 
     let mut book = Book {

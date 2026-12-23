@@ -13,8 +13,11 @@
 
 #![cfg(unix)]
 
+use crate::backup::{encode, version};
 use crate::commands::AppState;
-use crate::orgcopy::{check_start, start, status_of, CheckInput, StartInput};
+use crate::orgcopy::{
+    check_start, start, status_of, CheckInput, StartInput, IDS, QUERIES, RETRIEVE,
+};
 use crate::restore_e2e::{clean_up, Org, Res};
 use crate::settings::Settings;
 use crate::sf::SfError;
@@ -436,9 +439,56 @@ macro_rules! ensure {
     };
 }
 
+/// Reads as much in one request as a copy ever does: a batch full of queries, each
+/// with as many Ids as fit, and one request for many records.
+async fn biggest_requests(org: &Org) -> Res<()> {
+    let ids: Vec<String> = (0..IDS * QUERIES)
+        .map(|i| format!("001000000{i:06}"))
+        .collect();
+    let urls: Vec<Value> = ids
+        .chunks(IDS)
+        .map(|c| {
+            let soql = format!(
+                "SELECT Id,Name,OwnerId,ParentId FROM Account WHERE Id IN ('{}')",
+                c.join("','")
+            );
+            let url = format!("{}/query?q={}", version(&org.api), encode(&soql));
+            json!({ "method": "GET", "url": url })
+        })
+        .collect();
+    let r = org
+        .rest(
+            "POST",
+            "composite/batch",
+            &json!({ "haltOnError": false, "batchRequests": urls }),
+        )
+        .await?;
+    ensure!(
+        r["hasErrors"] == false,
+        "{QUERIES} queries of {IDS} Ids: {}",
+        r["results"][0]
+    );
+    let r = org
+        .rest(
+            "POST",
+            "composite/sobjects/Account",
+            &json!({ "ids": ids[..RETRIEVE], "fields": ["Id", "Name"] }),
+        )
+        .await?;
+    ensure!(
+        r.as_array().is_some_and(|l| l.len() == RETRIEVE),
+        "{RETRIEVE} records at once: {}",
+        r.to_string().chars().take(300).collect::<String>()
+    );
+    Ok(())
+}
+
 async fn scenario(state: &AppState, org: &Org, tag: &str, logs: &Path) -> Res<()> {
     let text = |v: &Value, k: &str| v[k].as_str().unwrap_or_default().to_owned();
     let records = |soql: String| async move { org.query(&soql, false).await };
+
+    println!("\n0. The biggest requests a copy makes, for accounts that aren't there");
+    biggest_requests(org).await?;
 
     println!("\n1. Accounts under each other, contacts who report to each other, a deal, cases");
     let a = org

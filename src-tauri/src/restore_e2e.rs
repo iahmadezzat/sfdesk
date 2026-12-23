@@ -36,7 +36,7 @@ macro_rules! ensure {
 pub(crate) struct Org {
     sf: Sf,
     pub(crate) target: String,
-    api: String,
+    pub(crate) api: String,
 }
 
 impl Org {
