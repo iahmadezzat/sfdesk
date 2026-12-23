@@ -867,9 +867,32 @@ pub(crate) async fn clean_up(org: &Org, stamp: &str) {
          }};\n\
          for (List<SObject> l : bins) {{ if (!l.isEmpty()) {{ try {{ Database.emptyRecycleBin(l); }} catch (Exception e) {{ System.debug(e); }} }} }}"
     );
-    match org.apex(&code).await {
-        Ok(()) => println!("cleaned up {p}"),
-        Err(e) => println!("CLEAN-UP FAILED, delete records named {p} by hand: {e}"),
+    if let Err(e) = org.apex(&code).await {
+        println!("CLEAN-UP FAILED, delete records named {p} by hand: {e}");
+        return;
+    }
+    // The Apex above only logs a delete the org refused, so look for what's left.
+    let mut left = Vec::new();
+    for (object, field) in [
+        ("ContentDocument", "Title"),
+        ("Opportunity", "Name"),
+        ("Contact", "LastName"),
+        ("Account", "Name"),
+    ] {
+        let soql = format!("SELECT Id FROM {object} WHERE {field} LIKE '{p}'");
+        match org.query(&soql, false).await {
+            Ok(r) if r.is_empty() => {}
+            Ok(r) => left.push(format!("{} {object}", r.len())),
+            Err(e) => left.push(format!("{object} not checked ({e})")),
+        }
+    }
+    if left.is_empty() {
+        println!("cleaned up {p}: none left");
+    } else {
+        println!(
+            "CLEAN-UP INCOMPLETE, delete records named {p} by hand: {}",
+            left.join(", ")
+        );
     }
 }
 
