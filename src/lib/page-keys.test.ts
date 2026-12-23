@@ -41,6 +41,14 @@ describe('pickPageKey', () => {
   });
 });
 
+describe('going through a list with the arrow keys', () => {
+  it('moves one other digit when every step starts from the keys it had', () => {
+    const steps = ALL.slice(1, 5).map((page) => pickPageKey(DEFAULT, 0, page));
+    const last = steps[steps.length - 1];
+    expect(DEFAULT.flatMap((v, i) => (v === last[i] ? [] : [i]))).toEqual([0, 4]);
+  });
+});
+
 describe('savedPageKeys', () => {
   it('saves nothing for the sidebar order, so it goes on following the sidebar', () => {
     expect(savedPageKeys(DEFAULT, SHOWN)).toEqual([]);

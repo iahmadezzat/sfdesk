@@ -643,6 +643,16 @@ function PageShortcuts() {
   const shown = pages.map((p) => p.view);
   const keys = shownPageKeys(s.settings);
   const custom = s.settings.pageShortcuts.length > 0;
+  /**
+   * The keys as they were when a list got the focus. On Windows a closed list takes each
+   * page the arrow keys pass on the way, so every pick there swaps with these, not with
+   * the pick before it.
+   */
+  const before = useRef<{ i: number; keys: typeof keys } | null>(null);
+  const pick = (i: number, page: (typeof keys)[number]) => {
+    const from = before.current?.i === i ? before.current.keys : keys;
+    act.updateSettings({ pageShortcuts: savedPageKeys(pickPageKey(from, i, page), shown) });
+  };
   const options = [{ value: '' as const, label: 'No page' }, ...pages.map((p) => ({ value: p.view, label: p.label }))];
   return (
     <SettingGroup title="Pages">
@@ -656,12 +666,12 @@ function PageShortcuts() {
               <span aria-hidden style={{ flex: `0 0 ${mac ? 32 : 50}px`, display: 'inline-flex' }}>
                 <Keys keys={digitShortcut(mac, d)} />
               </span>
-              <span style={{ flex: 1, minWidth: 0, display: 'flex' }}>
+              <span onFocus={() => (before.current = { i, keys })} onBlur={() => (before.current = null)} style={{ flex: 1, minWidth: 0, display: 'flex' }}>
                 <Select
                   label={`${digitShortcut(mac, d)} opens`}
                   value={view}
                   options={hidden ? [...options, { value: hidden.view, label: `${hidden.label} (hidden)` }] : options}
-                  onChange={(v) => act.updateSettings({ pageShortcuts: savedPageKeys(pickPageKey(keys, i, v), shown) })}
+                  onChange={(v) => pick(i, v)}
                   width={'100%'}
                   plain
                 />
@@ -671,7 +681,14 @@ function PageShortcuts() {
         })}
       </div>
       <span style={{ fontSize: 11.5, lineHeight: 1.4, color: t.text2 }}>{custom ? 'Picking a page that has a shortcut swaps the two.' : 'They follow the sidebar’s order until you pick a page.'} The number keypad works too.</span>
-      <SecondaryButton disabled={!custom} onClick={() => act.updateSettings({ pageShortcuts: [] })} style={{ alignSelf: 'flex-start', height: 28, padding: '0 12px', fontSize: 12.5 }}>
+      <SecondaryButton
+        disabled={!custom}
+        onClick={() => {
+          before.current = null;
+          act.updateSettings({ pageShortcuts: [] });
+        }}
+        style={{ alignSelf: 'flex-start', height: 28, padding: '0 12px', fontSize: 12.5 }}
+      >
         Use the sidebar’s order
       </SecondaryButton>
     </SettingGroup>

@@ -627,10 +627,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     /** Signs out of each org on this computer only. */
     const logoutAll = (list: Org[]) => endAll(list, cmd.logout, (o) => b().orgLogout(o.target));
 
-    /** sf forgets an org's alias and default before it deletes the org, so a delete that failed puts them back. */
-    const restoreNames = async (o: Org) => {
-      if (o.alias) await b().aliasSet(o.alias, o.username, null).catch(() => {});
-      if (o.isDefault) await b().configDefault('org', o.target).catch(() => {});
+    /** sf stops using an org as the default before it deletes the org, so a delete that failed puts it back, unless another org is the default by now. */
+    const restoreDefault = async (o: Org) => {
+      if (!o.isDefault) return;
+      try {
+        const fresh = normalizeOrgs((await b().orgList(false)).result, ref.current.settings, now());
+        const still = fresh.find((x) => x.username === o.username);
+        if (still && !fresh.some((x) => x.isDefault)) await b().configDefault('org', still.target);
+      } catch {
+        // The delete that failed is what the dialog tells about.
+      }
     };
 
     const markStatus = (username: string, status: Org['status'], label?: string) =>
@@ -849,7 +855,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             onNext(o);
             return b().orgDeleteScratch(o.username);
           },
-          restoreNames,
+          restoreDefault,
         );
         if (gone.length) toast(`Deleted ${nameList(gone.map((o) => o.name))}` + (lostActive ? '. Pick a new active connection.' : ''));
         return errors;

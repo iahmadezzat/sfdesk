@@ -28,6 +28,8 @@ interface Entry extends PaletteEntry {
 
 /** Every connection has a login link, so for close matches they come after the one Debug Logs page and the like. */
 const LINK_BOOST = -10;
+/** Deleting an org comes last of what can be done with it, unless "delete" is typed. */
+const DELETE_BOOST = -60;
 const GROUPS = ['Pages', 'Connections', 'Actions', 'Saved'];
 const RECENT_MAX = 5;
 
@@ -110,7 +112,7 @@ export function CommandPalette({ onClose, refresh }: { onClose: () => void; refr
 
     for (const o of live) {
       if (o.kind !== 'scratch') continue;
-      out.push({ id: `org-delete:${o.username}`, group: 'Connections', title: `Delete scratch org ${o.name}…`, subtitle: orgLine(o), keywords: `${o.username} remove for good`, icon: icon(Trash2), run: () => act.askDeleteScratch([o.username]), typedOnly: true });
+      out.push({ id: `org-delete:${o.username}`, group: 'Connections', title: `Delete ${o.name}…`, subtitle: orgLine(o), keywords: `${o.username} scratch org remove for good`, boost: DELETE_BOOST, icon: icon(Trash2), run: () => act.askDeleteScratch([o.username]), typedOnly: true });
     }
 
     // The page's own refresh first: ⌘R does the same. On Connections it's "Check all connections", below.
