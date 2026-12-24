@@ -1,10 +1,11 @@
 // The Users page: find someone in the active connection's org, see their
 // profile, role, permission sets and recent logins, and do the everyday admin
 // jobs: assign or remove permission sets and groups, reset a password, freeze,
-// unfreeze or unlock them, and log in as them. Changes on production ask first,
-// once per session, as record saves do. The core is src-tauri/src/users.rs.
+// unfreeze or unlock them, log in as them, or open their record in Salesforce.
+// Changes on production ask first, once per session, as record saves do. The
+// core is src-tauri/src/users.rs.
 
-import { ArrowLeft, Check, Copy, Ellipsis, KeyRound, LockOpen, LogIn, Pencil, Plus, RefreshCw, Snowflake, Sun, Users as UsersIcon, X } from 'lucide-react';
+import { ArrowLeft, Check, Copy, Ellipsis, ExternalLink, KeyRound, LockOpen, LogIn, Pencil, Plus, RefreshCw, Snowflake, Sun, Users as UsersIcon, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import {
   STATE_LABEL,
@@ -46,7 +47,7 @@ import { useWidth } from './AnalyzerResults';
 import { Footer, Modal, Note } from './Dialogs';
 import { ErrorAlert, MenuButton, NoConnection, PageShell, RunError, needsSignIn, useCopy, useRemembered } from './Page';
 import { Badge, SearchField, Tabs } from './Panels';
-import { PANEL_WIDTH, RecordViewer, useRoomFor, type Viewing } from './RecordViewer';
+import { openInSalesforce, PANEL_WIDTH, RecordViewer, useRoomFor, type Viewing } from './RecordViewer';
 import { CloseButton, CmdLine, IconButton, PrimaryButton, SecondaryButton, Spinner } from './ui';
 
 type Tab = 'permsets' | 'logins' | 'details';
@@ -302,6 +303,7 @@ export function UsersView({ visible }: { visible: boolean }) {
                 setPicked({ org: org.username, id: u.id });
                 if (!wide) setDetailOnly(true);
               }}
+              onBrowser={() => openInSalesforce(act, org, u.id, u.name)}
             />
           ))
         )}
@@ -422,17 +424,22 @@ function TypeBadge({ u, style }: { u: { username: string; type: string | null };
   );
 }
 
-function UserItem({ u, current, onClick }: { u: UserRow; current: boolean; onClick: () => void }) {
+function UserItem({ u, current, onClick, onBrowser }: { u: UserRow; current: boolean; onClick: () => void; /** Opens their record in Salesforce, as the button beside an id in Query does. */ onBrowser: () => void }) {
   const { t, selBg } = useUi();
   return (
-    <button
-      type="button"
+    <div
       role="option"
+      tabIndex={0}
       aria-selected={current}
       onClick={onClick}
-      className="od-row"
+      onKeyDown={(e) => {
+        if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
+        e.preventDefault();
+        onClick();
+      }}
+      className="od-row od-userrow"
       title={[u.profile, u.role].filter(Boolean).join(' · ') || undefined}
-      style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, padding: '8px 12px', border: 0, borderBottom: `1px solid ${t.divider}`, background: current ? selBg : 'transparent', boxShadow: current ? `inset 2px 0 0 ${t.accent}` : undefined, color: t.text, textAlign: 'left' }}
+      style={{ width: '100%', boxSizing: 'border-box', display: 'flex', alignItems: 'center', gap: 10, padding: '8px 12px', borderBottom: `1px solid ${t.divider}`, background: current ? selBg : 'transparent', boxShadow: current ? `inset 2px 0 0 ${t.accent}` : undefined, color: t.text, cursor: 'pointer' }}
     >
       <Avatar name={u.name} size={30} dim={!u.active} />
       <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
@@ -443,10 +450,24 @@ function UserItem({ u, current, onClick }: { u: UserRow; current: boolean; onCli
         </span>
         <span style={{ fontSize: 12, color: t.text2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{u.username}</span>
       </span>
+      <button
+        type="button"
+        tabIndex={-1}
+        className="od-userrow-open"
+        onClick={(e) => {
+          e.stopPropagation();
+          onBrowser();
+        }}
+        aria-label={`Open ${u.name} in Salesforce`}
+        title="Open in Salesforce"
+        style={{ flex: '0 0 auto', width: 24, height: 24, margin: '0 -4px', padding: 0, alignItems: 'center', justifyContent: 'center', border: 0, borderRadius: 6, background: 'transparent', color: t.text2 }}
+      >
+        <ExternalLink size={13} strokeWidth={2} aria-hidden />
+      </button>
       <span title={u.lastLogin ? `Last login ${when(u.lastLogin)}` : 'Never logged in'} style={{ flex: '0 0 auto', fontSize: 11.5, color: t.text2, whiteSpace: 'nowrap' }}>
         {lastLoginText(u.lastLogin)}
       </span>
-    </button>
+    </div>
   );
 }
 
@@ -494,6 +515,7 @@ function UserPanel({ org, d, loading, onBack, tab, onTab, reload, onEdit }: { or
     }
   };
 
+  const openRecord = () => openInSalesforce(act, org, u.id, u.name);
   const freezeOrUnfreeze = frozen ? 'unfreeze' : 'freeze';
   const loginTitle = can.loginAs ?? `Open Salesforce as ${u.name}. Your org has to let admins log in as any user, and Salesforce may ask you to verify it’s you first.`;
 
@@ -510,6 +532,9 @@ function UserPanel({ org, d, loading, onBack, tab, onTab, reload, onEdit }: { or
           <div style={{ flex: '1 1 220px', minWidth: 0 }}>
             <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
               <h2 style={{ margin: 0, fontSize: 17, fontWeight: 700, overflowWrap: 'anywhere' }}>{u.name}</h2>
+              <IconButton label={`Open ${u.name} in Salesforce`} title="Open in Salesforce" onClick={openRecord} style={{ width: 24, height: 24, margin: '-2px 0 -2px -4px' }}>
+                <ExternalLink size={14} strokeWidth={2} aria-hidden />
+              </IconButton>
               <StateBadge u={{ active: u.active, frozen, locked }} />
               <TypeBadge u={u} />
               {self && <Badge tone="green">You</Badge>}
@@ -619,7 +644,7 @@ function UserPanel({ org, d, loading, onBack, tab, onTab, reload, onEdit }: { or
           ) : (
             <LoginTable items={d.logins} />
           ))}
-        {tab === 'details' && <Details d={d} />}
+        {tab === 'details' && <Details d={d} onBrowser={openRecord} />}
       </div>
 
       {dialog?.kind === 'assign' && <AssignDialog org={org} d={d} onClose={() => setDialog(null)} onChanged={reload} />}
@@ -752,7 +777,7 @@ function LoginTable({ items }: { items: NonNullable<UserDetail['logins']> }) {
   );
 }
 
-function Details({ d }: { d: UserDetail }) {
+function Details({ d, onBrowser }: { d: UserDetail; onBrowser: () => void }) {
   const { t } = useUi();
   const copy = useCopy();
   const u = d.user;
@@ -776,10 +801,15 @@ function Details({ d }: { d: UserDetail }) {
     ['Password changed', u.passwordChanged ? when(u.passwordChanged) : null],
     [
       'User ID',
-      <button key="id" type="button" onClick={() => copy(u.id, 'the user ID')} title="Copy" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: 0, border: 0, background: 'transparent', color: t.text, fontFamily: t.mono, fontSize: 12.5 }}>
-        {u.id}
-        <Copy size={11} strokeWidth={2} aria-hidden style={{ color: t.text2 }} />
-      </button>,
+      <span key="id" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+        <button type="button" onClick={() => copy(u.id, 'the user ID')} title="Copy" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: 0, border: 0, background: 'transparent', color: t.text, fontFamily: t.mono, fontSize: 12.5 }}>
+          {u.id}
+          <Copy size={11} strokeWidth={2} aria-hidden style={{ color: t.text2 }} />
+        </button>
+        <IconButton label={`Open ${u.name} in Salesforce`} title="Open in Salesforce" onClick={onBrowser} style={{ width: 22, height: 22, margin: '-3px 0' }}>
+          <ExternalLink size={12} strokeWidth={2} aria-hidden />
+        </IconButton>
+      </span>,
     ],
   ];
   return (

@@ -199,6 +199,7 @@ You need a production org with sandbox licenses, and the Manage Sandboxes permis
 
 - **Find anyone** by name, username or email, and show active, frozen, inactive or all users. Each tab shows how many users the org has of that kind. Each user has their profile, role, license and last login, with a badge when they're frozen, locked out, a partner or a system user.
 - **Edit** opens every field of the user in the same panel Query uses for a record, ready to change: name, email, username, profile, role, manager, time zone, locale, active and the rest. You see each change before it's saved.
+- **Open in Salesforce:** the button beside a user, their name or their ID opens their record in your browser, as it does beside an ID in Query. **Open in Setup**, in the **⋯** menu, opens their page in Setup.
 - **Permission sets and groups:** see what someone has, assign several at once or remove one. If Salesforce refuses one, for example because their license doesn't allow it, sfDesk says which and why and still assigns the rest.
 - **Reset password** sends Salesforce's reset email, as Setup does, and shows a temporary password once in case the email doesn't arrive. **Unlock** lets in someone locked out after too many wrong passwords.
 - **Freeze** stops someone logging in without deactivating them. **Unfreeze** lets them back in.
