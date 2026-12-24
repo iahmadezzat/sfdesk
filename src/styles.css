@@ -144,6 +144,20 @@ input[type='search']::-webkit-search-cancel-button {
   background: rgba(127, 127, 127, 0.18) !important;
   color: inherit !important;
 }
+.od-userrow:focus-visible {
+  outline: 2px solid #2f7fe0;
+  outline-offset: -2px;
+}
+/* A user's open button in the Users list shows on hover, and only then takes room from the row's text. */
+.od-userrow .od-userrow-open {
+  display: none;
+}
+.od-userrow:hover .od-userrow-open {
+  display: inline-flex;
+}
+.od-userrow .od-userrow-open:hover {
+  background: rgba(127, 127, 127, 0.18) !important;
+}
 /* A field's copy button in the record viewer shows on hover. */
 .od-frow .od-frow-copy {
   opacity: 0;
