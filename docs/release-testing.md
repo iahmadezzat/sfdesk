@@ -294,6 +294,23 @@ Needs two published releases, N and N+1.
   record a validation rule refuses shows in the refused list with its reason.
   Stop one halfway: what was written stays and the log says so. Restoring into
   a production org shows the production warning first.
+- [ ] Copy between orgs (Import & Export), between two sandboxes or a Developer
+  sandbox and a test org of the same family, never into production: the lists
+  show only the family's connections. Copy accounts with contacts,
+  opportunities, their products and a custom object that has a lookup to
+  itself. The check changes nothing; its new, same and different counts match a
+  few queries, and it names the fields that differ. Copy, then open a few
+  records in the target: parents, price book, record type and owner are right,
+  and emails end in .invalid. Check again: everything is already there. Change
+  a record in the target and copy the other way: only that one differs, and
+  Update brings back its value but not the .invalid email. Turn off Bring the
+  records they point to: the check says which lookups stay blank. A record a
+  validation rule refuses is listed with its reason. Records under it that need
+  it fail too; the others go in, listed as missing it, and a new check offers to
+  update them once it's in. Stop one halfway: what was added stays, the log says so, and a
+  new check finds it. The log folder in Downloads has a CSV per object and
+  copy.json. With a production org as the target, stop at the red Copy to
+  production button. On Windows, use connections whose names have spaces.
 - [ ] Connections: with nothing clicked, and again after clicking a row, ticking a
   checkbox and choosing a grouping with the mouse, typing goes to the search box
   and replaces the last search. Space still ticks a focused checkbox, letters

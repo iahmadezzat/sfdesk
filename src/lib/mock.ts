@@ -24,6 +24,7 @@ import { mockPools, poolSeedOrgs } from './mock-pools';
 import { mockSandboxes } from './mock-sandboxes';
 import { mockUsersCalls } from './mock-users';
 import { MOCK_BACKUP_FOLDER, mockBackupCalls } from './mock-backup';
+import { mockOrgCopyCalls } from './mock-orgcopy';
 import { runLine } from './analyzer';
 import { shellArg } from './shell';
 import { mockBuildList, mockBuildReport, mockInstallReport, mockPackageList, mockPromote, mockStartBuild, mockStartInstall, mockVersions } from './mock-packages';
@@ -271,6 +272,14 @@ export function mockBackend(): Backend {
     },
     productionCheck: (o, confirmed, message) => productionCheck(o as MockOrg, confirmed, message),
     ran,
+    fail,
+  });
+  const orgCopyCalls = mockOrgCopyCalls({
+    signedIn: (target) => {
+      needCli();
+      return signedIn(target);
+    },
+    productionCheck: (o, confirmed, message) => productionCheck(o as MockOrg, confirmed, message),
     fail,
   });
   const { userRecord, userSave, ...userCalls } = mockUsersCalls({
@@ -922,6 +931,7 @@ export function mockBackend(): Backend {
     ...sandboxes,
     ...userCalls,
     ...backupCalls,
+    ...orgCopyCalls,
 
     homeDir: async () => MOCK_HOME,
     async pickFolder(title) {

@@ -1,8 +1,9 @@
 // The Import & Export page. Import loads a CSV file or a sheet of a workbook into an
 // object with the Bulk API (insert, update, upsert or delete), after matching its
 // columns to fields and checking every row. Export saves an object's records, or
-// what a query selects, as CSV, Excel or JSON with the Bulk API. The core reads the
-// files and runs sf (src-tauri/src/dataio.rs).
+// what a query selects, as CSV, Excel or JSON with the Bulk API. Copy takes records,
+// with the ones they belong to, from one org to another of the same family. The core
+// reads the files and runs sf (src-tauri/src/dataio.rs and orgcopy.rs).
 
 import { AlertTriangle, ArrowDownUp, Check, CheckCircle2, ChevronsUpDown, Search, XCircle } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
@@ -12,6 +13,7 @@ import type { Org } from '../lib/types';
 import { useStore } from '../state/store';
 import { rgba } from '../theme/tokens';
 import { useUi } from '../theme/theme';
+import { CopyPanel } from './DataCopy';
 import { ExportPanel } from './DataExport';
 import { ImportPanel } from './DataImport';
 import { NoConnection, PageShell, useRemembered } from './Page';
@@ -19,7 +21,7 @@ import { Tabs } from './Panels';
 import { srOnly } from './ui';
 import { useSchema } from './useSchema';
 
-type Tab = 'import' | 'export';
+type Tab = 'import' | 'export' | 'copy';
 
 export interface DataPrefs {
   tab: Tab;
@@ -31,6 +33,9 @@ export interface DataPrefs {
   exportMode: 'fields' | 'query';
   format: ExportFormat;
   allRows: boolean;
+  copyObject: string | null;
+  copyParents: boolean;
+  copyEmailsOff: boolean;
 }
 
 const OPS: Operation[] = ['insert', 'update', 'upsert', 'delete'];
@@ -39,7 +44,7 @@ function loadPrefs(raw: unknown): DataPrefs {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<Record<keyof DataPrefs, unknown>>;
   const name = (v: unknown) => (typeof v === 'string' && /^[A-Za-z][A-Za-z0-9_]{0,79}$/.test(v) ? v : null);
   return {
-    tab: r.tab === 'export' ? 'export' : 'import',
+    tab: r.tab === 'export' || r.tab === 'copy' ? r.tab : 'import',
     op: OPS.includes(r.op as Operation) ? (r.op as Operation) : 'insert',
     object: name(r.object),
     clearBlanks: r.clearBlanks === true,
@@ -48,6 +53,9 @@ function loadPrefs(raw: unknown): DataPrefs {
     exportMode: r.exportMode === 'query' ? 'query' : 'fields',
     format: r.format === 'xlsx' || r.format === 'json' ? r.format : 'csv',
     allRows: r.allRows === true,
+    copyObject: name(r.copyObject),
+    copyParents: r.copyParents !== false,
+    copyEmailsOff: r.copyEmailsOff !== false,
   };
 }
 
@@ -56,13 +64,25 @@ export function DataIOView({ visible }: { visible: boolean }) {
   const { t } = useUi();
   const active = s.orgs.find((o) => o.username === s.settings.activeUsername) ?? null;
   const [prefs, save] = useRemembered('sfdesk.dataio', loadPrefs);
-  const tabs = <Tabs items={[{ key: 'import', label: 'Import' }, { key: 'export', label: 'Export' }]} value={prefs.tab} onChange={(tab) => save({ tab })} label="Import or export" />;
+  const tabs = (
+    <Tabs
+      items={[
+        { key: 'import', label: 'Import' },
+        { key: 'export', label: 'Export' },
+        { key: 'copy', label: 'Copy between orgs' },
+      ]}
+      value={prefs.tab}
+      onChange={(tab) => save({ tab })}
+      label="Import, export or copy"
+    />
+  );
   return (
-    <PageShell visible={visible} title="Import & Export" org={active} right={tabs}>
+    <PageShell visible={visible} title="Import & Export" org={active} right={tabs} sub={prefs.tab === 'copy' ? 'From one org to another of the same family' : undefined}>
       {active ? (
         <div style={{ flex: '1 1 auto', minHeight: 0, overflowY: 'auto', borderTop: `1px solid ${t.divider}` }}>
           <ImportPanel visible={visible && prefs.tab === 'import'} org={active} prefs={prefs} save={save} />
           <ExportPanel visible={visible && prefs.tab === 'export'} org={active} prefs={prefs} save={save} />
+          <CopyPanel visible={visible && prefs.tab === 'copy'} org={active} prefs={prefs} save={save} />
         </div>
       ) : (
         <NoConnection Icon={ArrowDownUp} what="import or export records" />
@@ -148,13 +168,14 @@ const NOT_BULK = new Set(['metadata', 'event', 'external', 'big']);
 
 /**
  * A button with the chosen object that opens a search box over the org's objects.
- * Typing narrows the list; ↑ ↓ move, Return picks and Escape closes.
+ * Typing narrows the list; ↑ ↓ move, Return picks and Escape closes. `allow` says
+ * which objects to list, when not every one the Bulk API takes.
  */
-export function ObjectPicker({ org, value, onPick, label }: { org: Org; value: string | null; onPick: (name: string) => void; label: string }) {
+export function ObjectPicker({ org, value, onPick, label, allow }: { org: Org; value: string | null; onPick: (name: string) => void; label: string; allow?: (name: string) => boolean }) {
   const { t, a, dark, mac } = useUi();
   const [open, setOpen] = useState(false);
-  const { names } = useSchema(org, open || !value);
-  const usable = useMemo(() => names.filter((n) => !NOT_BULK.has(objectKind(n))), [names]);
+  const { names, failed } = useSchema(org, open || !value);
+  const usable = useMemo(() => names.filter((n) => (allow ? allow(n) : !NOT_BULK.has(objectKind(n)))), [names, allow]);
   const hidden = useMemo(() => companions(usable), [usable]);
   const [query, setQuery] = useState('');
   const shown = useMemo(() => filterObjects(usable, { search: query, filter: 'all', withCompanions: false, hidden }).slice(0, 400), [usable, query, hidden]);
@@ -264,7 +285,7 @@ export function ObjectPicker({ org, value, onPick, label }: { org: Org; value: s
             />
           </label>
           <div ref={list} id="od-object-list" role="listbox" aria-label="Objects" style={{ maxHeight: 280, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 1, margin: '0 -4px' }}>
-            {!names.length && <span style={{ padding: '10px 8px', fontSize: 12.5, color: t.text2 }}>Loading objects…</span>}
+            {!names.length && <span style={{ padding: '10px 8px', fontSize: 12.5, color: t.text2 }}>{failed ? `Couldn’t read the objects of ${org.name}. Check its connection.` : 'Loading objects…'}</span>}
             {!!names.length && !shown.length && <span style={{ padding: '10px 8px', fontSize: 12.5, color: t.text2 }}>No objects match “{query.trim()}”.</span>}
             {shown.map((n, i) => {
               const on = n === value;

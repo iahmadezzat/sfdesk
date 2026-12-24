@@ -203,7 +203,7 @@ pub fn change_field(fields: &[String]) -> Option<&'static str> {
 }
 
 /// Text for a URL's query string.
-fn encode(s: &str) -> String {
+pub(crate) fn encode(s: &str) -> String {
     let mut out = String::with_capacity(s.len() * 2);
     for b in s.bytes() {
         match b {

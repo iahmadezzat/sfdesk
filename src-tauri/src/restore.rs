@@ -77,6 +77,21 @@ const FILE_FIELD: &[(&str, &str)] = &[
     ("Document", "Body"),
 ];
 
+/// A run that writes records into an org: a restore, or a copy between orgs.
+pub(crate) trait Writer: Send + Sync + 'static {
+    fn sf(&self) -> &Sf;
+    /// `services/data/v68.0` in the org written to.
+    fn api(&self) -> &str;
+    fn org(&self) -> String;
+    fn stop(&self) -> &watch::Sender<bool>;
+    /// Stops the run on an error every request would hit.
+    fn halt(&self, message: String, sign_in: bool);
+
+    fn stopped(&self) -> bool {
+        *self.stop().borrow()
+    }
+}
+
 fn file_field(object: &str) -> Option<&'static str> {
     FILE_FIELD
         .iter()
@@ -356,6 +371,10 @@ pub struct FieldMeta {
     pub nillable: bool,
     pub calculated: bool,
     pub refs: Vec<String>,
+    /// Holds a value no other record has, or one another system knows it by.
+    pub unique: bool,
+    pub external_id: bool,
+    pub auto_number: bool,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -403,6 +422,9 @@ pub fn meta(describe: &Value) -> Meta {
                         .flatten()
                         .filter_map(|r| r.as_str().map(str::to_owned))
                         .collect(),
+                    unique: flag(f, "unique"),
+                    external_id: flag(f, "externalId"),
+                    auto_number: flag(f, "autoNumber"),
                 },
             ))
         })
@@ -417,7 +439,7 @@ pub fn meta(describe: &Value) -> Meta {
 }
 
 /// Whether a field can carry a backup's value into the org.
-fn usable(f: &FieldMeta, name: &str) -> bool {
+pub(crate) fn usable(f: &FieldMeta, name: &str) -> bool {
     !SYSTEM_FIELDS.iter().any(|s| s.eq_ignore_ascii_case(name))
         && !f.calculated
         && !matches!(
@@ -469,7 +491,7 @@ pub fn stamp(s: &str) -> Option<chrono::DateTime<chrono::FixedOffset>> {
 }
 
 /// An Id's first 15 characters: lookups may carry either length.
-fn key(id: &str) -> &str {
+pub(crate) fn key(id: &str) -> &str {
     id.get(..15).unwrap_or(id)
 }
 
@@ -617,8 +639,26 @@ impl Run {
         });
     }
 
-    fn stopped(&self) -> bool {
-        *self.stop.borrow()
+    fn target(&self) -> String {
+        self.snapshot().target
+    }
+}
+
+impl Writer for Run {
+    fn sf(&self) -> &Sf {
+        &self.sf
+    }
+
+    fn api(&self) -> &str {
+        &self.api
+    }
+
+    fn org(&self) -> String {
+        self.target()
+    }
+
+    fn stop(&self) -> &watch::Sender<bool> {
+        &self.stop
     }
 
     fn halt(&self, message: String, sign_in: bool) {
@@ -629,10 +669,6 @@ impl Run {
             }
         });
         self.stop.send_replace(true);
-    }
-
-    fn target(&self) -> String {
-        self.snapshot().target
     }
 }
 
@@ -1641,10 +1677,12 @@ fn record_json(
     Ok(rec)
 }
 
-/// Sends a request with a JSON body through `sf api request rest`.
-async fn send(run: &Run, method: &str, path: &str, body: &str) -> R<Value> {
+/// Sends a request with a JSON body through `sf api request rest`. Stopping the job
+/// lets one that's on its way end: Salesforce may have saved its records already,
+/// and they'd be in the org without the log knowing.
+async fn send<W: Writer>(run: &W, method: &str, path: &str, body: &str) -> R<Value> {
     let file = TempFile::write("restore", "json", body)?;
-    let target = run.target();
+    let target = run.org();
     let a = args(&[
         "api",
         "request",
@@ -1662,10 +1700,14 @@ async fn send(run: &Run, method: &str, path: &str, body: &str) -> R<Value> {
         &target,
         "--json",
     ]);
-    let mut stop = run.stop.subscribe();
-    let raw = until_stopped(&mut stop, run.sf.run_raw(&a, REQUEST_TIME)).await;
+    let raw = run.sf().run_raw(&a, REQUEST_TIME).await;
     drop(file);
-    rest_body(&raw?)
+    match raw {
+        Err(SfError::Timeout) => Err(invalid(
+            "Salesforce took too long to answer, so this may be saved anyway. Look for it in the org before trying again.",
+        )),
+        raw => rest_body(&raw?),
+    }
 }
 
 /// Each record's answer from an sObject collection request: its Id, or why not.
@@ -1720,17 +1762,17 @@ fn packs<T>(items: Vec<(T, Map<String, Value>)>) -> Vec<Vec<(T, Map<String, Valu
 }
 
 /// What happens with each record's answer: its tag, and its Id or why not.
-type Each<T> = Arc<dyn Fn(T, Result<String, String>) + Send + Sync>;
+pub(crate) type Each<T> = Arc<dyn Fn(T, Result<String, String>) + Send + Sync>;
 
 /// Sends records in sObject collection requests, a few at a time. `each` gets
 /// each record's tag and its answer.
-async fn send_collections<T: Send + Clone + 'static>(
-    run: &Arc<Run>,
+pub(crate) async fn send_collections<W: Writer, T: Send + Clone + 'static>(
+    run: &Arc<W>,
     method: &'static str,
     items: Vec<(T, Map<String, Value>)>,
     each: Each<T>,
 ) {
-    let path = format!("{}/composite/sobjects", run.api);
+    let path = format!("{}/composite/sobjects", run.api());
     let gate = Arc::new(Semaphore::new(SENDING));
     let mut tasks = Vec::new();
     for pack in packs(items) {
@@ -1745,7 +1787,7 @@ async fn send_collections<T: Send + Clone + 'static>(
             let _permit = permit;
             let records: Vec<Value> = pack.iter().map(|(_, r)| Value::Object(r.clone())).collect();
             let body = json!({ "allOrNone": false, "records": records }).to_string();
-            match send(&run, method, &path, &body).await {
+            match send(&*run, method, &path, &body).await {
                 Ok(answer) => {
                     for ((tag, _), r) in pack
                         .into_iter()
@@ -1754,7 +1796,6 @@ async fn send_collections<T: Send + Clone + 'static>(
                         each(tag, r);
                     }
                 }
-                Err(SfError::Cancelled) => {}
                 Err(e) => {
                     let m = clean_error(&e.to_string());
                     if needs_sign_in(&format!("{m} {e:?}")) {
@@ -2236,21 +2277,19 @@ async fn insert_files(
                         field.into(),
                         Value::String(base64::engine::general_purpose::STANDARD.encode(&b)),
                     );
-                    match send(&run, "POST", &path, &Value::Object(rec).to_string()).await {
+                    match send(&*run, "POST", &path, &Value::Object(rec).to_string()).await {
                         Ok(v) => {
                             run.update(|s| s.files.bytes += size);
                             Ok(v.get("id").and_then(Value::as_str).unwrap_or("").to_owned())
                         }
-                        Err(SfError::Cancelled) => return,
                         Err(e) => Err(clean_error(&e.to_string())),
                     }
                 }
                 // A document that is only a web address has no file.
                 Ok(None) if rec.contains_key("Url") => {
                     rec.remove("attributes");
-                    match send(&run, "POST", &path, &Value::Object(rec).to_string()).await {
+                    match send(&*run, "POST", &path, &Value::Object(rec).to_string()).await {
                         Ok(v) => Ok(v.get("id").and_then(Value::as_str).unwrap_or("").to_owned()),
-                        Err(SfError::Cancelled) => return,
                         Err(e) => Err(clean_error(&e.to_string())),
                     }
                 }

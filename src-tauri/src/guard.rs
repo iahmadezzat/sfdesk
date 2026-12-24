@@ -20,6 +20,8 @@ pub struct OrgClass {
     /// Salesforce's edition name, such as "Enterprise Edition".
     pub edition: Option<String>,
     pub production: bool,
+    /// Whether Salesforce says it's a sandbox.
+    pub sandbox: bool,
 }
 
 impl OrgClass {
@@ -29,6 +31,7 @@ impl OrgClass {
             name: None,
             edition: None,
             production: true,
+            sandbox: false,
         }
     }
 
@@ -82,6 +85,7 @@ pub fn classify(result: &Value) -> OrgClass {
         name: text("Name"),
         edition,
         production,
+        sandbox: rec.get("IsSandbox").and_then(Value::as_bool) == Some(true),
     }
 }
 

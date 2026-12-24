@@ -66,8 +66,8 @@ export function useHeaderPad(bottom: number): string {
   return `${top}px 18px ${bottom}px ${left}px`;
 }
 
-/** `inset` keeps the page clear of a panel on its right, like the record viewer. */
-export function PageShell({ visible, title, org, right, children, inset = 0 }: { visible: boolean; title: string; org: Org | null; right?: ReactNode; children: ReactNode; inset?: number }) {
+/** `inset` keeps the page clear of a panel on its right, like the record viewer. `sub` takes the place of the connection's name, for work that isn't on that one alone. */
+export function PageShell({ visible, title, org, right, children, inset = 0, sub }: { visible: boolean; title: string; org: Org | null; right?: ReactNode; children: ReactNode; inset?: number; sub?: ReactNode }) {
   const { t } = useUi();
   const pad = useHeaderPad(14);
   return (
@@ -76,7 +76,9 @@ export function PageShell({ visible, title, org, right, children, inset = 0 }: {
         <div data-tauri-drag-region style={{ flex: '1 1 200px', minWidth: 0 }}>
           <h1 style={{ margin: 0, fontSize: t.h1, lineHeight: 1.2, fontWeight: Number(t.h1w), letterSpacing: '-0.01em' }}>{title}</h1>
           <p style={{ margin: '3px 0 0', display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: t.text2, minWidth: 0 }}>
-            {org ? (
+            {org && sub ? (
+              sub
+            ) : org ? (
               <>
                 <span>Runs on</span>
                 <KindAvatar kind={org.kind} size={16} letter radius="4px" />
