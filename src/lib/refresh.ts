@@ -65,3 +65,22 @@ export function refreshButton<B extends Button = HTMLButtonElement>(doc: Root = 
 
 /** The button's words for ⌘K. */
 export const refreshWhat = (b: Pick<Button, 'getAttribute'>) => b.getAttribute('data-refresh') || b.getAttribute('aria-label') || 'Refresh';
+
+type Listens = Pick<EventTarget, 'addEventListener' | 'removeEventListener'>;
+
+/**
+ * Runs `back` when someone returns to the window: it shows again after being
+ * hidden or covered, or gets the focus from another app. Coming back can do
+ * both, so `back` may run twice in a row. Returns what stops it.
+ */
+export function onWindowReturn(back: () => void, doc: Listens & Pick<Document, 'visibilityState'> = document, win: Listens = window): () => void {
+  const seen = () => {
+    if (doc.visibilityState !== 'hidden') back();
+  };
+  doc.addEventListener('visibilitychange', seen);
+  win.addEventListener('focus', seen);
+  return () => {
+    doc.removeEventListener('visibilitychange', seen);
+    win.removeEventListener('focus', seen);
+  };
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isRefreshShortcut, refreshButton, refreshProps, refreshShortcut, refreshWhat } from './refresh';
+import { isRefreshShortcut, onWindowReturn, refreshButton, refreshProps, refreshShortcut, refreshWhat } from './refresh';
 
 const key = (code: string, mods: Partial<Record<'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey', boolean>> = {}) => ({ code, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...mods });
 
@@ -120,5 +120,48 @@ describe('refreshWhat', () => {
     plain.attrs['aria-label'] = 'Refresh status';
     expect(refreshWhat(plain)).toBe('Refresh status');
     expect(refreshWhat(button(''))).toBe('Refresh');
+  });
+});
+
+describe('onWindowReturn', () => {
+  const setup = () => {
+    const doc = Object.assign(new EventTarget(), { visibilityState: 'visible' as DocumentVisibilityState });
+    const win = new EventTarget();
+    let runs = 0;
+    const stop = onWindowReturn(() => runs++, doc, win);
+    const show = (state: DocumentVisibilityState) => {
+      doc.visibilityState = state;
+      doc.dispatchEvent(new Event('visibilitychange'));
+    };
+    return { win, show, stop, runs: () => runs };
+  };
+
+  it('runs when the window shows again, not when it hides', () => {
+    const w = setup();
+    w.show('hidden');
+    expect(w.runs()).toBe(0);
+    w.show('visible');
+    expect(w.runs()).toBe(1);
+  });
+
+  it('runs when a window that stayed in sight gets the focus back', () => {
+    const w = setup();
+    w.win.dispatchEvent(new Event('focus'));
+    expect(w.runs()).toBe(1);
+  });
+
+  it('doesn’t run for focus while the window is hidden', () => {
+    const w = setup();
+    w.show('hidden');
+    w.win.dispatchEvent(new Event('focus'));
+    expect(w.runs()).toBe(0);
+  });
+
+  it('stops listening', () => {
+    const w = setup();
+    w.stop();
+    w.show('visible');
+    w.win.dispatchEvent(new Event('focus'));
+    expect(w.runs()).toBe(0);
   });
 });
