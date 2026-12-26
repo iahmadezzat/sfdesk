@@ -152,7 +152,12 @@ export function LogsView({ visible }: { visible: boolean }) {
 
   const logs = useMemo(() => data?.logs ?? [], [data]);
   const shown = useMemo(() => filterLogs(logs, { search, user, kind, status, since: prefs.since }), [logs, search, user, kind, status, prefs.since]);
-  const row = logs.find((l) => l.id === selected) ?? null;
+  // The open log stays open when a new read no longer lists it: only the newest
+  // 500 are listed, and coming back to the page can push it out.
+  const listed = logs.find((l) => l.id === selected) ?? null;
+  const opened = useRef<LogRow | null>(null);
+  if (listed) opened.current = listed;
+  const row = listed ?? (opened.current?.id === selected ? opened.current : null);
 
   // Read the chosen log.
   useEffect(() => {
@@ -297,6 +302,7 @@ export function LogsView({ visible }: { visible: boolean }) {
             </div>
             <LogList
               logs={shown}
+              view={JSON.stringify([org, search, user, kind, status, prefs.since])}
               selected={selected}
               checked={checked}
               onSelect={setSelected}
@@ -424,11 +430,12 @@ function LoggingStrip({ flags, loaded, onStop, onExtend, onStart }: { flags: Tra
   );
 }
 
-function LogList({ logs, selected, checked, onSelect, onCheck, empty }: { logs: LogRow[]; selected: string | null; checked: Set<string>; onSelect: (id: string) => void; onCheck: (id: string) => void; empty: string }) {
+function LogList({ logs, view, selected, checked, onSelect, onCheck, empty }: { logs: LogRow[]; view: string; selected: string | null; checked: Set<string>; onSelect: (id: string) => void; onCheck: (id: string) => void; empty: string }) {
   const { t, tone, selBg } = useUi();
   const box = useRef<HTMLDivElement | null>(null);
   const [visibleCount, setVisibleCount] = useState(150);
-  useEffect(() => setVisibleCount(150), [logs]);
+  // Other filters start at the top; the same list read again keeps your place in it.
+  useEffect(() => setVisibleCount(150), [view]);
   useEffect(() => {
     if (selected) box.current?.querySelector(`[data-id="${selected}"]`)?.scrollIntoView({ block: 'nearest' });
   }, [selected]);

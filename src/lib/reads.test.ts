@@ -53,12 +53,18 @@ describe('readOrder', () => {
     expect(o.spinning()).toBe(false);
   });
 
-  it('knows the newest read, whose error shows', () => {
+  it('shows why a read failed, also while a newer one is still out', () => {
     const o = readOrder();
-    const a = o.start(false);
-    expect(o.newest(a)).toBe(true);
+    const asked = o.start(true);
+    o.start(false);
+    expect(o.failed(asked)).toBe(true);
+  });
+
+  it('keeps a failure quiet once a newer read has landed', () => {
+    const o = readOrder();
+    const a = o.start(true);
     const b = o.start(false);
-    expect(o.newest(a)).toBe(false);
-    expect(o.newest(b)).toBe(true);
+    o.land(b);
+    expect(o.failed(a)).toBe(false);
   });
 });

@@ -65,7 +65,7 @@ export function useReads<T>(who: string | null, visible: boolean, read: (quiet: 
         }
         return data;
       } catch (e) {
-        if (whoRef.current === who && order.newest(n)) {
+        if (whoRef.current === who && order.failed(n)) {
           if (how === 'asked') setError(e);
           setMissed(how === 'asked' ? null : e);
         }

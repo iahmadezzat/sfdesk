@@ -280,6 +280,7 @@ export function JobsView({ visible }: { visible: boolean }) {
                 ) : (
                   <JobList
                     rows={shownJobs}
+                    view={JSON.stringify([org, search, type, status])}
                     picked={picked}
                     checked={checked}
                     onPick={setPicked}
@@ -331,6 +332,7 @@ export function JobsView({ visible }: { visible: boolean }) {
                 ) : (
                   <ScheduledList
                     rows={shownScheduled}
+                    view={JSON.stringify([org, sSearch, group, sState])}
                     picked={sPicked}
                     checked={sChecked}
                     onPick={setSPicked}
@@ -428,11 +430,12 @@ function StatePill({ tone: key, children }: { tone: 'green' | 'amber' | 'red' | 
   return <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, flex: '0 0 auto', height: 22, padding: '0 8px', borderRadius: 6, background: bg, color: fg, fontSize: 12, fontWeight: 700, whiteSpace: 'nowrap' }}>{children}</span>;
 }
 
-/** Arrow keys move through a list, and the picked row stays in view. */
-function useListKeys<R extends { id: string }>(rows: R[], picked: string | null, onPick: (id: string) => void) {
+/** Arrow keys move through a list, and the picked row stays in view. `view` is the connection and filters it shows. */
+function useListKeys<R extends { id: string }>(rows: R[], view: string, picked: string | null, onPick: (id: string) => void) {
   const box = useRef<HTMLDivElement | null>(null);
   const [count, setCount] = useState(150);
-  useEffect(() => setCount(150), [rows]);
+  // Other filters start at the top; the same list read again keeps your place in it.
+  useEffect(() => setCount(150), [view]);
   useEffect(() => {
     if (picked) box.current?.querySelector(`[data-id="${picked}"]`)?.scrollIntoView({ block: 'nearest' });
   }, [picked]);
@@ -450,9 +453,9 @@ function useListKeys<R extends { id: string }>(rows: R[], picked: string | null,
   return { box, count, onKeyDown, onScroll };
 }
 
-function JobList({ rows, picked, checked, onPick, onCheck, empty }: { rows: JobRow[]; picked: string | null; checked: Set<string>; onPick: (id: string) => void; onCheck: (id: string) => void; empty: string }) {
+function JobList({ rows, view, picked, checked, onPick, onCheck, empty }: { rows: JobRow[]; view: string; picked: string | null; checked: Set<string>; onPick: (id: string) => void; onCheck: (id: string) => void; empty: string }) {
   const { t, tone, selBg } = useUi();
-  const { box, count, onKeyDown, onScroll } = useListKeys(rows, picked, onPick);
+  const { box, count, onKeyDown, onScroll } = useListKeys(rows, view, picked, onPick);
   if (!rows.length) return <Placeholder>{empty || 'No jobs.'}</Placeholder>;
   const [, red] = tone('red');
   const [, amber] = tone('amber');
@@ -657,9 +660,9 @@ function JobDetail({ job, org, askedAt, onAbort }: { job: JobRow; org: Org; aske
 
 const KIND_ICONS: Record<string, LucideIcon> = { '3': LayoutDashboard, '4': ChartColumn, '6': Workflow, '7': Braces, '8': ChartColumn, '9': Braces, A: ChartColumn };
 
-function ScheduledList({ rows, picked, checked, onPick, onCheck, empty }: { rows: ScheduledRow[]; picked: string | null; checked: Set<string>; onPick: (id: string) => void; onCheck: (id: string) => void; empty: string }) {
+function ScheduledList({ rows, view, picked, checked, onPick, onCheck, empty }: { rows: ScheduledRow[]; view: string; picked: string | null; checked: Set<string>; onPick: (id: string) => void; onCheck: (id: string) => void; empty: string }) {
   const { t, selBg } = useUi();
-  const { box, count, onKeyDown, onScroll } = useListKeys(rows, picked, onPick);
+  const { box, count, onKeyDown, onScroll } = useListKeys(rows, view, picked, onPick);
   if (!rows.length) return <Placeholder>{empty || 'Nothing scheduled.'}</Placeholder>;
   return (
     <div ref={box} role="listbox" aria-label="Scheduled jobs" tabIndex={0} onKeyDown={onKeyDown} onScroll={onScroll} style={{ flex: '1 1 auto', minHeight: 0, overflow: 'auto', outline: 'none' }}>

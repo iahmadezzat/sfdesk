@@ -26,8 +26,8 @@ export function readOrder() {
     end(n: number): void {
       if (shown === n) shown = 0;
     },
-    /** Whether `n` is the last one started: only that one's error is worth showing. */
-    newest: (n: number): boolean => n === last,
+    /** Whether to show why read `n` failed: not when a newer one has landed, but also while a newer one is still out. */
+    failed: (n: number): boolean => n > landed,
     /** Whether the Refresh button spins. */
     spinning: (): boolean => shown !== 0,
   };
