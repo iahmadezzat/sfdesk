@@ -331,3 +331,9 @@ input[type='search']::-webkit-search-cancel-button {
     display: none;
   }
 }
+/* "Checking for new logs…" beside a page's Refresh button: with no room for it, it would push the buttons under the title. */
+@media (max-width: 1080px) {
+  .od-readnote {
+    display: none;
+  }
+}

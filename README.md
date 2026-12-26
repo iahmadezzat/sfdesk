@@ -152,7 +152,7 @@ Production orgs ask before the first Apex run and before saving a record edit.
 - **Scheduled jobs** lists scheduled Apex, reports, dashboard refreshes, scheduled flows and data exports, with the schedule in plain words ("Weekdays at 6:00 AM", plus the time zone when it isn't yours), when each runs next and who scheduled it.
 - **See why a job failed**: Salesforce's error for the job, the class behind it one click away, and a shortcut to its debug logs.
 - **Abort jobs** that are waiting or running, or unschedule scheduled jobs, one or many at a time. A job that finished in the meantime is left as it was, and if Salesforce refuses one, sfDesk says which and why. Production orgs ask first.
-- **Auto refresh** checks again every 15 seconds while jobs run or wait. The page also shows how much of the org's daily async Apex allowance is used.
+- **Auto refresh** checks again every 15 seconds while jobs run or wait. The list is also read again whenever you come back to the page, or to sfDesk from another app. The page also shows how much of the org's daily async Apex allowance is used.
 
 ### Deploy and retrieve
 
@@ -329,7 +329,7 @@ Open **Apex Tests** (⌘7), tick test classes or press **Run all tests**, and fo
 
 ### Find the log you need
 
-Open **Debug Logs** (⌘8) to filter the org's logs by user, type, status and time. Pick one and **Insights** puts what matters first: the exception that stopped it, queries and DML, CPU time, heap and callouts. **Turn on logging** traces a user for as long as you choose.
+Open **Debug Logs** (⌘8) to filter the org's logs by user, type, status and time. New logs show when you come back to the page, or to sfDesk from another app; **Auto refresh** also checks every 20 seconds while it's open. Pick one and **Insights** puts what matters first: the exception that stopped it, queries and DML, CPU time, heap and callouts. **Turn on logging** traces a user for as long as you choose.
 
 <p align="center">
   <img src="docs/screenshots/logs-macos.webp" width="900" alt="The Debug Logs page on macOS: 64 logs, 7 errors and 229 MB of log storage used, a list of logs by user and time, and a failed Lightning page log open, with insights showing it stopped on a NullPointerException at line 44, plus its SOQL queries, DML statements, CPU time and heap.">

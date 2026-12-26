@@ -57,6 +57,7 @@ import { useTick } from './Overlays';
 import { NoConnection, PageShell, Placeholder, RunError, ShowSaved, ToolButton, useCopy, useRemembered } from './Page';
 import { Badge, Meter, SearchField, Section, Select, StatCard, Tabs, ago, limitTone, stamp } from './Panels';
 import { IconButton, PrimaryButton, SecondaryButton, Spinner, SwitchTrack, fieldStyle } from './ui';
+import { ReadNote, readNote, useReads } from './useReads';
 
 const LIST_LIMIT = 500;
 const SHOW_ENTRIES = 5000;
@@ -87,9 +88,6 @@ export function LogsView({ visible }: { visible: boolean }) {
   const { t, mac, switchStyle } = useUi();
   const active = s.orgs.find((o) => o.username === s.settings.activeUsername) ?? null;
   const [prefs, savePrefs] = useRemembered<Prefs>('sfdesk.logs', loadPrefs);
-  const [list, setList] = useState<{ org: string; data: LogList } | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<unknown>(null);
   const [search, setSearch] = useState('');
   const [user, setUser] = useState('all');
   const [kind, setKind] = useState<OpKind | 'all'>('all');
@@ -110,25 +108,11 @@ export function LogsView({ visible }: { visible: boolean }) {
     if (r.what === 'turnOnLogs' && active) setLogging({ preset: null });
   });
 
-  const load = useCallback(
-    async (quiet = false) => {
-      if (!active) return;
-      const who = active.username;
-      if (!quiet) setLoading(true);
-      try {
-        const r = await act.tool(active, cmd.logs(active.target), (b, target) => b.logsList(target, LIST_LIMIT), quiet);
-        if (orgRef.current !== who) return;
-        setList({ org: who, data: normalizeLogs(r.result) });
-        setError(null);
-      } catch (e) {
-        if (!quiet && orgRef.current === who) setError(e);
-      } finally {
-        if (!quiet) setLoading(false);
-      }
-    },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [active?.username],
-  );
+  const reads = useReads<LogList>(org, visible, async (quiet) => {
+    if (!active) throw new Error('No active connection');
+    return normalizeLogs((await act.tool(active, cmd.logs(active.target), (b, target) => b.logsList(target, LIST_LIMIT), quiet)).result);
+  });
+  const { data, loading, error, load, update } = reads;
 
   const loadTraces = useCallback(
     async (quiet = true) => {
@@ -151,24 +135,22 @@ export function LogsView({ visible }: { visible: boolean }) {
     setChecked(new Set());
     setBody(null);
     setUser('all');
-    setError(null);
     bodies.current.clear();
   }, [org]);
 
   useEffect(() => {
     if (!visible || !org) return;
-    if (list?.org !== org) load();
     if (traces?.org !== org) loadTraces();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible, org]);
 
   useEffect(() => {
     if (!visible || !org || !prefs.auto) return;
-    const id = window.setInterval(() => load(true), REFRESH_MS);
+    const id = window.setInterval(() => load('quiet'), REFRESH_MS);
     return () => window.clearInterval(id);
   }, [visible, org, prefs.auto, load]);
 
-  const logs = useMemo(() => (list && list.org === org ? list.data.logs : []), [list, org]);
+  const logs = useMemo(() => data?.logs ?? [], [data]);
   const shown = useMemo(() => filterLogs(logs, { search, user, kind, status, since: prefs.since }), [logs, search, user, kind, status, prefs.since]);
   const row = logs.find((l) => l.id === selected) ?? null;
 
@@ -211,7 +193,6 @@ export function LogsView({ visible }: { visible: boolean }) {
     );
   }
 
-  const data = list && list.org === org ? list.data : null;
   const errors = shown.filter(failed);
   const slowest = shown.reduce<LogRow | null>((m, l) => (!m || l.durationMs > m.durationMs ? l : m), null);
   const bytes = data?.bytes ?? logs.reduce((n, l) => n + l.size, 0);
@@ -221,6 +202,7 @@ export function LogsView({ visible }: { visible: boolean }) {
 
   const right = (
     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+      <ReadNote reads={reads} what="logs" />
       <button
         type="button"
         role="switch"
@@ -232,7 +214,7 @@ export function LogsView({ visible }: { visible: boolean }) {
         <SwitchTrack on={prefs.auto} sw={switchStyle(prefs.auto)} />
         Auto refresh
       </button>
-      <IconButton label="Refresh" {...refreshProps(mac, 'Refresh', { what: 'Refresh the debug logs' })} onClick={() => load()} disabled={loading} style={{ width: 32, height: 32, border: t.btnBorder, background: t.btnBg }}>
+      <IconButton label="Refresh" {...refreshProps(mac, 'Refresh', { what: 'Refresh the debug logs', note: readNote(reads, 'logs') })} onClick={() => load('asked')} disabled={loading === 'asked'} style={{ width: 32, height: 32, border: t.btnBorder, background: t.btnBg }}>
         {loading ? <Spinner size={14} /> : <RefreshCw size={15} strokeWidth={2} />}
       </IconButton>
       <PrimaryButton onClick={() => setLogging({ preset: null })} style={{ height: 32 }}>
@@ -353,7 +335,14 @@ export function LogsView({ visible }: { visible: boolean }) {
           onClose={() => setToDelete(null)}
           onDeleted={(gone) => {
             const set = new Set(gone);
-            setList((p) => (p && p.org === org ? { ...p, data: { ...p.data, logs: p.data.logs.filter((l) => !set.has(l.id)), total: p.data.total !== null ? Math.max(0, p.data.total - gone.length) : null, bytes: p.data.bytes !== null ? Math.max(0, p.data.bytes - p.data.logs.filter((l) => set.has(l.id)).reduce((n, l) => n + l.size, 0)) : null } } : p));
+            update((d) => ({
+              ...d,
+              logs: d.logs.filter((l) => !set.has(l.id)),
+              total: d.total !== null ? Math.max(0, d.total - gone.length) : null,
+              bytes: d.bytes !== null ? Math.max(0, d.bytes - d.logs.filter((l) => set.has(l.id)).reduce((n, l) => n + l.size, 0)) : null,
+            }));
+            // A read that started before the delete may still list them.
+            load('quiet');
             setChecked((p) => new Set([...p].filter((id) => !set.has(id))));
             if (selected && set.has(selected)) setSelected(null);
           }}

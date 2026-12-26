@@ -4,7 +4,7 @@
 // schedules in plain words, and aborting or unscheduling them.
 
 import { Ban, Braces, CalendarClock, ChartColumn, CircleCheck, CircleX, Clock, Copy, ExternalLink, Layers, LayoutDashboard, RefreshCw, ScrollText, TriangleAlert, Workflow, type LucideIcon } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type UIEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type UIEvent } from 'react';
 import {
   JOB_STATES,
   JOB_TYPES,
@@ -53,6 +53,7 @@ import { useTick } from './Overlays';
 import { ErrorAlert, NoConnection, PageShell, Placeholder, RunError, ToolButton, useCopy, useRemembered } from './Page';
 import { Badge, Meter, SearchField, Select, StatCard, Tabs, ago, limitTone, stamp } from './Panels';
 import { CmdLine, IconButton, KindAvatar, PrimaryButton, SecondaryButton, Spinner, SwitchTrack } from './ui';
+import { ReadNote, readNote, useReads } from './useReads';
 
 /** While something runs or waits, the list is read again this often; otherwise once a minute. */
 const BUSY_MS = 15_000;
@@ -81,9 +82,6 @@ export function JobsView({ visible }: { visible: boolean }) {
   const { t, mac, switchStyle } = useUi();
   const active = s.orgs.find((o) => o.username === s.settings.activeUsername) ?? null;
   const [prefs, savePrefs] = useRemembered<Prefs>('sfdesk.jobs', loadPrefs);
-  const [list, setList] = useState<{ org: string; data: JobList } | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<unknown>(null);
   // Apex jobs.
   const [search, setSearch] = useState('');
   const [type, setType] = useState<JobType | 'all'>('all');
@@ -100,29 +98,13 @@ export function JobsView({ visible }: { visible: boolean }) {
   /** Apex jobs this page asked Salesforce to abort, and when. Salesforce can say yes and keep a batch job running a while. */
   const [stopping, setStopping] = useState<Map<string, number>>(new Map());
   const org = active?.username ?? null;
-  const orgRef = useRef(org);
-  orgRef.current = org;
   useTick(15_000);
 
-  const load = useCallback(
-    async (quiet = false) => {
-      if (!active) return;
-      const who = active.username;
-      if (!quiet) setLoading(true);
-      try {
-        const r = await act.tool(active, cmd.jobs(active.target), (b, target) => b.jobsList(target), quiet);
-        if (orgRef.current !== who) return;
-        setList({ org: who, data: normalizeJobs(r.result) });
-        setError(null);
-      } catch (e) {
-        if (!quiet && orgRef.current === who) setError(e);
-      } finally {
-        if (!quiet) setLoading(false);
-      }
-    },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [active?.username],
-  );
+  const reads = useReads<JobList>(org, visible, async (quiet) => {
+    if (!active) throw new Error('No active connection');
+    return normalizeJobs((await act.tool(active, cmd.jobs(active.target), (b, target) => b.jobsList(target), quiet)).result);
+  });
+  const { data, loading, error, load } = reads;
 
   // A different connection starts fresh.
   useEffect(() => {
@@ -131,15 +113,8 @@ export function JobsView({ visible }: { visible: boolean }) {
     setChecked(new Set());
     setSChecked(new Set());
     setStopping(new Map());
-    setError(null);
   }, [org]);
 
-  useEffect(() => {
-    if (visible && org && list?.org !== org) load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible, org]);
-
-  const data = list && list.org === org ? list.data : null;
   const jobs = useMemo(() => sortJobs(data?.jobs ?? []), [data]);
   const scheduled = useMemo(() => sortScheduled(data?.scheduled ?? []), [data]);
   const stats = useMemo(() => jobStats(jobs), [jobs]);
@@ -147,7 +122,7 @@ export function JobsView({ visible }: { visible: boolean }) {
 
   useEffect(() => {
     if (!visible || !org || !prefs.auto) return;
-    const id = window.setInterval(() => load(true), busy ? BUSY_MS : IDLE_MS);
+    const id = window.setInterval(() => load('quiet'), busy ? BUSY_MS : IDLE_MS);
     return () => window.clearInterval(id);
   }, [visible, org, prefs.auto, busy, load]);
 
@@ -174,6 +149,7 @@ export function JobsView({ visible }: { visible: boolean }) {
 
   const right = (
     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+      <ReadNote reads={reads} what="jobs" />
       <button
         type="button"
         role="switch"
@@ -185,7 +161,7 @@ export function JobsView({ visible }: { visible: boolean }) {
         <SwitchTrack on={prefs.auto} sw={switchStyle(prefs.auto)} />
         Auto refresh
       </button>
-      <IconButton label="Refresh" {...refreshProps(mac, 'Refresh', { what: 'Refresh the jobs' })} onClick={() => load()} disabled={loading} style={{ width: 32, height: 32, border: t.btnBorder, background: t.btnBg }}>
+      <IconButton label="Refresh" {...refreshProps(mac, 'Refresh', { what: 'Refresh the jobs', note: readNote(reads, 'jobs') })} onClick={() => load('asked')} disabled={loading === 'asked'} style={{ width: 32, height: 32, border: t.btnBorder, background: t.btnBg }}>
         {loading ? <Spinner size={14} /> : <RefreshCw size={15} strokeWidth={2} />}
       </IconButton>
     </div>
@@ -398,12 +374,12 @@ export function JobsView({ visible }: { visible: boolean }) {
               setChecked((p) => new Set([...p].filter((x) => !gone.has(x))));
               setStopping((p) => new Map([...p, ...out.aborted.map((id) => [id, Date.now()] as const)]));
               // A running batch job stops after the batch it's on: look again shortly.
-              window.setTimeout(() => load(true), 6_000);
+              window.setTimeout(() => load('quiet'), 6_000);
             } else {
               setSChecked((p) => new Set([...p].filter((x) => !gone.has(x))));
               if (sPicked && gone.has(sPicked)) setSPicked(null);
             }
-            load(true);
+            load('quiet');
           }}
         />
       )}
