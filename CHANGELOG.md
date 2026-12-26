@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.5.0](https://github.com/iahmadezzat/sfdesk/compare/v1.4.0...v1.5.0) (2026-12-26)
+
+
+### Features
+
+* add a clear button to the Connections search ([#76](https://github.com/iahmadezzat/sfdesk/issues/76)) ([22f9011](https://github.com/iahmadezzat/sfdesk/commit/22f901170b549c1899473d5d1852c28d7df4573b))
+* copy records between production and its sandboxes ([#73](https://github.com/iahmadezzat/sfdesk/issues/73)) ([c975fde](https://github.com/iahmadezzat/sfdesk/commit/c975fde0a98fba2529dff4247c0b95c69b7a09e1))
+* open a user's record in Salesforce from Users ([#75](https://github.com/iahmadezzat/sfdesk/issues/75)) ([79b2fa5](https://github.com/iahmadezzat/sfdesk/commit/79b2fa5fb806239dede52abae5e6adf74eb6b83f))
+
+
+### Bug Fixes
+
+* refresh deployments, jobs and debug logs when you come back to them ([#77](https://github.com/iahmadezzat/sfdesk/issues/77)) ([e4ce79a](https://github.com/iahmadezzat/sfdesk/commit/e4ce79aee1d43c3c877e9fcfbe2dce3a3ceb9098))
+
 ## [1.4.0](https://github.com/iahmadezzat/sfdesk/compare/v1.3.0...v1.4.0) (2026-12-23)
 
 
