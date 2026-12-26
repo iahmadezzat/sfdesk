@@ -41,13 +41,12 @@ import { DeployDetails, DeployHeadline, StatusIcon } from './DeployParts';
 import { Placeholder, RunError, useCopy } from './Page';
 import { Badge, SearchField, Tabs, ago, stamp } from './Panels';
 import { CloseButton, IconButton, PrimaryButton, SecondaryButton, Spinner } from './ui';
+import { FRESH_MS, useReads } from './useReads';
 
 /** How often the list is read again while a deployment runs or waits its turn. */
 const LIST_POLL_MS = 5000;
 /** And while none does, so one started from sf, an IDE or a change set shows up. */
 const LIST_IDLE_MS = 15_000;
-/** Switching tabs reads the list again when it's older than this. */
-const FRESH_MS = 5000;
 const DETAIL_POLL_MS = 3000;
 const RETRY_MAX_MS = 30_000;
 
@@ -157,11 +156,6 @@ export function DeployStatusView({ org, visible, refreshKey, focus, onRunning }:
   const { act } = useStore();
   const { t, mac } = useUi();
   const copy = useCopy();
-  const [rows, setRows] = useState<{ org: string; list: DeployRow[]; at: number } | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<unknown>(null);
-  // A quiet read that failed while following the list; the next one tries again.
-  const [missed, setMissed] = useState<unknown>(null);
   const [filter, setFilter] = useState<HistoryFilter>('all');
   const [search, setSearch] = useState('');
   const [picked, setPicked] = useState<string | null>(null);
@@ -176,55 +170,20 @@ export function DeployStatusView({ org, visible, refreshKey, focus, onRunning }:
   whoRef.current = who;
   const wide = width >= 860;
 
-  // Only the newest read lands: an older one that comes back later (a slow
-  // read, or a click on Refresh while the list was being followed) is dropped,
-  // so it can't put older progress back.
-  const reads = useRef(0);
-  const load = useCallback(
-    async (quiet = false): Promise<DeployRow[] | null> => {
-      const at = who;
-      const n = ++reads.current;
-      if (!quiet) {
-        setLoading(true);
-        setError(null);
-      }
-      try {
-        const r = await act.tool(org, cmd.deployHistory(org.target), (b, target) => b.deployHistory(target), quiet);
-        const list = normalizeHistory(r.result);
-        if (whoRef.current === at && reads.current === n) {
-          setRows({ org: at, list, at: Date.now() });
-          setError(null);
-          setMissed(null);
-        }
-        return list;
-      } catch (e) {
-        if (whoRef.current === at && reads.current === n) {
-          if (!quiet) setError(e);
-          else setMissed(e);
-        }
-        return null;
-      } finally {
-        if (!quiet) setLoading(false);
-      }
-    },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [who],
+  const reads = useReads<DeployRow[]>(
+    who,
+    visible,
+    async (quiet) => normalizeHistory((await act.tool(org, cmd.deployHistory(org.target), (b, target) => b.deployHistory(target), quiet)).result),
+    refreshKey,
   );
+  const { data: list, at, loading, error, missed, load, update } = reads;
 
   // A different connection starts fresh.
   useEffect(() => {
-    setRows(null);
     setPicked(null);
     setDetail(null);
-    setError(null);
-    setMissed(null);
   }, [who]);
-  useEffect(() => {
-    if (visible) load(rows?.org === who);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible, who, refreshKey]);
 
-  const list = rows && rows.org === who ? rows.list : null;
   const running = list ? list.filter((r) => deployRunning(r.status)).length : 0;
   useEffect(() => onRunning(running), [running, onRunning]);
 
@@ -246,7 +205,7 @@ export function DeployStatusView({ org, visible, refreshKey, focus, onRunning }:
         return;
       }
       const began = Date.now();
-      const list = await load(true);
+      const list = await load('quiet');
       if (stop) return;
       misses = list ? 0 : misses + 1;
       const wait = list ? every - (Date.now() - began) : Math.min(every * 2 ** misses, RETRY_MAX_MS);
@@ -259,12 +218,14 @@ export function DeployStatusView({ org, visible, refreshKey, focus, onRunning }:
     };
   }, [visible, busy, load]);
 
-  // Times and "updated … ago" keep up: by the second while something runs.
+  // Times and "updated … ago" keep up: by the second while something runs, and
+  // at once on coming back to the list.
   useEffect(() => {
     if (!visible) return;
+    setNow(Date.now());
     const tick = window.setInterval(() => setNow(Date.now()), busy ? 1000 : 15_000);
     return () => window.clearInterval(tick);
-  }, [visible, busy]);
+  }, [visible, busy, loading]);
 
   // A deploy asked for from elsewhere on the page opens.
   useEffect(() => {
@@ -283,7 +244,7 @@ export function DeployStatusView({ org, visible, refreshKey, focus, onRunning }:
         const info = normalizeDeploy(r.result);
         // A check without details keeps the failures an earlier one listed.
         setDetail((d) => (d && d.id !== id ? d : { id, info: details ? info : keepFailures(info, d?.info), details, loading: false, error: null }));
-        setRows((p) => (p && p.org === at ? { ...p, list: p.list.map((x) => (x.id === id ? { ...x, status: info.status, components: info.components, tests: info.tests, completed: info.completed, stateDetail: info.stateDetail } : x)) } : p));
+        update((l) => l.map((x) => (x.id === id ? { ...x, status: info.status, components: info.components, tests: info.tests, completed: info.completed, stateDetail: info.stateDetail } : x)));
         return info;
       } catch (e) {
         if (whoRef.current !== at) return null;
@@ -358,7 +319,7 @@ export function DeployStatusView({ org, visible, refreshKey, focus, onRunning }:
 
   const { cancel, cancelling } = useCancelDeploy(org, (info) => {
     if (info) setDetail((d) => (d && d.id === info.id ? { ...d, info: { ...(d.info ?? info), status: info.status } } : d));
-    load(true);
+    load('quiet');
   });
 
   const shown = useMemo(() => (list ? inTab(list, filter, search) : []), [list, filter, search]);
@@ -373,7 +334,7 @@ export function DeployStatusView({ org, visible, refreshKey, focus, onRunning }:
       setPicked(null);
       setDetailOnly(false);
     }
-    if (rows && rows.org === who && Date.now() - rows.at >= FRESH_MS && !loading) load(true);
+    if (list && Date.now() - at >= FRESH_MS && !loading) load('back');
   };
 
   // While something runs or waits, the list is in groups: running, waiting, finished.
@@ -390,7 +351,7 @@ export function DeployStatusView({ org, visible, refreshKey, focus, onRunning }:
     [list],
   );
 
-  const freshness = !rows || rows.org !== who ? '' : missed !== null ? 'Couldn’t reach Salesforce just now. Trying again' : running ? 'Updating every 5 seconds' : `Updated ${ago(new Date(rows.at).toISOString(), Math.max(now, rows.at))}`;
+  const freshness = !list ? '' : loading ? 'Checking for new deployments' : missed !== null ? 'Couldn’t reach Salesforce just now. Trying again' : running ? 'Updating every 5 seconds' : `Updated ${ago(new Date(at).toISOString(), Math.max(now, at))}`;
   const toolbar = (
     <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, padding: '0 18px 10px' }}>
       <Tabs<HistoryFilter>
@@ -408,12 +369,12 @@ export function DeployStatusView({ org, visible, refreshKey, focus, onRunning }:
       <SearchField value={search} onChange={setSearch} placeholder="Find by name, person or ID" width={220} />
       <span style={{ flex: 1 }} />
       {freshness && width >= 1060 && (
-        <span role="status" title={missed !== null ? errorText(missed) : undefined} style={{ fontSize: 12, color: t.text2, whiteSpace: 'nowrap' }}>
+        <span role="status" title={!loading && missed !== null ? errorText(missed) : undefined} style={{ fontSize: 12, color: t.text2, whiteSpace: 'nowrap' }}>
           {freshness}
-          {missed !== null ? '…' : ''}
+          {loading || missed !== null ? '…' : ''}
         </span>
       )}
-      <IconButton label="Refresh" {...refreshProps(mac, 'Refresh', { what: 'Refresh the deployments', note: freshness || undefined })} onClick={() => load()} disabled={loading} style={{ width: 30, height: 30, border: t.btnBorder, background: t.btnBg }}>
+      <IconButton label="Refresh" {...refreshProps(mac, 'Refresh', { what: 'Refresh the deployments', note: freshness || undefined })} onClick={() => load('asked')} disabled={loading === 'asked'} style={{ width: 30, height: 30, border: t.btnBorder, background: t.btnBg }}>
         {loading ? <Spinner size={14} /> : <RefreshCw size={14} strokeWidth={2} />}
       </IconButton>
       {width >= 760 ? (
@@ -433,7 +394,7 @@ export function DeployStatusView({ org, visible, refreshKey, focus, onRunning }:
   const listPane = (
     <div style={{ flex: wide ? '0 1 440px' : '1 1 auto', minWidth: wide ? 340 : 0, minHeight: 0, display: 'flex', flexDirection: 'column', borderRadius: t.cardRadius, border: `1px solid ${t.divider}`, overflow: 'hidden' }}>
       <div role="listbox" aria-label="Deployments" style={{ flex: '1 1 auto', minHeight: 0, overflow: 'auto' }}>
-        {error !== null ? (
+        {error !== null && loading !== 'asked' ? (
           <div style={{ padding: 10 }}>
             <RunError error={error} org={org} />
           </div>
@@ -490,7 +451,7 @@ export function DeployStatusView({ org, visible, refreshKey, focus, onRunning }:
                     Cancel deploy
                   </SecondaryButton>
                 )}
-                {quickDeployable(info, now) && <QuickDeploy compact org={org} id={info.id} onStarted={(id) => { load(true).then(() => setPicked(id)); }} />}
+                {quickDeployable(info, now) && <QuickDeploy compact org={org} id={info.id} onStarted={(id) => { load('quiet').then(() => setPicked(id)); }} />}
               </span>
             }
           />
