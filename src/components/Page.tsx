@@ -407,6 +407,16 @@ export function matchText(found: number, total: number, one = 'row', many = 'row
   return `${found.toLocaleString()} of ${rowsText(total, one, many)} ${found === 1 ? 'matches' : 'match'}`;
 }
 
+/** The ✕ at the end of a search box, there only while the box has text. */
+export function ClearSearch({ onClear }: { onClear: () => void }) {
+  const { t } = useUi();
+  return (
+    <button type="button" className="od-act" aria-label="Clear search" title="Clear search (Esc)" onClick={onClear} style={{ flex: '0 0 auto', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 20, height: 20, padding: 0, border: 0, borderRadius: 999, background: 'transparent', color: t.text2 }}>
+      <X size={13} strokeWidth={2.4} aria-hidden />
+    </button>
+  );
+}
+
 /**
  * The search box over a results table. What's typed shows at once; the table follows
  * after a short pause on big results, so typing stays smooth. Return applies it
@@ -469,19 +479,12 @@ export function ResultSearch({ value, onChange, rows, inputRef, width = 200 }: {
         style={{ flex: 1, minWidth: 0, height: 24, padding: 0, border: 0, background: 'transparent', color: t.text, fontSize: 12.5, outline: 'none' }}
       />
       {text ? (
-        <button
-          type="button"
-          className="od-act"
-          aria-label="Clear search"
-          title="Clear search (Esc)"
-          onClick={() => {
+        <ClearSearch
+          onClear={() => {
             change('');
             inputRef.current?.focus();
           }}
-          style={{ flex: '0 0 auto', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 20, height: 20, padding: 0, border: 0, borderRadius: 999, background: 'transparent', color: t.text2 }}
-        >
-          <X size={13} strokeWidth={2.4} aria-hidden />
-        </button>
+        />
       ) : (
         !focused && (
           <span aria-hidden style={{ flex: '0 0 auto', paddingRight: 4, fontSize: 11, color: t.text2, opacity: 0.75, whiteSpace: 'nowrap' }}>

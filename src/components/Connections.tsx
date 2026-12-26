@@ -10,7 +10,7 @@ import { useUi } from '../theme/theme';
 import { Chip, IconButton, KindAvatar, PrimaryButton, SecondaryButton, Spinner, StatusPill, srOnly } from './ui';
 import { ConnectionMenu } from './ConnectionMenu';
 import { Select } from './Panels';
-import { MenuButton, useHeaderPad, useTypeToSearch } from './Page';
+import { ClearSearch, MenuButton, useHeaderPad, useTypeToSearch } from './Page';
 import { useImportPicker } from './Transfer';
 import { PoolsButton } from './Pools';
 import { usePools } from '../state/pools';
@@ -59,7 +59,7 @@ export function Header() {
           alignItems: 'center',
           gap: 6,
           height: 32,
-          padding: '0 12px',
+          padding: '0 6px 0 12px',
           flex: '0 1 260px',
           minWidth: 140,
           boxSizing: 'border-box',
@@ -70,7 +70,7 @@ export function Header() {
           color: t.text2,
         }}
       >
-        <Search size={14} strokeWidth={2} aria-hidden />
+        <Search size={14} strokeWidth={2} aria-hidden style={{ flex: '0 0 auto' }} />
         <span style={srOnly}>Search connections</span>
         <input
           ref={searchBox}
@@ -81,6 +81,14 @@ export function Header() {
           spellCheck={false}
           style={{ flex: 1, minWidth: 0, height: 28, padding: 0, border: 0, background: 'transparent', color: t.text, fontSize: 13, outline: 'none' }}
         />
+        {s.query && (
+          <ClearSearch
+            onClear={() => {
+              act.set({ query: '' });
+              searchBox.current?.focus();
+            }}
+          />
+        )}
       </label>
       <button
         type="button"

@@ -40,7 +40,7 @@ import { errorText, type Org } from '../lib/types';
 import { refreshProps } from '../lib/refresh';
 import { useStore } from '../state/store';
 import { useUi } from '../theme/theme';
-import { NoConnection, PageShell, Placeholder, RunError, useCopy, useFindShortcut, useRemembered } from './Page';
+import { ClearSearch, NoConnection, PageShell, Placeholder, RunError, useCopy, useFindShortcut, useRemembered } from './Page';
 import { Badge, Select, Tabs } from './Panels';
 import { SchemaDiagram, type DiagramPrefs, type SavedDiagram, type Starter } from './SchemaDiagram';
 import { IconButton, SecondaryButton, Spinner, srOnly } from './ui';
@@ -466,11 +466,7 @@ function ListSearch({ value, onChange, placeholder, label, inputRef, onKeyDown, 
         autoCapitalize="off"
         style={{ flex: 1, minWidth: 0, height: 26, padding: 0, border: 0, background: 'transparent', color: t.text, fontSize: 12.5, outline: 'none' }}
       />
-      {value && (
-        <button type="button" className="od-act" aria-label="Clear search" title="Clear search (Esc)" onClick={() => onChange('')} style={{ flex: '0 0 auto', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 20, height: 20, padding: 0, border: 0, borderRadius: 999, background: 'transparent', color: t.text2 }}>
-          <X size={13} strokeWidth={2.4} aria-hidden />
-        </button>
-      )}
+      {value && <ClearSearch onClear={() => onChange('')} />}
     </label>
   );
 }

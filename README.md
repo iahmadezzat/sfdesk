@@ -91,7 +91,7 @@ Shortcuts are shown for macOS. On Windows, use Ctrl for ⌘, Alt for ⌥ and Ent
 
 - **Every org in one list**, grouped into Production, Developer orgs, Sandboxes and Scratch orgs. Each shows whether it's connected, needs sign-in, expires soon, expired, can't be reached or hasn't been used in a while.
 - **Group by org** to see each production org with its sandboxes and the scratch orgs it made as a Dev Hub. sfDesk matches them by My Domain, by username and by the production org's own list of sandboxes, and you can move a connection to another family in its details.
-- **Just start typing** on the page to find a connection by its alias or username, with no need to click the search box first. Esc clears the search.
+- **Just start typing** on the page to find a connection by its alias or username, with no need to click the search box first. Esc or the ✕ in the box clears the search.
 - **Add a connection** with the **+** button. You sign in on Salesforce's own page in your browser, so your password never touches sfDesk.
 - **Open an org**, its Setup or a private window with one click. Rename, sign out of several orgs at once, and clear out expired scratch orgs.
 - **Copy a login link** to open an org in another browser or profile: it's in the right-click menu, in the connection's details and in ⌘K. The link signs in as you and works once, so make a new one each time and share it with care. (Versions of the Salesforce CLI from before one-time links make one that works until its session ends.)
