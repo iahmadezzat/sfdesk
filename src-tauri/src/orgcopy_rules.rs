@@ -325,7 +325,8 @@ pub enum Emails {
     #[default]
     Keep,
     /// ".invalid" goes on the end, as Salesforce does to a sandbox's users, so
-    /// nothing in the target can write to a real person.
+    /// mail to that address can't arrive. Only email fields: addresses in text
+    /// stay, and so do the target's deliverability, automation and integrations.
     Off,
     /// Takes that ".invalid" off again, for records on their way to production.
     On,

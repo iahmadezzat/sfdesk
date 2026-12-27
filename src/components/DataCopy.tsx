@@ -306,14 +306,14 @@ function Setup({
             <Switch
               on={prefs.copyEmailsOff}
               onClick={() => save({ copyEmailsOff: !prefs.copyEmailsOff })}
-              title="Switch off email addresses"
-              hint={`Puts “.invalid” after each one, so nothing in ${to.name} can write to a real person.`}
+              title="Add “.invalid” to email addresses"
+              hint={`Mail to those addresses can’t arrive. Only email fields change: other personal data is copied as it is, and automation and integrations in ${to.name} can still send.`}
             />
           )}
         </div>
         <Hint>
           Users, queues and record types are never copied: lookups to them point at {to.name}’s own. Files and attachments aren’t copied yet.
-          {to.kind !== 'sandbox' && from.kind === 'sandbox' ? ` Email addresses a copy switched off with “.invalid” work again in ${to.name}.` : ''}
+          {to.kind !== 'sandbox' && from.kind === 'sandbox' ? ` The “.invalid” an earlier copy put after email addresses comes off again in ${to.name}.` : ''}
         </Hint>
       </Step>
 
@@ -704,10 +704,10 @@ function ConfirmDialog({ s, choices, onClose, onStarted }: { s: CopyStatus; choi
               Updates {recordsText(totals.update)} already there with the values from {s.fromName}, replacing edits made in {s.toName}.
             </li>
           )}
-          {s.emailsOff && <li style={item}>Puts “.invalid” after email addresses, so they can’t reach anyone.</li>}
+          {s.emailsOff && <li style={item}>Puts “.invalid” after the addresses in email fields. Other personal data is copied as it is.</li>}
         </ul>
         <Hint>
-          Triggers, flows and validation rules run in {s.toName} as usual, and may send emails or change other records. Records Salesforce refuses are listed afterwards.
+          Triggers, flows and validation rules run in {s.toName} as usual, and may send emails, call other systems or change other records. Records Salesforce refuses are listed afterwards.
         </Hint>
         {prod && (
           <Note tone="amber">

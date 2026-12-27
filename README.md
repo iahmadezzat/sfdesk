@@ -125,7 +125,8 @@ Don't use scratch orgs much? Hide pools in Settings → General.
   - **A check comes first, only reading.** It shows how many records are new, how many are there already, which ones differ and in which fields, and which lookups would stay blank.
   - **Records already there aren't added twice.** sfDesk finds them by their Id (a sandbox keeps the Ids it was copied with), by a unique field or an external ID that only one record has, or because an earlier copy made them. They're updated only if you tick **Update**.
   - **Lookups point at the right record.** Parents go in first and records that point to each other are joined up at the end. A parent you didn't pick comes along when the other org doesn't have it, or its lookup stays blank if you prefer.
-  - **Users, queues and record types are never copied**: records use the ones the other org has. Email addresses going to a sandbox get `.invalid` after them unless you turn that off, so nothing there writes to a real person.
+  - **Users, queues and record types are never copied**: records use the ones the other org has.
+  - **Email addresses going to a sandbox get `.invalid` after them**, so mail to them can't arrive. You can turn that off. It covers email fields only: names, phone numbers and other personal data are copied as they are, and sfDesk doesn't change the sandbox's email deliverability, automation or integrations, which can still send.
   - A copy takes up to 50,000 records, and files and attachments aren't copied yet. Production asks first. Each copy saves a log in Downloads: a CSV per object with every record's Id in both orgs and what happened.
 - **Open any record** by clicking its Id: every field in a side panel, with lookups you can follow. **Edit** shows exactly what will change, and in which org, before it saves.
 
