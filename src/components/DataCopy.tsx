@@ -306,7 +306,7 @@ function Setup({
             <Switch
               on={prefs.copyEmailsOff}
               onClick={() => save({ copyEmailsOff: !prefs.copyEmailsOff })}
-              title="Add “.invalid” to email addresses"
+              title="Add “.invalid” to copied email addresses"
               hint={`Mail to those addresses can’t arrive. Only email fields change: other personal data is copied as it is, and automation and integrations in ${to.name} can still send.`}
             />
           )}
@@ -704,7 +704,7 @@ function ConfirmDialog({ s, choices, onClose, onStarted }: { s: CopyStatus; choi
               Updates {recordsText(totals.update)} already there with the values from {s.fromName}, replacing edits made in {s.toName}.
             </li>
           )}
-          {s.emailsOff && <li style={item}>Puts “.invalid” after the addresses in email fields. Other personal data is copied as it is.</li>}
+          {s.emailsOff && <li style={item}>Puts “.invalid” after the addresses it writes in email fields. Addresses {s.toName} already has stay as they are, and other personal data is copied unmasked.</li>}
         </ul>
         <Hint>
           Triggers, flows and validation rules run in {s.toName} as usual, and may send emails, call other systems or change other records. Records Salesforce refuses are listed afterwards.
