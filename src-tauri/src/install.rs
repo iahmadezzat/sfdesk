@@ -23,8 +23,10 @@ fn unsupported() -> SfError {
 }
 
 /// Where the installer goes: a fresh temp folder, or for the Microsoft Store copy
-/// one in Downloads. Windows keeps a Store app's writes to AppData (Temp included)
-/// inside the package, where the installer's elevated process may not see them.
+/// one in Downloads. Windows keeps a Store app's writes to AppData inside the
+/// package, where the installer's elevated process may not see them. Temp came
+/// out shared on the Windows CI runner (2026-12-28), but Downloads is outside
+/// AppData on every Windows version the Store copy supports.
 fn download_dir(from_store: bool, temp: &Path, profile: Option<&Path>) -> PathBuf {
     let name = format!("sfdesk-install-{}", std::process::id());
     match profile {
