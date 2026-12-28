@@ -170,6 +170,39 @@ jobs:
           if (-not $p) { throw 'sfDesk is not running 20 seconds after starting it' }
           Write-Output "Running from $($p[0].Path)"
           $p | Stop-Process -Force
+      # Writes a file to each folder from inside the package and looks for it
+      # from outside. The Store copy counts on the home folder (sf's sign-ins)
+      # and Downloads (the CLI installer) being shared, with AppData kept inside.
+      # Report-only until it has run on a few releases.
+      - name: Check which writes Windows keeps inside the package
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $pkg = Get-AppxPackage -Name AhmadEzzat.sfDesk
+          $id = [guid]::NewGuid().ToString('N')
+          New-Item -ItemType Directory -Force "$env:USERPROFILE\Downloads" | Out-Null
+          $targets = [ordered]@{
+            'Home folder (sf sign-ins)' = "$env:USERPROFILE\.sfdesk-vtest-$id"
+            'Downloads (CLI installer)' = "$env:USERPROFILE\Downloads\sfdesk-vtest-$id.txt"
+            'AppData\Local (sf plugins and updates)' = "$env:LOCALAPPDATA\sfdesk-vtest-$id.txt"
+            'Temp' = "$env:TEMP\sfdesk-vtest-$id.txt"
+          }
+          $inner = ($targets.Values | ForEach-Object { "Set-Content -LiteralPath '$_' -Value x" }) -join '; '
+          $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($inner))
+          Invoke-CommandInDesktopPackage -PackageFamilyName $pkg.PackageFamilyName -AppId sfDesk -Command 'powershell.exe' -Args "-NoProfile -NonInteractive -EncodedCommand $enc"
+          Start-Sleep -Seconds 15
+          $cache = Join-Path $env:LOCALAPPDATA "Packages\$($pkg.PackageFamilyName)\LocalCache"
+          $inside = @(Get-ChildItem -Recurse -Force -ErrorAction SilentlyContinue $cache | Where-Object Name -like "*sfdesk-vtest-$id*")
+          $inside | ForEach-Object { Write-Output "Inside the package: $($_.FullName)" }
+          $shared = @{}
+          foreach ($k in $targets.Keys) {
+            $shared[$k] = Test-Path -LiteralPath $targets[$k]
+            Write-Output ("{0}: {1}" -f $k, $(if ($shared[$k]) { 'shared' } else { 'kept inside the package' }))
+            if ($shared[$k]) { Remove-Item -LiteralPath $targets[$k] }
+          }
+          if (-not ($shared.Values -contains $true) -and $inside.Count -eq 0) { throw "The command didn't run inside the package, so nothing was checked" }
+          if (-not $shared['Home folder (sf sign-ins)']) { throw 'Writes to the home folder stay inside the package, so sf sign-ins would split from the terminal' }
+          if (-not $shared['Downloads (CLI installer)']) { throw 'Writes to Downloads stay inside the package, so the CLI installer may not start' }
       - name: Remove it
         if: always()
         shell: pwsh

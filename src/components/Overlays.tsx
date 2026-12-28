@@ -512,12 +512,13 @@ const rgbaOf = (rgb: string, alpha: number) => `rgba(${rgb},${alpha})`;
 export function UpdatesPopover() {
   const { s, act } = useStore();
   const { t, mac } = useUi();
+  const copy = useCopy();
   if (s.pop !== 'upd') return null;
   const showCmds = s.settings.showCommands;
   const app = s.appUpd;
   const cli = s.cliUpd;
 
-  type Row = { key: string; title: string; icon: ReactNode; iconBg?: string; detail: string; spin?: boolean; ok?: boolean; btn?: string; act?: () => void; bar?: number | null | 'indet'; cmd?: string; err?: boolean; more?: string };
+  type Row = { key: string; title: string; icon: ReactNode; iconBg?: string; detail: string; spin?: boolean; ok?: boolean; btn?: string; act?: () => void; bar?: number | null | 'indet'; cmd?: string; cmdAlways?: boolean; err?: boolean; more?: string };
   const appRow: Row = { key: 'app', title: 'sfDesk', icon: <AppIcon size={30} />, detail: '' };
   if (app.state === 'checking' || app.state === 'idle') Object.assign(appRow, { detail: 'Checking…', spin: true });
   else if (app.state === 'available') Object.assign(appRow, { detail: `Version ${app.version} is available · you have ${s.appVersion}`, btn: 'Update', act: () => act.runAppUpdate() });
@@ -531,6 +532,10 @@ export function UpdatesPopover() {
   const cliCmd = s.cli?.npmInstall ? 'npm install --global @salesforce/cli@latest' : 'sf update stable';
   const cliRow: Row = { key: 'cli', title: 'Salesforce CLI', icon: <SquareTerminal size={16} strokeWidth={2} />, iconBg: t.accent, detail: '' };
   if (cli.state === 'checking' || cli.state === 'idle') Object.assign(cliRow, { detail: 'Checking…', spin: true, cmd: 'sf version --json' });
+  else if (cli.state === 'available' && s.fromStore)
+    // The Store copy's own writes to AppData stay inside the package, so an update run from
+    // here would reach only sfDesk. In a terminal it updates the CLI everyone uses.
+    Object.assign(cliRow, { detail: `Version ${cli.latest} is available · you have ${s.cli?.version}. Run this in a terminal to update:`, btn: 'Copy', act: () => copy(cliCmd, 'the update command'), cmd: cliCmd, cmdAlways: true });
   else if (cli.state === 'available') Object.assign(cliRow, { detail: `Version ${cli.latest} is available · you have ${s.cli?.version}`, btn: 'Update', act: () => act.runCliUpdate(), cmd: cliCmd });
   else if (cli.state === 'updating') Object.assign(cliRow, { detail: `Updating to ${cli.latest}, about a minute…`, bar: 'indet', cmd: cliCmd });
   else if (cli.state === 'error') Object.assign(cliRow, { detail: cli.failed === 'check' ? (cli.error ?? "Couldn't check for a new version.") : `Couldn't update: ${cli.error}`, btn: 'Try again', act: () => act.checkUpdates(), err: true, more: cli.detail, cmd: cli.failed === 'check' ? undefined : cliCmd });
@@ -575,7 +580,7 @@ export function UpdatesPopover() {
               )}
             </div>
           )}
-          {showCmds && r.cmd && (
+          {(showCmds || r.cmdAlways) && r.cmd && (
             <code style={{ padding: '5px 8px', borderRadius: 6, background: t.codeBg, fontFamily: t.mono, fontSize: 11.5, color: t.text2, overflowWrap: 'anywhere' }}>{r.cmd}</code>
           )}
         </div>

@@ -46,7 +46,7 @@ import { useLinkedProject, useStore } from '../state/store';
 import { useUi } from '../theme/theme';
 import { EngineOptionsDialog, RulesDialog } from './AnalyzerDialogs';
 import { EmptyIcon, ResultsPanel, useWidth, type Finished, type LeftOut } from './AnalyzerResults';
-import { ErrorAlert, RunButton, useHeaderPad, useRemembered } from './Page';
+import { ErrorAlert, RunButton, useCopy, useHeaderPad, useRemembered } from './Page';
 import { Badge, Tabs } from './Panels';
 import { IconButton, PrimaryButton, SecondaryButton, Spinner, Switch, fieldStyle } from './ui';
 
@@ -334,7 +334,7 @@ export function AnalyzerView({ visible }: { visible: boolean }) {
       </Centered>
     );
   } else if (!tools.plugin) {
-    body = <InstallCard installing={installing} error={installError} onInstall={install} />;
+    body = <InstallCard installing={installing} error={installError} onInstall={install} fromStore={s.fromStore} onRecheck={checkTools} />;
   } else if (!project || choosing) {
     body = (
       <ProjectPicker
@@ -464,8 +464,10 @@ function DropOverlay() {
 // Before a project: installing the plugin, choosing the project
 // ---------------------------------------------------------------------------
 
-function InstallCard({ installing, error, onInstall }: { installing: boolean; error: unknown; onInstall: () => void }) {
+function InstallCard({ installing, error, onInstall, fromStore, onRecheck }: { installing: boolean; error: unknown; onInstall: () => void; fromStore: boolean; onRecheck: () => void }) {
   const { t } = useUi();
+  const copy = useCopy();
+  const line = `sf plugins install ${PLUGIN}`;
   return (
     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 12, padding: '40px 18px', textAlign: 'center', borderTop: `1px solid ${t.divider}` }}>
       <EmptyIcon>
@@ -473,7 +475,8 @@ function InstallCard({ installing, error, onInstall }: { installing: boolean; er
       </EmptyIcon>
       <strong style={{ fontSize: 16 }}>Install Code Analyzer</strong>
       <span style={{ maxWidth: 460, fontSize: 13, lineHeight: 1.5, color: t.text2 }}>
-        Code Analyzer is Salesforce’s plugin for the sf CLI that checks your code with PMD, ESLint, RetireJS, Flow Scanner and more. sfDesk installs it for you, and uses it from then on.
+        Code Analyzer is Salesforce’s plugin for the sf CLI that checks your code with PMD, ESLint, RetireJS, Flow Scanner and more.{' '}
+        {fromStore ? 'Install it once from a terminal, and sfDesk uses it from then on.' : 'sfDesk installs it for you, and uses it from then on.'}
       </span>
       <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 6, maxWidth: 460 }}>
         {ENGINES.map((e) => (
@@ -482,10 +485,22 @@ function InstallCard({ installing, error, onInstall }: { installing: boolean; er
           </Badge>
         ))}
       </div>
-      <PrimaryButton onClick={onInstall} disabled={installing} style={{ marginTop: 4 }}>
-        {installing && <Spinner size={13} color="#ffffff" />}
-        {installing ? 'Installing… this takes a minute or two' : 'Install Code Analyzer'}
-      </PrimaryButton>
+      {fromStore ? (
+        // The Store copy's own writes to AppData stay inside the package, so a plugin it
+        // installed would be missing in the terminal. Installed there, both see it.
+        <>
+          <code style={{ maxWidth: '100%', padding: '6px 10px', borderRadius: 6, background: t.codeBg, fontFamily: t.mono, fontSize: 12, overflowWrap: 'anywhere' }}>{line}</code>
+          <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 8 }}>
+            <PrimaryButton onClick={() => copy(line, 'the install command')}>Copy command</PrimaryButton>
+            <SecondaryButton onClick={onRecheck}>I've installed it</SecondaryButton>
+          </div>
+        </>
+      ) : (
+        <PrimaryButton onClick={onInstall} disabled={installing} style={{ marginTop: 4 }}>
+          {installing && <Spinner size={13} color="#ffffff" />}
+          {installing ? 'Installing… this takes a minute or two' : 'Install Code Analyzer'}
+        </PrimaryButton>
+      )}
       {error !== null && (
         <div style={{ width: 'min(520px, 100%)', textAlign: 'left' }}>
           <ErrorAlert>{errorText(error)}</ErrorAlert>

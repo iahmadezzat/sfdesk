@@ -22,10 +22,26 @@ fn unsupported() -> SfError {
     SfError::Invalid("There is no Salesforce installer for this system. Install the CLI with npm: npm install -g @salesforce/cli".into())
 }
 
-/// Downloads the installer into a fresh temp folder. Blocking; run off the main thread.
+/// Where the installer goes: a fresh temp folder, or for the Microsoft Store copy
+/// one in Downloads. Windows keeps a Store app's writes to AppData (Temp included)
+/// inside the package, where the installer's elevated process may not see them.
+fn download_dir(from_store: bool, temp: &Path, profile: Option<&Path>) -> PathBuf {
+    let name = format!("sfdesk-install-{}", std::process::id());
+    match profile {
+        Some(home) if from_store => home.join("Downloads").join(name),
+        _ => temp.join(name),
+    }
+}
+
+/// Downloads the installer into a fresh folder. Blocking; run off the main thread.
 pub fn download() -> Result<PathBuf, SfError> {
     let file = installer_file().ok_or_else(unsupported)?;
-    let dir = std::env::temp_dir().join(format!("sfdesk-install-{}", std::process::id()));
+    let profile = std::env::var_os("USERPROFILE").map(PathBuf::from);
+    let dir = download_dir(
+        crate::store::app_from_store(),
+        &std::env::temp_dir(),
+        profile.as_deref(),
+    );
     std::fs::create_dir_all(&dir)?;
     let dest = dir.join(file);
     let mut resp = crate::net::agent(None)
@@ -195,6 +211,16 @@ pub fn run(path: &Path) -> Result<(), SfError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_store_copy_downloads_outside_appdata() {
+        let temp = Path::new(r"C:\Users\a\AppData\Local\Temp");
+        let home = Path::new(r"C:\Users\a");
+        let store = download_dir(true, temp, Some(home));
+        assert!(store.starts_with(home.join("Downloads")), "{store:?}");
+        assert!(download_dir(false, temp, Some(home)).starts_with(temp));
+        assert!(download_dir(true, temp, None).starts_with(temp));
+    }
 
     /// Runs on the macOS and Windows CI machines: a file that isn't a signed
     /// Salesforce installer must never be opened.

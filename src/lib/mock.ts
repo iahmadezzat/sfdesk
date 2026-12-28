@@ -294,7 +294,8 @@ export function mockBackend(): Backend {
 
   return {
     native: false,
-    appFromStore: false,
+    // ?store=1: the Microsoft Store copy.
+    appFromStore: p.get('store') === '1',
     appVersion: async () => appVersion,
     async appCheckUpdate() {
       await wait(700);

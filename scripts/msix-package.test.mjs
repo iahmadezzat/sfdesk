@@ -18,13 +18,14 @@ describe('msix-package', () => {
     expect(() => manifest({ version: '1.2.3', arch: 'x86' })).toThrow(/architecture/);
   });
 
-  it('runs the app as a full-trust desktop app that shares AppData with the CLI', () => {
+  it('runs the app as a full-trust desktop app with no other restricted capability', () => {
     const text = manifest({ version: '1.2.3', arch: 'x64' });
     expect(text).toContain('Executable="sfDesk.exe" EntryPoint="Windows.FullTrustApplication"');
     expect(text).toContain('<rescap:Capability Name="runFullTrust" />');
-    // Without this capability the two virtualization switches are rejected.
-    expect(text).toContain('<rescap:Capability Name="unvirtualizedResources" />');
-    expect(text).toContain('<desktop6:FileSystemWriteVirtualization>disabled</desktop6:FileSystemWriteVirtualization>');
+    // Microsoft turned down unvirtualizedResources (2026-12-28), and the
+    // virtualization switches need it.
+    expect([...text.matchAll(/<rescap:Capability Name="(\w+)"/g)].map((m) => m[1])).toEqual(['runFullTrust']);
+    expect(text).not.toContain('Virtualization');
     expect(text).toContain(`MinVersion="${MIN_WINDOWS}"`);
   });
 
