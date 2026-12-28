@@ -842,7 +842,7 @@ pub async fn user_open(
     let path = open_path(&page, &user, org_id.as_deref())?;
     let mut a = args(&["org", "open", "--target-org", &t, "--path", &path]);
     if private {
-        a.push("--private".into());
+        return crate::private_window::open(&s, a).await;
     }
     a.push("--json".into());
     s.run(&a, QUICK).await

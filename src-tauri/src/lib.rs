@@ -24,6 +24,7 @@ mod orgcopy_rules;
 mod orginfo;
 mod packages;
 mod pools;
+mod private_window;
 mod records;
 mod relaunch;
 mod restore;

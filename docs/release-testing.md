@@ -127,6 +127,10 @@ Needs two published releases, N and N+1.
   on Home); paste it again and it doesn't. The link isn't in Windows' clipboard
   history (Win+V), and can't be pasted on an iPhone next to the Mac. With Show sf commands on, the bar shows the command, never
   the link.
+- [ ] Open in a private window, from a connection's right-click menu and its
+  details, with Chrome and then Microsoft Edge as the default browser, on macOS
+  and Windows, with the browser already open and closed: it opens in an
+  Incognito or InPrivate window each time.
 - [ ] Add a connection, press Cancel while it waits for the browser, then add it
       again right away: the second sign-in starts (port 1717 was freed). With a
       `sf org login web` left waiting in Terminal, Add a connection says so and
