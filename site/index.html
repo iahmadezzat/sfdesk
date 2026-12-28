@@ -205,6 +205,8 @@ p { margin: 0; }
 .dl-card .brew code { color: var(--text); }
 .dl-card .brew code::before { color: var(--muted); }
 .dl-card .copy { color: var(--text); background: var(--accent-soft); }
+.store-badge { display: inline-block; margin-top: 22px; }
+.store-badge img { display: block; }
 .dl-meta { margin-top: 28px; color: var(--muted); font-size: .98rem; }
 @media (max-width: 900px) { .downloads { grid-template-columns: minmax(0, 1fr); } }
 
@@ -252,7 +254,7 @@ footer .legal { grid-column: 1 / -1; font-size: .85rem; color: rgba(255, 255, 25
     <p class="lead">sfDesk gives every everyday <code style="background:rgba(255,255,255,.12);color:#fff">sf</code> job a page with buttons: your orgs, SOQL queries, data loads, Apex, debug logs, jobs, deployments, Code Analyzer, packages, sandboxes, users and backups. No commands to remember.</p>
     <div class="cta">
       <a class="btn btn-primary" id="get-mac" href="{{dl_mac_arm}}"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>Download for Mac</a>
-      <a class="btn btn-secondary" id="get-win" href="{{dl_win_x64}}"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>Download for Windows</a>
+      <a class="btn btn-secondary" id="get-win" href="https://apps.microsoft.com/detail/9NH1W0H6HVBZ"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>Get it for Windows</a>
     </div>
     <p class="cta-note">Version {{version}}, released {{released}}. <a href="#download">Intel Macs, Windows on ARM and other downloads</a></p>
     <div class="brew"><code>brew install --cask iahmadezzat/tap/sfdesk</code><button class="copy" type="button" data-copy="brew install --cask iahmadezzat/tap/sfdesk">Copy</button></div>
@@ -488,13 +490,16 @@ footer .legal { grid-column: 1 / -1; font-size: .85rem; color: rgba(255, 255, 25
       </div>
       <div class="card dl-card">
         <h3>Windows</h3>
-        <p class="sub">Windows 10 or 11.</p>
+        <p class="sub">Windows 10 or 11, x64 or ARM.</p>
+        <a class="store-badge" href="https://apps.microsoft.com/detail/9NH1W0H6HVBZ"><img src="https://get.microsoft.com/images/en-us%20dark.svg" width="200" height="55" alt="Get it from Microsoft"></a>
+        <p class="note">The easiest way: Microsoft signs the Store copy, so it installs without a warning, and the Store keeps it up to date.</p>
+        <p class="note">Or download an installer:</p>
         <ul class="dl-list">
           <li><a href="{{dl_win_x64}}"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>Windows x64<small>Installer, .exe</small></a></li>
           <li><a href="{{dl_win_msi}}"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>Windows x64, MSI<small>For managed installs, .msi</small></a></li>
           <li><a href="{{dl_win_arm}}"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>Windows on ARM<small>Installer, .exe</small></a></li>
         </ul>
-        <p class="note">The Windows installers aren't code-signed yet, so the first time Windows may show a SmartScreen notice: choose <strong>More info</strong>, then <strong>Run anyway</strong>. <a href="https://github.com/iahmadezzat/sfdesk#code-signing-policy">Code signing policy</a></p>
+        <p class="note">These installers aren't code-signed yet, so the first time Windows may show a SmartScreen notice: choose <strong>More info</strong>, then <strong>Run anyway</strong>. <a href="https://github.com/iahmadezzat/sfdesk#code-signing-policy">Code signing policy</a></p>
       </div>
     </div>
     <p class="dl-meta">sfDesk needs the Salesforce CLI (<code>sf</code>). If it isn't installed, sfDesk offers to install it with Salesforce's official installer. Older versions are on the <a href="https://github.com/iahmadezzat/sfdesk/releases">releases page</a>.</p>

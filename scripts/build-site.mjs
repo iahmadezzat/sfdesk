@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 export const SITE_URL = 'https://iahmadezzat.github.io/sfdesk/';
 const REPO_URL = 'https://github.com/iahmadezzat/sfdesk';
+const STORE_URL = 'https://apps.microsoft.com/detail/9NH1W0H6HVBZ';
 // The tour video in site/: update these when demo.mp4 is recorded again.
 const VIDEO_DATE = '2026-12-07';
 const VIDEO_DURATION = 'PT1M27S';
@@ -126,7 +127,7 @@ export function structuredData(values, faq) {
       duration: VIDEO_DURATION,
     },
     author: { '@type': 'Person', name: 'Ahmad Ezzat', url: 'https://ahmadezzat.me' },
-    sameAs: [REPO_URL],
+    sameAs: [REPO_URL, STORE_URL],
     featureList: [
       'Manage Salesforce org connections: production, sandboxes, scratch orgs and Developer Edition',
       'Scratch org pools and expiry reminders',

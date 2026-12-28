@@ -52,15 +52,21 @@ https://github.com/user-attachments/assets/38d4e4f9-1e52-4e3f-93a6-b626cf09730b
 Not sure which Mac you have? Apple menu → About This Mac: "Apple M…" means Apple silicon.
 <!-- download:end -->
 
+On Windows, the easiest way is the **[Microsoft Store](https://apps.microsoft.com/detail/9NH1W0H6HVBZ)**. Microsoft signs the Store copy, so Windows installs it without a SmartScreen notice, and the Store keeps it up to date. It's the same app for x64 and ARM.
+
+<a href="https://apps.microsoft.com/detail/9NH1W0H6HVBZ"><img src="https://get.microsoft.com/images/en-us%20dark.svg" width="200" alt="Get it from Microsoft"></a>
+
 On a Mac you can also install it with [Homebrew](https://brew.sh):
 
 ```sh
 brew install --cask iahmadezzat/tap/sfdesk
 ```
 
-The Mac app is signed and notarized, so it opens without a warning. The Windows installers aren't code-signed yet, so the first time Windows may show a SmartScreen notice: choose **More info**, then **Run anyway**. See the [code signing policy](#code-signing-policy).
+The Mac app is signed and notarized, so it opens without a warning. The Windows installers above aren't code-signed yet, so the first time Windows may show a SmartScreen notice: choose **More info**, then **Run anyway**, or get sfDesk from the Microsoft Store instead. See the [code signing policy](#code-signing-policy).
 
-The app updates itself: it checks once a day, or whenever you press **Check for updates** in the About window (ⓘ in the sidebar) or ⌘K. That includes copies installed with Homebrew, so `brew upgrade` leaves sfDesk alone.
+The app updates itself: it checks once a day, or whenever you press **Check for updates** in the About window (ⓘ in the sidebar) or ⌘K. That includes copies installed with Homebrew, so `brew upgrade` leaves sfDesk alone. The Microsoft Store updates the Store copy itself.
+
+The Store copy works like the others, with one difference: to update the Salesforce CLI or install Code Analyzer, it shows the command to run in a terminal and a Copy button, instead of running it. Windows keeps a Store app's own changes to AppData apart from the rest of the system, so a CLI update made from inside it would reach only sfDesk. Your sign-ins aren't affected: they're shared with the terminal as usual.
 
 ## What it does
 
@@ -533,7 +539,7 @@ You don't have to. sfDesk checks for a new version once a day and shows a card i
 
 ### Why does Windows warn me when I install it?
 
-The Windows installers aren't code-signed yet, so the first time you open one, Microsoft Defender SmartScreen says "Windows protected your PC". Choose **More info**, then **Run anyway**. The notice means the file has no signature yet, not that anything was found in it. Download sfDesk only from its [releases page](https://github.com/iahmadezzat/sfdesk/releases) or website. The Mac app is signed and notarized, so it opens without a warning.
+The Windows installers on the releases page aren't code-signed yet, so the first time you open one, Microsoft Defender SmartScreen says "Windows protected your PC". Choose **More info**, then **Run anyway**. The notice means the file has no signature yet, not that anything was found in it. To skip it, install sfDesk from the [Microsoft Store](https://apps.microsoft.com/detail/9NH1W0H6HVBZ) instead: Microsoft signs the Store copy, so it installs without a warning. Download sfDesk only from the Microsoft Store, its [releases page](https://github.com/iahmadezzat/sfdesk/releases) or website. The Mac app is signed and notarized, so it opens without a warning.
 <!-- faq:end -->
 
 ## What's new
@@ -643,7 +649,7 @@ Releases are automatic:
 5. The Homebrew cask in [iahmadezzat/homebrew-tap](https://github.com/iahmadezzat/homebrew-tap) is rewritten for the new version, with the checksums of both Mac disk images.
 6. The [website](https://iahmadezzat.github.io/sfdesk/) is rebuilt with the new download links.
 7. The Winget workflow sends the new version to [winget](https://github.com/microsoft/winget-pkgs) as a pull request, with manifests from `scripts/winget-manifests.mjs`.
-8. The Microsoft Store workflow builds the Store package: one MSIX bundle for x64 and Arm64, from `scripts/msix-package.mjs`. It's kept as an artifact of the run (`sfDesk-<version>-microsoft-store`), to upload in Partner Center under sfDesk → Packages. The Store signs it and updates Store installs, so the Store copy doesn't use the app's own updater.
+8. The Microsoft Store workflow builds the Store package: one MSIX bundle for x64 and Arm64, from `scripts/msix-package.mjs`. It's kept as an artifact of the run (`sfDesk-<version>-microsoft-store`), to upload in Partner Center under sfDesk → Packages and submit for certification. Once Microsoft passes it, the Store signs it and updates Store installs, so the Store copy doesn't use the app's own updater.
 
 Once Windows signing is switched on, step 3 has one more part: the Windows installers go to SignPath in one signing request, and the release waits until a maintainer approves it there (up to five hours). See the [code signing policy](#code-signing-policy).
 
@@ -668,7 +674,7 @@ Under **Settings → Pages**, set **Source** to **GitHub Actions**, so the Websi
 
 **winget.** Fork [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs) to the maintainer's account, then add a `WINGET_TOKEN` secret: a classic personal access token from that account with only the `public_repo` scope (fine-grained tokens can't open pull requests to winget-pkgs). The Winget workflow runs after every release, and **Run workflow** on it sends the latest release straight away. Until both exist it only warns.
 
-**Microsoft Store.** sfDesk is reserved in Partner Center as Store ID `9NH1W0H6HVBZ`, and `scripts/msix-package.mjs` carries its package identity. Store package versions can't start with 0. Running the Microsoft Store workflow by hand packages the latest release again.
+**Microsoft Store.** sfDesk is [in the Microsoft Store](https://apps.microsoft.com/detail/9NH1W0H6HVBZ) as Store ID `9NH1W0H6HVBZ`, and `scripts/msix-package.mjs` carries its package identity. The package asks only for `runFullTrust`; Microsoft turned down `unvirtualizedResources`, so the Store copy leaves CLI updates and plugin installs to the terminal. Store package versions can't start with 0. Running the Microsoft Store workflow by hand packages the latest release again.
 
 **Windows signing with SignPath.** Once [SignPath Foundation](https://signpath.org) has accepted sfDesk and the SignPath project is set up with the GitHub.com trusted build system, the SignPath GitHub App and the artifact configuration in `.signpath/artifact-configuration.xml`:
 
@@ -686,7 +692,7 @@ Keep the updater private key safe: if it is lost, installed copies can no longer
 
 ## Code signing policy
 
-The macOS app is signed with an Apple Developer ID certificate and notarized by Apple. The Windows installers aren't code-signed yet. The release workflow is ready to sign them through [SignPath Foundation](https://signpath.org)'s free program for open-source projects, and sfDesk will apply again as it grows.
+The macOS app is signed with an Apple Developer ID certificate and notarized by Apple. The Microsoft Store copy is signed by Microsoft when the Store publishes it. The Windows installers on the releases page aren't code-signed yet. The release workflow is ready to sign them through [SignPath Foundation](https://signpath.org)'s free program for open-source projects, and sfDesk will apply again as it grows.
 
 - Committers and reviewers: [Ahmad Ezzat](https://github.com/iahmadezzat)
 - Approvers: [Ahmad Ezzat](https://github.com/iahmadezzat)

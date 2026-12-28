@@ -64,8 +64,10 @@ machine, for the first-run steps.
 - [ ] Microsoft Store: the **Microsoft Store package** job passed, including its
       test install. Once Partner Center has published the version, the Store
       copy installs from the Store without a SmartScreen notice, opens, and its
-      Updates popover says the Microsoft Store keeps it up to date. Sign-ins,
-      queries and a CLI update made from it show up in the terminal's `sf` too.
+      Updates popover says the Microsoft Store keeps it up to date. Sign-ins
+      and queries made from it show up in the terminal's `sf` too, and a CLI
+      update or Code Analyzer install shows the terminal command with Copy
+      instead of running it.
 - [ ] The release's **Update the Homebrew cask** job passed, and the tap's own
       check installed the new version on Apple silicon and Intel. On a Mac,
       `brew install --cask iahmadezzat/tap/sfdesk` installs it and
