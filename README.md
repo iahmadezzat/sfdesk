@@ -39,15 +39,15 @@ https://github.com/user-attachments/assets/38d4e4f9-1e52-4e3f-93a6-b626cf09730b
 ## Download
 
 <!-- download:start -->
-**[sfDesk v1.5.1](https://github.com/iahmadezzat/sfdesk/releases/tag/v1.5.1)**, released 2026-12-28
+**[sfDesk v1.5.2](https://github.com/iahmadezzat/sfdesk/releases/tag/v1.5.2)**, released 2026-12-28
 
 | Your computer | Download |
 | --- | --- |
-| macOS, Apple silicon | [sfDesk_1.5.1_aarch64.dmg](https://github.com/iahmadezzat/sfdesk/releases/download/v1.5.1/sfDesk_1.5.1_aarch64.dmg) |
-| macOS, Intel | [sfDesk_1.5.1_x64.dmg](https://github.com/iahmadezzat/sfdesk/releases/download/v1.5.1/sfDesk_1.5.1_x64.dmg) |
-| Windows, x64 | [sfDesk_1.5.1_x64-setup.exe](https://github.com/iahmadezzat/sfdesk/releases/download/v1.5.1/sfDesk_1.5.1_x64-setup.exe) |
-| Windows, x64 (MSI) | [sfDesk_1.5.1_x64_en-US.msi](https://github.com/iahmadezzat/sfdesk/releases/download/v1.5.1/sfDesk_1.5.1_x64_en-US.msi) |
-| Windows, ARM | [sfDesk_1.5.1_arm64-setup.exe](https://github.com/iahmadezzat/sfdesk/releases/download/v1.5.1/sfDesk_1.5.1_arm64-setup.exe) |
+| macOS, Apple silicon | [sfDesk_1.5.2_aarch64.dmg](https://github.com/iahmadezzat/sfdesk/releases/download/v1.5.2/sfDesk_1.5.2_aarch64.dmg) |
+| macOS, Intel | [sfDesk_1.5.2_x64.dmg](https://github.com/iahmadezzat/sfdesk/releases/download/v1.5.2/sfDesk_1.5.2_x64.dmg) |
+| Windows, x64 | [sfDesk_1.5.2_x64-setup.exe](https://github.com/iahmadezzat/sfdesk/releases/download/v1.5.2/sfDesk_1.5.2_x64-setup.exe) |
+| Windows, x64 (MSI) | [sfDesk_1.5.2_x64_en-US.msi](https://github.com/iahmadezzat/sfdesk/releases/download/v1.5.2/sfDesk_1.5.2_x64_en-US.msi) |
+| Windows, ARM | [sfDesk_1.5.2_arm64-setup.exe](https://github.com/iahmadezzat/sfdesk/releases/download/v1.5.2/sfDesk_1.5.2_arm64-setup.exe) |
 
 Not sure which Mac you have? Apple menu → About This Mac: "Apple M…" means Apple silicon.
 <!-- download:end -->
@@ -539,12 +539,11 @@ The Windows installers aren't code-signed yet, so the first time you open one, M
 ## What's new
 
 <!-- whats-new:start -->
-**v1.5.1**
+**v1.5.2**
 
 #### Bug Fixes
 
-* open private windows in Microsoft Edge on a Mac ([#80](https://github.com/iahmadezzat/sfdesk/issues/80)) ([442e6dc](https://github.com/iahmadezzat/sfdesk/commit/442e6dc7b0fac3e4578878a3d6b40ffb17b64d33))
-* say what .invalid does and doesn't do when copying to a sandbox ([#78](https://github.com/iahmadezzat/sfdesk/issues/78)) ([a0a3b0c](https://github.com/iahmadezzat/sfdesk/commit/a0a3b0c932e589e7554f2aea2e9801915c33db31))
+* drop the unvirtualizedResources capability from the Store package ([#83](https://github.com/iahmadezzat/sfdesk/issues/83)) ([a5e3a73](https://github.com/iahmadezzat/sfdesk/commit/a5e3a73ccf1a816ee725a718783065a6fee531a7))
 <!-- whats-new:end -->
 
 The full history is in [CHANGELOG.md](CHANGELOG.md) and on the [releases page](https://github.com/iahmadezzat/sfdesk/releases).
