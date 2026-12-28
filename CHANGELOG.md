@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.5.2](https://github.com/iahmadezzat/sfdesk/compare/v1.5.1...v1.5.2) (2026-12-28)
+
+
+### Bug Fixes
+
+* drop the unvirtualizedResources capability from the Store package ([#83](https://github.com/iahmadezzat/sfdesk/issues/83)) ([a5e3a73](https://github.com/iahmadezzat/sfdesk/commit/a5e3a73ccf1a816ee725a718783065a6fee531a7))
+
 ## [1.5.1](https://github.com/iahmadezzat/sfdesk/compare/v1.5.0...v1.5.1) (2026-12-28)
 
 
