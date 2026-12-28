@@ -34,7 +34,7 @@ sfDesk manages Salesforce sign-ins, so it is built to handle as little secret ma
 - **Exported sign-ins are locked with your password.** Including sign-ins in an export is a choice you make each time. The Rust core reads each sign-in (the auth URL from `sf org display --verbose`) and seals the whole list, usernames included, with XChaCha20-Poly1305 under a key that Argon2id derives from your password (64 MiB, 3 passes). The password must be at least 12 characters and is never stored. A wrong password, or any change to the file, makes it refuse to open.
 - **The window never sees a sign-in**, on export or import. An unlocked file stays in the Rust core until the Import dialog closes. Each sign-in reaches `sf org login sfdx-url` in a temporary file only your user account can read, deleted as soon as `sf` is done, and never as a command-line argument.
 - **The CLI installer is verified** before it runs: on macOS its package signature must be valid and from Salesforce; on Windows its Authenticode signature must be valid and from Salesforce.
-- **Updates are signed.** sfDesk only installs an update whose signature matches the public key built into the app.
+- **Updates are signed.** sfDesk only installs an update whose signature matches the public key built into the app. The Microsoft Store copy doesn't use this updater: the Store signs it and installs its updates.
 - **A strict content security policy** keeps the window from loading or sending anything outside the app.
 
 ## Supported versions
