@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.5.1](https://github.com/iahmadezzat/sfdesk/compare/v1.5.0...v1.5.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* open private windows in Microsoft Edge on a Mac ([#80](https://github.com/iahmadezzat/sfdesk/issues/80)) ([442e6dc](https://github.com/iahmadezzat/sfdesk/commit/442e6dc7b0fac3e4578878a3d6b40ffb17b64d33))
+* say what .invalid does and doesn't do when copying to a sandbox ([#78](https://github.com/iahmadezzat/sfdesk/issues/78)) ([a0a3b0c](https://github.com/iahmadezzat/sfdesk/commit/a0a3b0c932e589e7554f2aea2e9801915c33db31))
+
 ## [1.5.0](https://github.com/iahmadezzat/sfdesk/compare/v1.4.0...v1.5.0) (2026-12-26)
 
 
