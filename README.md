@@ -39,15 +39,15 @@ https://github.com/user-attachments/assets/38d4e4f9-1e52-4e3f-93a6-b626cf09730b
 ## Download
 
 <!-- download:start -->
-**[sfDesk v1.5.0](https://github.com/iahmadezzat/sfdesk/releases/tag/v1.5.0)**, released 2026-12-27
+**[sfDesk v1.5.1](https://github.com/iahmadezzat/sfdesk/releases/tag/v1.5.1)**, released 2026-12-28
 
 | Your computer | Download |
 | --- | --- |
-| macOS, Apple silicon | [sfDesk_1.5.0_aarch64.dmg](https://github.com/iahmadezzat/sfdesk/releases/download/v1.5.0/sfDesk_1.5.0_aarch64.dmg) |
-| macOS, Intel | [sfDesk_1.5.0_x64.dmg](https://github.com/iahmadezzat/sfdesk/releases/download/v1.5.0/sfDesk_1.5.0_x64.dmg) |
-| Windows, x64 | [sfDesk_1.5.0_x64-setup.exe](https://github.com/iahmadezzat/sfdesk/releases/download/v1.5.0/sfDesk_1.5.0_x64-setup.exe) |
-| Windows, x64 (MSI) | [sfDesk_1.5.0_x64_en-US.msi](https://github.com/iahmadezzat/sfdesk/releases/download/v1.5.0/sfDesk_1.5.0_x64_en-US.msi) |
-| Windows, ARM | [sfDesk_1.5.0_arm64-setup.exe](https://github.com/iahmadezzat/sfdesk/releases/download/v1.5.0/sfDesk_1.5.0_arm64-setup.exe) |
+| macOS, Apple silicon | [sfDesk_1.5.1_aarch64.dmg](https://github.com/iahmadezzat/sfdesk/releases/download/v1.5.1/sfDesk_1.5.1_aarch64.dmg) |
+| macOS, Intel | [sfDesk_1.5.1_x64.dmg](https://github.com/iahmadezzat/sfdesk/releases/download/v1.5.1/sfDesk_1.5.1_x64.dmg) |
+| Windows, x64 | [sfDesk_1.5.1_x64-setup.exe](https://github.com/iahmadezzat/sfdesk/releases/download/v1.5.1/sfDesk_1.5.1_x64-setup.exe) |
+| Windows, x64 (MSI) | [sfDesk_1.5.1_x64_en-US.msi](https://github.com/iahmadezzat/sfdesk/releases/download/v1.5.1/sfDesk_1.5.1_x64_en-US.msi) |
+| Windows, ARM | [sfDesk_1.5.1_arm64-setup.exe](https://github.com/iahmadezzat/sfdesk/releases/download/v1.5.1/sfDesk_1.5.1_arm64-setup.exe) |
 
 Not sure which Mac you have? Apple menu → About This Mac: "Apple M…" means Apple silicon.
 <!-- download:end -->
@@ -539,18 +539,12 @@ The Windows installers aren't code-signed yet, so the first time you open one, M
 ## What's new
 
 <!-- whats-new:start -->
-**v1.5.0**
-
-#### Features
-
-* add a clear button to the Connections search ([#76](https://github.com/iahmadezzat/sfdesk/issues/76)) ([22f9011](https://github.com/iahmadezzat/sfdesk/commit/22f901170b549c1899473d5d1852c28d7df4573b))
-* copy records between production and its sandboxes ([#73](https://github.com/iahmadezzat/sfdesk/issues/73)) ([c975fde](https://github.com/iahmadezzat/sfdesk/commit/c975fde0a98fba2529dff4247c0b95c69b7a09e1))
-* open a user's record in Salesforce from Users ([#75](https://github.com/iahmadezzat/sfdesk/issues/75)) ([79b2fa5](https://github.com/iahmadezzat/sfdesk/commit/79b2fa5fb806239dede52abae5e6adf74eb6b83f))
-
+**v1.5.1**
 
 #### Bug Fixes
 
-* refresh deployments, jobs and debug logs when you come back to them ([#77](https://github.com/iahmadezzat/sfdesk/issues/77)) ([e4ce79a](https://github.com/iahmadezzat/sfdesk/commit/e4ce79aee1d43c3c877e9fcfbe2dce3a3ceb9098))
+* open private windows in Microsoft Edge on a Mac ([#80](https://github.com/iahmadezzat/sfdesk/issues/80)) ([442e6dc](https://github.com/iahmadezzat/sfdesk/commit/442e6dc7b0fac3e4578878a3d6b40ffb17b64d33))
+* say what .invalid does and doesn't do when copying to a sandbox ([#78](https://github.com/iahmadezzat/sfdesk/issues/78)) ([a0a3b0c](https://github.com/iahmadezzat/sfdesk/commit/a0a3b0c932e589e7554f2aea2e9801915c33db31))
 <!-- whats-new:end -->
 
 The full history is in [CHANGELOG.md](CHANGELOG.md) and on the [releases page](https://github.com/iahmadezzat/sfdesk/releases).
