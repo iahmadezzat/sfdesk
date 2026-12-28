@@ -382,11 +382,11 @@ pub async fn org_open(
     if let Some(path) = open_path(&page, record.as_deref())? {
         a.extend(["--path".to_string(), path]);
     }
+    let s = get_sf(&state).await?;
     if private {
-        a.push("--private".into());
+        return crate::private_window::open(&s, a).await;
     }
     a.push("--json".into());
-    let s = get_sf(&state).await?;
     s.run(&a, QUICK).await
 }
 
@@ -424,7 +424,7 @@ fn link_args(target: &str, page: &str) -> R<Vec<String>> {
 /// versions of sf ask Salesforce for a link that works once (it carries an
 /// `otp`); older ones put the session itself in it (`sid`), which works until
 /// the session ends.
-fn login_link(json: Option<Value>) -> R<(String, Value)> {
+pub(crate) fn login_link(json: Option<Value>) -> R<(String, Value)> {
     let link = json
         .as_ref()
         .and_then(|v| v.pointer("/result/url"))
