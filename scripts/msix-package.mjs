@@ -18,10 +18,14 @@ export const STORE_ID = '9NH1W0H6HVBZ';
 export const ARCHES = ['x64', 'arm64'];
 
 /**
- * Write virtualization off (desktop6) needs Windows 10 2004. Off, because the
- * Salesforce CLI that sfDesk runs keeps its data, plugins and updates under
- * %LOCALAPPDATA%\sf and npm's global folder: redirected into the package, they
- * would split from the CLI the terminal uses.
+ * Windows keeps the package's writes to AppData inside the package (write
+ * virtualization). Microsoft turned down unvirtualizedResources, the capability
+ * that switches this off (certification, 2026-12-28), so it stays on. The CLI's
+ * sign-ins and settings live in %USERPROFILE%\.sf and .sfdx, outside AppData, so
+ * they stay shared with the terminal. Its plugins and updates live in
+ * %LOCALAPPDATA%\sf (npm's in %APPDATA%\npm): written from here they would reach
+ * only sfDesk, so the Store copy leaves CLI updates and plugin installs to the
+ * terminal (fromStore in src/state/store.tsx).
  */
 export const MIN_WINDOWS = '10.0.19041.0';
 export const MAX_TESTED = '10.0.26100.0';
@@ -55,15 +59,12 @@ export function manifest({ version, arch }) {
   xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
-  xmlns:desktop6="http://schemas.microsoft.com/appx/manifest/desktop/windows10/6"
-  IgnorableNamespaces="uap rescap desktop6">
+  IgnorableNamespaces="uap rescap">
   <Identity Name="${IDENTITY.name}" Publisher="${IDENTITY.publisher}" Version="${msixVersion(version)}" ProcessorArchitecture="${arch}" />
   <Properties>
     <DisplayName>${esc(conf.productName)}</DisplayName>
     <PublisherDisplayName>${esc(IDENTITY.publisherDisplayName)}</PublisherDisplayName>
     <Logo>Assets\\StoreLogo.png</Logo>
-    <desktop6:FileSystemWriteVirtualization>disabled</desktop6:FileSystemWriteVirtualization>
-    <desktop6:RegistryWriteVirtualization>disabled</desktop6:RegistryWriteVirtualization>
   </Properties>
   <Dependencies>
     <TargetDeviceFamily Name="Windows.Desktop" MinVersion="${MIN_WINDOWS}" MaxVersionTested="${MAX_TESTED}" />
@@ -85,7 +86,6 @@ export function manifest({ version, arch }) {
   </Applications>
   <Capabilities>
     <rescap:Capability Name="runFullTrust" />
-    <rescap:Capability Name="unvirtualizedResources" />
   </Capabilities>
 </Package>
 `;

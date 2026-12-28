@@ -119,6 +119,9 @@ export interface State {
   cli: CliInfo | null;
   settings: Settings;
   appVersion: string;
+  /** The Microsoft Store copy. Its writes to AppData stay inside the package, so it leaves
+   *  CLI updates and plugin installs to the terminal (see scripts/msix-package.mjs). */
+  fromStore: boolean;
   orgs: Org[];
   loaded: boolean;
   listError: string | null;
@@ -175,6 +178,7 @@ const initial: State = {
   cli: null,
   settings: DEFAULT_SETTINGS,
   appVersion: '',
+  fromStore: false,
   orgs: [],
   loaded: false,
   listError: null,
@@ -1641,7 +1645,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         be.current = await getBackend();
         setNative(be.current.native);
         const [settings, appVersion] = await Promise.all([b().settingsGet().catch(() => DEFAULT_SETTINGS), b().appVersion().catch(() => '')]);
-        set({ settings, appVersion, booted: true, firstRun: 'checking' });
+        // The Store updates its copy itself, so there is nothing to check (and the
+        // Updates popover shouldn't sit on "Checking…" when the CLI row opens it).
+        const fromStore = b().appFromStore;
+        set({ settings, appVersion, fromStore, ...(fromStore ? { appUpd: { state: 'store' as const } } : {}), booted: true, firstRun: 'checking' });
         b()
           .snippetsList()
           .then((snippets) => set({ snippets }))

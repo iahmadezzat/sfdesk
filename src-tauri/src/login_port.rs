@@ -15,6 +15,12 @@ pub const PORT: u16 = 1717;
 /// How long a sign-in that was just stopped gets to let go of the port.
 const SETTLE: Duration = Duration::from_secs(3);
 const LOOKUP: Duration = Duration::from_secs(10);
+/// Windows PowerShell starting cold and loading its networking module can pass
+/// 10 seconds on a busy machine: CI's Windows runner timed out on it twice
+/// (2026-12-17, 2026-12-28). A slow answer still lets sfDesk name what holds the
+/// port and stop an earlier sign-in, which a timeout doesn't.
+#[cfg(windows)]
+const POWERSHELL: Duration = Duration::from_secs(30);
 
 /// What listens on the port.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -256,7 +262,7 @@ pub(crate) async fn powershell(script: &str) -> Option<String> {
         &encoded,
     ]
     .map(String::from);
-    let out = exec(&program, &args, None, None, LOOKUP).await.ok()?;
+    let out = exec(&program, &args, None, None, POWERSHELL).await.ok()?;
     Some(out.stdout)
 }
 

@@ -170,6 +170,44 @@ jobs:
           if (-not $p) { throw 'sfDesk is not running 20 seconds after starting it' }
           Write-Output "Running from $($p[0].Path)"
           $p | Stop-Process -Force
+      # Writes a file to each folder from inside the package and looks for it
+      # from outside. The Store copy counts on the home folder (sf's sign-ins)
+      # and Downloads (the CLI installer) being shared, with AppData kept inside.
+      # Windows PowerShell: under pwsh 7, which loads the Appx module through a
+      # compatibility process, the command never started (2026-12-28).
+      # Report-only until it has run on a few releases.
+      - name: Check which writes Windows keeps inside the package
+        continue-on-error: true
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $pkg = Get-AppxPackage -Name AhmadEzzat.sfDesk
+          $id = [guid]::NewGuid().ToString('N')
+          New-Item -ItemType Directory -Force "$env:USERPROFILE\Downloads" | Out-Null
+          $targets = [ordered]@{
+            'Home folder (sf sign-ins)' = "$env:USERPROFILE\.sfdesk-vtest-$id"
+            'Downloads (CLI installer)' = "$env:USERPROFILE\Downloads\sfdesk-vtest-$id.txt"
+            'AppData\Local (sf plugins and updates)' = "$env:LOCALAPPDATA\sfdesk-vtest-$id.txt"
+            'Temp' = "$env:TEMP\sfdesk-vtest-$id.txt"
+          }
+          $inner = ($targets.Values | ForEach-Object { "Set-Content -LiteralPath '$_' -Value x" }) -join '; '
+          $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($inner))
+          $ps = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
+          Invoke-CommandInDesktopPackage -PackageFamilyName $pkg.PackageFamilyName -AppId sfDesk -Command $ps -Args "-NoProfile -NonInteractive -EncodedCommand $enc" -PreventBreakaway
+          Start-Sleep -Seconds 15
+          $cache = Join-Path $env:LOCALAPPDATA "Packages\$($pkg.PackageFamilyName)\LocalCache"
+          $inside = @(Get-ChildItem -Recurse -Force -ErrorAction SilentlyContinue $cache | Where-Object Name -like "*sfdesk-vtest-$id*")
+          $inside | ForEach-Object { Write-Output "Private copy: $($_.FullName)" }
+          $result = [ordered]@{}
+          foreach ($k in $targets.Keys) {
+            $name = Split-Path -Leaf $targets[$k]
+            $result[$k] = if (Test-Path -LiteralPath $targets[$k]) { 'shared' } elseif ($inside | Where-Object Name -eq $name) { 'kept inside the package' } else { 'not written' }
+            Write-Output ("{0}: {1}" -f $k, $result[$k])
+            if ($result[$k] -eq 'shared') { Remove-Item -LiteralPath $targets[$k] }
+          }
+          if (-not ($result.Values | Where-Object { $_ -ne 'not written' })) { throw "The command didn't run inside the package, so nothing was checked" }
+          if ($result['Home folder (sf sign-ins)'] -ne 'shared') { throw 'Writes to the home folder stay inside the package, so sf sign-ins would split from the terminal' }
+          if ($result['Downloads (CLI installer)'] -ne 'shared') { throw 'Writes to Downloads stay inside the package, so the CLI installer may not start' }
       - name: Remove it
         if: always()
         shell: pwsh
