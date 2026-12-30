@@ -17,6 +17,8 @@ export interface OpenedTerminal {
   folder: string | null;
   /** The folder asked for isn't there, so it started in the home folder. */
   missing: boolean;
+  /** The build of Windows, null elsewhere. */
+  windowsBuild: number | null;
 }
 
 /** What the core sends from an open terminal. */
@@ -27,7 +29,8 @@ export interface TerminalEvents {
 }
 
 export interface TerminalCalls {
-  terminalWrite(id: number, data: string): Promise<void>;
+  /** `raw` data is bytes, one in each character. */
+  terminalWrite(id: number, data: string, raw: boolean): Promise<void>;
   terminalResize(id: number, cols: number, rows: number): Promise<void>;
   terminalSeen(id: number, bytes: number): Promise<void>;
   terminalClose(id: number): Promise<void>;
@@ -45,7 +48,7 @@ export class TerminalLink {
   private id: number | null = null;
   private closed = false;
   private busy = false;
-  private typed = '';
+  private typed: { text: string; raw: boolean }[] = [];
   private size: [number, number] | null = null;
   private drawn = 0;
 
@@ -61,9 +64,11 @@ export class TerminalLink {
     void this.flush();
   }
 
-  type(text: string) {
+  type(text: string, raw = false) {
     if (this.closed || !text) return;
-    this.typed += text;
+    const last = this.typed.at(-1);
+    if (last?.raw === raw) last.text += text;
+    else this.typed.push({ text, raw });
     void this.flush();
   }
 
@@ -91,15 +96,14 @@ export class TerminalLink {
   private async flush() {
     if (this.busy || this.id === null) return;
     this.busy = true;
-    while (!this.closed && (this.size || this.typed)) {
+    while (!this.closed && (this.size || this.typed.length)) {
       if (this.size) {
         const [cols, rows] = this.size;
         this.size = null;
         await this.core.terminalResize(this.id, cols, rows).catch(() => {});
       } else {
-        const text = this.typed;
-        this.typed = '';
-        await this.core.terminalWrite(this.id, text).catch(() => {});
+        const { text, raw } = this.typed.shift()!;
+        await this.core.terminalWrite(this.id, text, raw).catch(() => {});
       }
     }
     this.busy = false;
@@ -171,11 +175,34 @@ export function shellHasKeys(target: unknown, mac: boolean): boolean {
 }
 
 /**
- * Pasted text without escape characters. A shell that marks pastes, so that a pasted
- * line break doesn't run anything, knows the end of one by an escape code. Text copied
- * from a web page could hold that code and then a command.
+ * Pasted text without control characters, except tabs and line breaks. A shell that marks
+ * pastes, so that a pasted line break doesn't run anything, knows the end of one by an
+ * escape code, and Ctrl+C ends one too. Text copied from a web page could hold either,
+ * and then a command.
  */
-export const cleanPaste = (text: string) => text.replace(/\x1b/g, '');
+export const cleanPaste = (text: string) => text.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, '');
+
+/** The open tabs and the one that shows, null when there are none. */
+export interface Tabs<T extends { id: number }> {
+  all: T[];
+  current: number | null;
+}
+
+export const openTab = <T extends { id: number }>(s: Tabs<T>, tab: T): Tabs<T> => ({ all: [...s.all, tab], current: tab.id });
+
+/** Without that tab. The one after it shows instead, or the one before when it was the last. */
+export function closeTab<T extends { id: number }>(s: Tabs<T>, id: number): Tabs<T> {
+  const i = s.all.findIndex((x) => x.id === id);
+  if (i < 0) return s;
+  const all = s.all.filter((x) => x.id !== id);
+  return { all, current: id === s.current ? (all[Math.min(i, all.length - 1)]?.id ?? null) : s.current };
+}
+
+/** The next tab or the one before, going round. */
+export function stepTab<T extends { id: number }>(s: Tabs<T>, by: 1 | -1): Tabs<T> {
+  const i = s.all.findIndex((x) => x.id === s.current);
+  return i < 0 ? s : { ...s, current: s.all[(i + by + s.all.length) % s.all.length].id };
+}
 
 /** What "Insert connection" types: the flag that makes an sf command run on `target`. */
 export const orgFlag = (target: string) => `--target-org ${shellArg(target)} `;

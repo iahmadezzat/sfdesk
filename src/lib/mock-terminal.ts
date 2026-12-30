@@ -114,7 +114,7 @@ export function mockTerminalCalls(home: string, windows: boolean): Pick<Backend,
       const sh: Shell = { on, folder: folder ?? home, line: '', stop: null, ended: false };
       open.set(id, sh);
       prompt(sh);
-      return { id, shell: windows ? 'PowerShell' : 'zsh', folder: sh.folder, missing: false };
+      return { id, shell: windows ? 'PowerShell' : 'zsh', folder: sh.folder, missing: false, windowsBuild: windows ? 26100 : null };
     },
     async terminalWrite(id, data) {
       const sh = open.get(id);
@@ -123,7 +123,8 @@ export function mockTerminalCalls(home: string, windows: boolean): Pick<Backend,
     },
     terminalResize: async () => {},
     terminalSeen: async () => {},
-    terminalBusy: async (id) => !!open.get(id)?.stop,
+    // The core can't see PowerShell's own commands, and here all of them are.
+    terminalBusy: async (id) => !windows && !!open.get(id)?.stop,
     async terminalClose(id) {
       const sh = open.get(id);
       open.delete(id);

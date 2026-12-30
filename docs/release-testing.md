@@ -341,11 +341,15 @@ Needs two published releases, N and N+1.
   Arabic look right. `git log`, `vim` or `top` fill the window and follow it
   when it's resized. Hold a key, paste a long text and print a big file:
   nothing is lost or out of order, and Ctrl+C stops it at once.
-  - macOS: ⌘T, ⌘W (closes the tab, not the window), ⇧⌘], ⌃Tab, ⌘C, ⌘V, ⌘←, ⌘→
+  - macOS: ⌘T, ⌘W (closes the tab, not the window, also right after closing
+    another tab with its ✕ and while sfDesk asks about a running command), ⇧⌘], ⌃Tab, ⌘C, ⌘V, ⌘←, ⌘→
     and ⌘⌫, and right-click has Copy and Paste. ⌘K, ⌘1 and ⌘R still work.
   - Windows: Ctrl+C copies a selection and otherwise stops the command. Ctrl+V,
     Ctrl+Shift+C, Ctrl+Shift+T and Ctrl+Shift+W work, Ctrl+R searches the
     history, and AltGr types @ and \. With PowerShell 7 installed that one opens.
+    Ctrl+Shift+R and Ctrl+F5 don't reload sfDesk. Closing a tab during
+    `Start-Sleep 100` asks first. Print long lines, then make the window narrower
+    and wider: none are doubled or misplaced (try Windows 10 too).
     In the Microsoft Store copy the page says to install things elsewhere.
   - Start `sf project deploy start` or `sleep 100`, visit another page and come
     back: it's still going. Closing its tab asks first. Quit sfDesk with a

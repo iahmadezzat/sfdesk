@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { codePalette } from './code-themes';
-import { TerminalLink, cleanPaste, loadTerminalPrefs, orgFlag, shellHasKeys, startFolders, tabName, terminalColors, terminalKey, type TerminalCalls } from './terminal';
+import { TerminalLink, cleanPaste, closeTab, loadTerminalPrefs, openTab, orgFlag, shellHasKeys, startFolders, stepTab, tabName, terminalColors, terminalKey, type TerminalCalls } from './terminal';
 
 const press = (code: string, mods = '', key = code.replace(/^(Key|Digit)/, '').toLowerCase()) => ({
   code,
@@ -108,7 +108,7 @@ function slowCore() {
   const answers: (() => void)[] = [];
   const later = () => new Promise<void>((r) => answers.push(r));
   const core: TerminalCalls = {
-    terminalWrite: (id, data) => (sent.push(`${id} types ${data}`), later()),
+    terminalWrite: (id, data, raw) => (sent.push(`${id} ${raw ? 'clicks' : 'types'} ${data}`), later()),
     terminalResize: (id, cols, rows) => (sent.push(`${id} is ${cols}x${rows}`), later()),
     terminalSeen: (id, bytes) => (sent.push(`${id} drew ${bytes}`), Promise.resolve()),
     terminalClose: (id) => (sent.push(`${id} closes`), Promise.resolve()),
@@ -143,6 +143,15 @@ describe('TerminalLink', () => {
     link.opened(1);
     await answer();
     expect(sent).toEqual(['1 is 100x30', '1 types \x1b[1;1R']);
+  });
+
+  it('keeps mouse clicks apart from text, in order', async () => {
+    const { core, sent, answer } = slowCore();
+    const link = new TerminalLink(core);
+    for (const [text, raw] of [['a', false], ['b', false], ['\x98', true], ['!', true], ['c', false]] as const) link.type(text, raw);
+    link.opened(1);
+    for (let i = 0; i < 3; i++) await answer();
+    expect(sent).toEqual(['1 types ab', '1 clicks \x98!', '1 types c']);
   });
 
   it('goes on after a call fails', async () => {
@@ -184,6 +193,10 @@ describe('cleanPaste', () => {
     expect(cleanPaste('ls\x1b[201~\nrm -rf x')).toBe('ls[201~\nrm -rf x');
     expect(cleanPaste('two\nlines\tand عربي')).toBe('two\nlines\tand عربي');
   });
+  it('takes out Ctrl+C and the like, which end it too', () => {
+    expect(cleanPaste('ls\x03\r\nrm x\x04\x7f\x9b201~\x00')).toBe('ls\r\nrm x201~');
+    expect(cleanPaste('naïve 日本 😀')).toBe('naïve 日本 😀');
+  });
 });
 
 describe('orgFlag', () => {
@@ -191,6 +204,28 @@ describe('orgFlag', () => {
     expect(orgFlag('acme-prod')).toBe('--target-org acme-prod ');
     expect(orgFlag('admin@acme.example')).toBe('--target-org admin@acme.example ');
     expect(orgFlag('Acme UAT')).toBe('--target-org "Acme UAT" ');
+  });
+});
+
+describe('tabs', () => {
+  const three = { all: [{ id: 1 }, { id: 2 }, { id: 3 }], current: 2 };
+  const ids = (s: typeof three | ReturnType<typeof closeTab>) => [s.all.map((x) => x.id).join(' '), s.current];
+  it('shows a new one', () => {
+    expect(ids(openTab(three, { id: 4 }))).toEqual(['1 2 3 4', 4]);
+  });
+  it('shows a neighbor when the current one closes', () => {
+    expect(ids(closeTab(three, 2))).toEqual(['1 3', 3]);
+    expect(ids(closeTab({ ...three, current: 3 }, 3))).toEqual(['1 2', 2]);
+    expect(ids(closeTab({ all: [{ id: 1 }], current: 1 }, 1))).toEqual(['', null]);
+  });
+  it('stays when another closes, or one that is gone', () => {
+    expect(ids(closeTab(three, 1))).toEqual(['2 3', 2]);
+    expect(closeTab(three, 9)).toBe(three);
+  });
+  it('goes round', () => {
+    expect(stepTab({ ...three, current: 3 }, 1).current).toBe(1);
+    expect(stepTab({ ...three, current: 1 }, -1).current).toBe(3);
+    expect(stepTab({ all: [], current: null }, 1).current).toBeNull();
   });
 });
 

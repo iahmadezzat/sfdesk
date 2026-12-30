@@ -184,9 +184,10 @@ function Shell() {
   // gets these keys: on Windows it would reload sfDesk itself.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      // Except a Windows shell, where Ctrl+R searches the history.
-      if (!isRefreshShortcut(e, mac) || shellHasKeys(e.target, mac)) return;
+      if (!isRefreshShortcut(e, mac)) return;
       e.preventDefault();
+      // A Windows shell still gets it: Ctrl+R searches the history there.
+      if (shellHasKeys(e.target, mac)) return;
       if (e.repeat) return;
       const b = refreshButton();
       if (b && !b.disabled) b.click();

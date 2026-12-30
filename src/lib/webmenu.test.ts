@@ -78,7 +78,7 @@ describe('installWebMenu', () => {
 
   it('opens in a terminal', () => {
     install(false);
-    expect(opens(new FakeElement('DIV', undefined, '[data-terminal]'))).toBe(true);
+    expect(opens(new FakeElement('DIV', undefined, '.xterm'))).toBe(true);
   });
 
   it('stops when uninstalled', () => {

@@ -274,6 +274,10 @@ impl Session {
     }
 
     /// Whether a command is running in the shell, so closing would stop it.
+    ///
+    /// Not seen: what PowerShell does itself, such as Copy-Item, for which the
+    /// window looks at the cursor too. And on purpose, programs left in the
+    /// background: some prompts keep one running all the time.
     fn busy(&self) -> bool {
         self.running.load(Ordering::SeqCst) && self.pid.is_some_and(|pid| self.has_job(pid))
     }
@@ -484,6 +488,19 @@ pub struct Opened {
     folder: Option<String>,
     /// The folder asked for isn't there.
     missing: bool,
+    /// The build of Windows, which decides who wraps lines again when the
+    /// window changes size: the window or Windows. None elsewhere.
+    windows_build: Option<u32>,
+}
+
+#[cfg(windows)]
+fn windows_build() -> Option<u32> {
+    Some(windows_version::OsVersion::current().build)
+}
+
+#[cfg(not(windows))]
+fn windows_build() -> Option<u32> {
+    None
 }
 
 /// Opens a terminal with the person's shell in `folder`. What it prints comes
@@ -546,14 +563,25 @@ pub async fn terminal_open(
         shell,
         folder: folder.map(|p| p.to_string_lossy().into_owned()),
         missing,
+        windows_build: windows_build(),
     })
+}
+
+/// Text as the shell gets it. `raw` text holds one byte in each character: the
+/// old way to report a mouse click, which isn't text and would break as UTF-8.
+fn typed_bytes(data: String, raw: bool) -> Vec<u8> {
+    if raw {
+        data.chars().map(|c| c as u8).collect()
+    } else {
+        data.into_bytes()
+    }
 }
 
 /// Types into a terminal. The window sends one piece at a time, so they stay in order.
 #[tauri::command]
-pub fn terminal_write(terminals: State<'_, Terminals>, id: u32, data: String) {
+pub fn terminal_write(terminals: State<'_, Terminals>, id: u32, data: String, raw: bool) {
     if let Some(s) = terminals.lock().all.get(&id) {
-        s.write(data.into_bytes());
+        s.write(typed_bytes(data, raw));
     }
 }
 
@@ -819,6 +847,15 @@ mod tests {
         assert_eq!(both, std::env::join_paths([a, b]).unwrap());
         assert_eq!(with_dir(Some(&both), b), None);
         assert_eq!(with_dir(None, b), Some(b.as_os_str().to_owned()));
+    }
+
+    #[test]
+    fn mouse_clicks_stay_single_bytes() {
+        assert_eq!(typed_bytes("é".into(), false), "é".as_bytes());
+        assert_eq!(
+            typed_bytes("\u{1b}[M \u{98}!".into(), true),
+            b"\x1b[M \x98!"
+        );
     }
 
     #[test]

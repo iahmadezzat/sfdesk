@@ -12,7 +12,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import { rememberProject } from '../lib/analyzer';
 import { getBackend } from '../lib/backend';
 import { codePalette } from '../lib/code-themes';
-import { TerminalLink, cleanPaste, loadTerminalPrefs, orgFlag, startFolders, tabName, terminalColors, terminalKey, type TerminalKey } from '../lib/terminal';
+import { TerminalLink, cleanPaste, closeTab, loadTerminalPrefs, openTab, orgFlag, startFolders, stepTab, tabName, terminalColors, terminalKey, type Tabs } from '../lib/terminal';
 import { errorText } from '../lib/types';
 import { useLinkedProject, useStore } from '../state/store';
 import { useUi } from '../theme/theme';
@@ -57,16 +57,14 @@ export function TerminalView({ visible }: { visible: boolean }) {
   }, []);
 
   // The first terminal opens with the page.
-  const [tabs, setTabs] = useState<Tab[]>(() => [{ id: ++lastTab, name: tabName(linked, null, []), folder: linked, shell: null, at: null }]);
-  const [current, setCurrent] = useState(() => tabs[0].id);
+  const [{ all: tabs, current }, setTabs] = useState<Tabs<Tab>>(() => openTab({ all: [], current: null }, { id: ++lastTab, name: tabName(linked, null, []), folder: linked, shell: null, at: null }));
   const [closing, setClosing] = useState<Tab | null>(null);
   const panes = useRef(new Map<number, Pane>());
   const tab = tabs.find((x) => x.id === current) ?? null;
 
   const add = (folder: string | null) => {
-    const next: Tab = { id: ++lastTab, name: tabName(folder, home, tabs.map((x) => x.name)), folder, shell: null, at: null };
-    setTabs([...tabs, next]);
-    setCurrent(next.id);
+    const id = ++lastTab;
+    setTabs((s) => openTab(s, { id, name: tabName(folder, home, s.all.map((x) => x.name)), folder, shell: null, at: null }));
   };
   const choose = async () => {
     const b = await getBackend();
@@ -76,11 +74,11 @@ export function TerminalView({ visible }: { visible: boolean }) {
     add(p);
   };
   const close = (id: number) => {
-    const i = tabs.findIndex((x) => x.id === id);
-    const left = tabs.filter((x) => x.id !== id);
-    setTabs(left);
-    if (id === current && left.length) setCurrent(left[Math.min(i, left.length - 1)].id);
-    setClosing(null);
+    setTabs((s) => closeTab(s, id));
+    setClosing((c) => (c?.id === id ? null : c));
+    // The tab that shows next takes the keys by itself. One that stays has to get them back.
+    const stays = latest.current.tab;
+    if (stays && stays.id !== id) panes.current.get(stays.id)?.focus();
   };
   const keep = () => {
     setClosing(null);
@@ -91,21 +89,34 @@ export function TerminalView({ visible }: { visible: boolean }) {
     if (await panes.current.get(x.id)?.busy()) setClosing(x);
     else close(x.id);
   };
-  const step = (by: 1 | -1) => {
-    const i = tabs.findIndex((x) => x.id === current);
-    if (tabs.length > 1) setCurrent(tabs[(i + by + tabs.length) % tabs.length].id);
-  };
-  // The panes keep the first of these they get, so it always runs the newest.
-  const latest = useRef({ add, askClose, step, linked, tab });
-  latest.current = { add, askClose, step, linked, tab };
-  const onKey = useCallback((k: TerminalKey) => {
-    const now = latest.current;
-    if (k === 'new') now.add(now.linked);
-    else if (k === 'close' && now.tab) void now.askClose(now.tab);
-    else if (k === 'next') now.step(1);
-    else if (k === 'previous') now.step(-1);
-  }, []);
-  const onStart = useCallback((id: number, shell: string, at: string | null) => setTabs((all) => all.map((x) => (x.id === id ? { ...x, shell, at } : x))), []);
+  const show = (id: number) => setTabs((s) => ({ ...s, current: id }));
+  // What runs later uses the newest of these.
+  const latest = useRef({ add, askClose, linked, tab });
+  latest.current = { add, askClose, linked, tab };
+  // The keys for tabs work wherever the focus is on this page. If they only worked in a
+  // terminal, ⌘W anywhere else would close the window and stop them all.
+  useEffect(() => {
+    if (!visible) return;
+    const onKey = (e: KeyboardEvent) => {
+      const k = terminalKey(e, mac, false);
+      if (k !== 'new' && k !== 'close' && k !== 'next' && k !== 'previous') return;
+      const now = latest.current;
+      // With no terminal left ⌘W closes the window, as on other pages, but not when it
+      // is still held down from closing the last one.
+      if (k === 'close' && !now.tab && !e.repeat) return;
+      e.preventDefault();
+      if (document.querySelector('[aria-modal="true"]')) return;
+      if (k === 'next' || k === 'previous') setTabs((s) => stepTab(s, k === 'next' ? 1 : -1));
+      else if (e.repeat) return;
+      else if (k === 'new') now.add(now.linked);
+      else if (now.tab) void now.askClose(now.tab);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [visible, mac]);
+  const onStart = useCallback((id: number, shell: string, at: string | null) => setTabs((s) => ({ ...s, all: s.all.map((x) => (x.id === id ? { ...x, shell, at } : x)) })), []);
+  /** The arrow keys are moving along the tabs, so the terminal that shows leaves the focus there. */
+  const browsing = useRef(false);
 
   const folders = startFolders(linked, s.settings.projects, prefs.recent, home);
   const groups: MenuGroup[] = [
@@ -155,7 +166,7 @@ export function TerminalView({ visible }: { visible: boolean }) {
                 className={`od-tab${on ? '' : ' od-act'}`}
                 title={x.at ? tilde(x.at, home) : x.name}
                 onClick={() => {
-                  setCurrent(x.id);
+                  show(x.id);
                   panes.current.get(x.id)?.focus();
                 }}
                 onKeyDown={(e) => {
@@ -163,7 +174,8 @@ export function TerminalView({ visible }: { visible: boolean }) {
                   if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
                     e.preventDefault();
                     const n = tabs[(tabs.indexOf(x) + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
-                    setCurrent(n.id);
+                    browsing.current = n.id !== current;
+                    show(n.id);
                     e.currentTarget.parentElement?.querySelector<HTMLElement>(`[data-tab="${n.id}"]`)?.focus();
                   } else if (e.key === 'Enter') panes.current.get(x.id)?.focus();
                   else if (e.key === 'Delete' || e.key === 'Backspace') void askClose(x);
@@ -220,7 +232,7 @@ export function TerminalView({ visible }: { visible: boolean }) {
 
       <div style={{ flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column', padding: '0 18px 16px' }}>
         {tabs.map((x) => (
-          <TerminalPane key={x.id} tab={x} visible={visible && x.id === current} panes={panes.current} onKey={onKey} onStart={onStart} />
+          <TerminalPane key={x.id} tab={x} visible={visible && x.id === current} panes={panes.current} browsing={browsing} onStart={onStart} />
         ))}
         {!tabs.length && (
           <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 12, textAlign: 'center' }}>
@@ -256,7 +268,7 @@ export function TerminalView({ visible }: { visible: boolean }) {
 }
 
 /** One shell and its screen. It stays when another tab or page shows. */
-function TerminalPane({ tab, visible, panes, onKey, onStart }: { tab: Tab; visible: boolean; panes: Map<number, Pane>; onKey: (k: TerminalKey) => void; onStart: (id: number, shell: string, at: string | null) => void }) {
+function TerminalPane({ tab, visible, panes, browsing, onStart }: { tab: Tab; visible: boolean; panes: Map<number, Pane>; browsing: { current: boolean }; onStart: (id: number, shell: string, at: string | null) => void }) {
   const { s, act } = useStore();
   const { t, mac, dark } = useUi();
   const host = useRef<HTMLDivElement>(null);
@@ -278,9 +290,10 @@ function TerminalPane({ tab, visible, panes, onKey, onStart }: { tab: Tab; visib
       minimumContrastRatio: 4.5,
       scrollback: 10000,
       theme: first.current.colors,
-      linkHandler: { activate: (e, url) => openLink(e, url), hover: () => (el.title = linkTip), leave: () => (el.title = '') },
+      linkHandler: { activate: (e, url) => openLink(e, url), hover: (_, url) => linkTip(url), leave: () => linkTip(null) },
     });
-    const linkTip = `Open the link (${mac ? '⌘' : 'Ctrl'}-click)`;
+    // With the address, as a program can print a link that says another one.
+    const linkTip = (url: string | null) => (el.title = url === null ? '' : `${url}\n${mac ? '⌘' : 'Ctrl'}-click to open`);
     const openLink = (e: MouseEvent, url: string) => {
       if (!(mac ? e.metaKey : e.ctrlKey)) return;
       if (/^https:\/\//i.test(url)) getBackend().then((b) => b.openUrl(url)).catch(() => act.toast("Couldn't open the link", 'error'));
@@ -290,7 +303,7 @@ function TerminalPane({ tab, visible, panes, onKey, onStart }: { tab: Tab; visib
     term.loadAddon(fitter);
     term.loadAddon(new Unicode11Addon());
     term.unicode.activeVersion = '11';
-    term.loadAddon(new WebLinksAddon(openLink, { hover: () => (el.title = linkTip), leave: () => (el.title = '') }));
+    term.loadAddon(new WebLinksAddon(openLink, { hover: (_, url) => linkTip(url), leave: () => linkTip(null) }));
     term.open(el);
     // A hidden terminal has no size, and keeps the one it had.
     const fit = () => {
@@ -304,9 +317,13 @@ function TerminalPane({ tab, visible, panes, onKey, onStart }: { tab: Tab; visib
     let id: number | null = null;
     /** The shell ended or never started, and Enter starts one. */
     let ended = false;
+    let windows = false;
+    /** Something was entered since the shell started. */
+    let entered = false;
 
     const start = async () => {
       ended = false;
+      entered = false;
       const b = await getBackend();
       if (gone) return;
       const mine = new TerminalLink(b);
@@ -336,6 +353,9 @@ function TerminalPane({ tab, visible, panes, onKey, onStart }: { tab: Tab; visib
         if (gone) return;
         if (!ended) id = at.id;
         onStart(tab.id, at.shell, at.folder);
+        windows = at.windowsBuild !== null;
+        // Older Windows wraps lines again itself, and then xterm mustn't.
+        if (at.windowsBuild !== null) term.options.windowsPty = { backend: 'conpty', buildNumber: at.windowsBuild };
         if (at.missing) act.toast("That folder isn't there any more, so the terminal started in your home folder");
         // The window may have changed size meanwhile.
         mine.resize(term.cols, term.rows);
@@ -345,22 +365,23 @@ function TerminalPane({ tab, visible, panes, onKey, onStart }: { tab: Tab; visib
     };
 
     term.onData((data) => {
-      if (!ended) link?.type(data);
-      else if (data === '\r') void start();
+      if (!ended) {
+        entered ||= data.includes('\r');
+        link?.type(data);
+      } else if (data === '\r') void start();
     });
-    term.onBinary((data) => !ended && link?.type(data));
+    term.onBinary((data) => !ended && link?.type(data, true));
     term.onResize(({ cols, rows }) => link?.resize(cols, rows));
 
     term.attachCustomKeyEventHandler((e) => {
       if (e.type !== 'keydown') return true;
       const k = terminalKey(e, mac, term.hasSelection());
       if (k === 'shell') return true;
-      // The app's shortcuts go on to the app, and a paste comes back as one.
-      if (k === 'app' || k === 'paste') return false;
+      // The app's shortcuts go on to the app and the tabs' to the page, and a paste comes back as one.
+      if (typeof k !== 'object' && k !== 'copy') return false;
       e.preventDefault();
       e.stopPropagation();
       if (typeof k === 'object') term.input(k.type);
-      else if (k !== 'copy') onKey(k);
       else if (term.hasSelection()) {
         navigator.clipboard.writeText(term.getSelection()).catch(() => act.toast("Couldn't copy to the clipboard", 'error'));
         // So the next Ctrl+C stops the command again.
@@ -391,7 +412,13 @@ function TerminalPane({ tab, visible, panes, onKey, onStart }: { tab: Tab; visib
         const before = buf.getLine(buf.baseY + buf.cursorY)?.translateToString(false, 0, buf.cursorX) ?? '';
         term.input(!before || before.endsWith(' ') ? text : ` ${text}`);
       },
-      busy: async () => id !== null && (await getBackend()).terminalBusy(id).catch(() => false),
+      busy: async () => {
+        if (id === null) return false;
+        if (await (await getBackend()).terminalBusy(id).catch(() => false)) return true;
+        // PowerShell runs its own commands itself, so nothing shows from outside. But a
+        // prompt leaves the cursor after it, and a command at the start of a line.
+        return windows && entered && term.buffer.active.cursorX === 0;
+      },
     });
     void start();
 
@@ -405,7 +432,7 @@ function TerminalPane({ tab, visible, panes, onKey, onStart }: { tab: Tab; visib
       xterm.current = null;
       term.dispose();
     };
-  }, [tab.id, mac, panes, onKey, onStart, act]);
+  }, [tab.id, mac, panes, onStart, act]);
 
   useEffect(() => {
     if (xterm.current) xterm.current.term.options.theme = colors;
@@ -415,8 +442,9 @@ function TerminalPane({ tab, visible, panes, onKey, onStart }: { tab: Tab; visib
   useEffect(() => {
     if (!visible || !xterm.current) return;
     xterm.current.fit();
-    if (!document.querySelector('[aria-modal="true"]')) xterm.current.term.focus();
-  }, [visible]);
+    if (browsing.current) browsing.current = false;
+    else if (!document.querySelector('[aria-modal="true"]')) xterm.current.term.focus();
+  }, [visible, browsing]);
 
   return (
     <div

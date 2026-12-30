@@ -3678,6 +3678,7 @@ dependencies = [
  "ureq",
  "which",
  "windows-sys 0.61.2",
+ "windows-version",
  "zeroize",
  "zip",
 ]

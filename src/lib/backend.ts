@@ -648,7 +648,7 @@ async function tauriBackend(): Promise<Backend> {
       events.onmessage = (m) => (m instanceof ArrayBuffer ? on.output(new Uint8Array(m)) : on.exit(m.exit));
       return invoke('terminal_open', { ...input, events });
     },
-    terminalWrite: (id, data) => invoke('terminal_write', { id, data }),
+    terminalWrite: (id, data, raw) => invoke('terminal_write', { id, data, raw }),
     terminalResize: (id, cols, rows) => invoke('terminal_resize', { id, cols, rows }),
     terminalSeen: (id, bytes) => invoke('terminal_seen', { id, bytes }),
     terminalBusy: (id) => invoke('terminal_busy', { id }),
