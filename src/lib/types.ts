@@ -1,6 +1,7 @@
 // Shapes shared by the UI and the backend wrappers.
 
 import type { CodeThemeKey } from './code-themes';
+import { DEFAULT_LOOK, type TerminalLook } from './terminal-styles';
 
 export type Kind = 'prod' | 'dev' | 'sandbox' | 'scratch';
 
@@ -141,6 +142,8 @@ export interface Settings {
   projects: Record<string, string>;
   /** The code editors' colors (lib/code-themes.ts). */
   codeTheme: CodeThemeKey;
+  /** How the Terminal page looks, apart from the app (lib/terminal-styles.ts). */
+  terminal: TerminalLook;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -164,6 +167,7 @@ export const DEFAULT_SETTINGS: Settings = {
   pageShortcuts: [],
   projects: {},
   codeTheme: 'sfdesk',
+  terminal: DEFAULT_LOOK,
 };
 
 /** A downloadable new version of sfDesk itself. */

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Header, Filters, ExpiredBanner, OrgTable } from './components/Connections';
 import { AboutDialog, AddDialog, DeleteScratchDialog, RemoveDialog, ScratchDialog } from './components/Dialogs';
 import { ExportDialog, ImportDialog } from './components/Transfer';
@@ -23,16 +23,21 @@ import { PoolsDialog, ReminderBanner } from './components/Pools';
 import { ActivePicker, BulkBar, LastCommand, SettingsPopover, Toast, UpdatesPopover } from './components/Overlays';
 import { CommandPalette } from './components/Palette';
 import { isCommandsShortcut, isOpenOrgShortcut, isPaletteShortcut } from './lib/palette';
+import { isTerminalShortcut } from './lib/page-keys';
 import { isRefreshShortcut, refreshButton, refreshWhat } from './lib/refresh';
 import { Sidebar, SidebarToggle, isSidebarShortcut, pageForShortcut, sidebarWidth } from './components/Sidebar';
 import { AppIcon } from './components/ui';
 import { getBackend } from './lib/backend';
 import { installScrollbars } from './lib/scrollbars';
 import { installWebMenu } from './lib/webmenu';
-import { StoreProvider, useStore } from './state/store';
+import { shellHasKeys } from './lib/terminal';
+import { StoreProvider, useStore, type View } from './state/store';
 import { PoolsProvider } from './state/pools';
 import { detectPlatform, type Platform } from './theme/tokens';
 import { UiProvider, makeUi, useResolvedTheme } from './theme/theme';
+
+/** Loaded when it first shows: its terminal emulator is most of the page. */
+const TerminalView = lazy(() => import('./components/Terminal').then((m) => ({ default: m.TerminalView })));
 
 /**
  * Whether the OS paints a translucent backdrop behind the window. macOS always
@@ -99,14 +104,31 @@ function Shell() {
 
   // Control-Command-S on macOS, Ctrl+B on Windows: collapse or expand the sidebar.
   // Command-1 to 9 and 0 (Ctrl+1 to 9 and 0) open the pages picked in Settings, or those in
-  // the sidebar in order, and Command-comma (Ctrl+comma) Settings. Shift-Command-O (Ctrl+Shift+O) opens the active
+  // the sidebar in order, Control-backquote the terminal and back, and Command-comma (Ctrl+comma) Settings. Shift-Command-O (Ctrl+Shift+O) opens the active
   // connection in the browser.
   const collapsed = s.settings.sidebarCollapsed;
   const { showPackages, pageShortcuts } = s.settings;
   const activeOrg = s.orgs.find((o) => o.username === s.settings.activeUsername) ?? null;
+  // The page to go back to from the terminal, and what had the focus there.
+  const beforeTerminal = useRef<{ view: View; focus: HTMLElement | null }>({ view: 'connections', focus: null });
+  if (s.view !== 'terminal') beforeTerminal.current.view = s.view;
   useEffect(() => {
     if (s.firstRun) return;
     const onKey = (e: KeyboardEvent) => {
+      if (isTerminalShortcut(e, mac)) {
+        e.preventDefault();
+        if (e.repeat || s.dialog) return;
+        const back = beforeTerminal.current;
+        if (s.view !== 'terminal') {
+          back.focus = document.activeElement as HTMLElement | null;
+          act.showView('terminal');
+        } else {
+          act.showView(back.view);
+          // Once the page shows again: nothing takes the focus while hidden.
+          requestAnimationFrame(() => back.focus?.focus({ preventScroll: true }));
+        }
+        return;
+      }
       const page = pageForShortcut(e, mac, { showPackages, pageShortcuts });
       if (page) {
         e.preventDefault();
@@ -132,7 +154,7 @@ function Shell() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [s.firstRun, s.dialog, mac, collapsed, showPackages, pageShortcuts, activeOrg, act]);
+  }, [s.firstRun, s.dialog, s.view, mac, collapsed, showPackages, pageShortcuts, activeOrg, act]);
 
   // Command-K (Ctrl+K) opens or closes the command palette, from anywhere: also from a
   // code editor or a field that keeps its keys to itself, so it listens before them.
@@ -143,7 +165,8 @@ function Shell() {
   useEffect(() => {
     if (s.firstRun) return;
     const onKey = (e: KeyboardEvent) => {
-      if (isPaletteShortcut(e, mac)) {
+      // A Windows shell has its own use for Ctrl+K.
+      if (isPaletteShortcut(e, mac) && !shellHasKeys(e.target, mac)) {
         e.preventDefault();
         if (palette) setPalette(null);
         // Not over another dialog: that one finishes first.
@@ -181,6 +204,8 @@ function Shell() {
     const onKey = (e: KeyboardEvent) => {
       if (!isRefreshShortcut(e, mac)) return;
       e.preventDefault();
+      // A Windows shell still gets it: Ctrl+R searches the history there.
+      if (shellHasKeys(e.target, mac)) return;
       if (e.repeat) return;
       const b = refreshButton();
       if (b && !b.disabled) b.click();
@@ -343,6 +368,11 @@ function Shell() {
                 {opened.current.has('sandboxes') && <SandboxesView visible={s.view === 'sandboxes'} />}
                 {opened.current.has('users') && <UsersView visible={s.view === 'users'} />}
                 {opened.current.has('backup') && <BackupView visible={s.view === 'backup'} />}
+                {opened.current.has('terminal') && (
+                  <Suspense fallback={null}>
+                    <TerminalView visible={s.view === 'terminal'} />
+                  </Suspense>
+                )}
                 {opened.current.has('org') && <OrgInfoView visible={s.view === 'org'} />}
                 <LastCommand />
                 {onConnections && <BulkBar />}

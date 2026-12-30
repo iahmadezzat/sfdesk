@@ -26,13 +26,26 @@ export function savedPageKeys<V extends string>(keys: readonly (V | '')[], shown
   return keys.every((v, i) => v === (shown[i] ?? '')) ? [] : [...keys];
 }
 
-/** A page's shortcut as the system writes it, or null when it has none. */
+/** A page's shortcut as the system writes it, or null when it has none. The terminal has one of its own besides a digit. */
 export function pageShortcut<V extends string>(mac: boolean, keys: readonly (V | '')[], page: V): string | null {
   const i = keys.indexOf(page);
-  return i < 0 ? null : digitShortcut(mac, PAGE_DIGITS[i]);
+  if (i >= 0) return digitShortcut(mac, PAGE_DIGITS[i]);
+  return page === 'terminal' ? terminalShortcut(mac) : null;
 }
 
 export const digitShortcut = (mac: boolean, digit: string) => (mac ? `⌘${digit}` : `Ctrl+${digit}`);
+
+export const terminalShortcut = (mac: boolean) => (mac ? '⌃`' : 'Ctrl+`');
+
+/**
+ * Control-backquote, as in Visual Studio Code: opens the terminal, and goes back from it.
+ * By the key's place, left of the 1, or by what it types. On a Mac, keyboards with a key
+ * between the left Shift and the Z call that one Backquote and the one left of the 1
+ * IntlBackslash, so there both work.
+ */
+export function isTerminalShortcut(e: Keys, mac: boolean): boolean {
+  return e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && (e.code === 'Backquote' || e.key === '`' || (mac && e.code === 'IntlBackslash'));
+}
 
 /**
  * Which of PAGE_DIGITS a Command-digit press (Ctrl on Windows) is, or null. The number row

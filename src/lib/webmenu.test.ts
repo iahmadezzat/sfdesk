@@ -37,7 +37,11 @@ describe('installWebMenu', () => {
     constructor(
       readonly tagName: string,
       readonly type?: string,
+      readonly inside?: string,
     ) {}
+    closest(selector: string) {
+      return this.inside === selector ? this : null;
+    }
   }
   let listener: ((e: unknown) => void) | null = null;
   const box = { left: 0, top: 0, right: 50, bottom: 20 };
@@ -70,6 +74,11 @@ describe('installWebMenu', () => {
     install(true);
     expect(opens(new FakeElement('CODE'))).toBe(true);
     expect(opens(new FakeElement('CODE'), 200, 10)).toBe(false);
+  });
+
+  it('opens in a terminal', () => {
+    install(false);
+    expect(opens(new FakeElement('DIV', undefined, '.xterm'))).toBe(true);
   });
 
   it('stops when uninstalled', () => {

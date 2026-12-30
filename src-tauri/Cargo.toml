@@ -43,10 +43,17 @@ encoding_rs = "0.8"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 # Zipped backups. The same zip rust_xlsxwriter already builds, with the same features.
 zip = { version = "9", default-features = false, features = ["deflate"] }
+# The Terminal page's shells: a pseudo-terminal on macOS and Linux, ConPTY on Windows.
+portable-pty = "0.9"
 
 [target.'cfg(unix)'.dependencies]
 # Stopping a cancelled sf run's whole process group (killpg).
 libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+# Whether a shell on the Terminal page is running something, before it is closed.
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Diagnostics_ToolHelp", "Win32_System_LibraryLoader"] }
+windows-version = "0.1"
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 # Copying an org's login link without it passing through the window. Text only.

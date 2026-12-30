@@ -337,3 +337,18 @@ input[type='search']::-webkit-search-cancel-button {
     display: none;
   }
 }
+/* The terminal draws its own scroll bar. This makes it slim and round like the app's. */
+.xterm .xterm-scrollable-element > .scrollbar > .slider {
+  box-sizing: border-box;
+  border: 4px solid transparent;
+  border-radius: 999px;
+  background-clip: padding-box !important;
+}
+/* At 125% and 150% display scaling the black behind xterm showed as a thin line around it,
+   and each row cut off the lines of a table just before the next row's began. */
+[data-terminal] .xterm .xterm-viewport {
+  background-color: transparent;
+}
+[data-terminal] .xterm-rows > div {
+  overflow: visible !important;
+}

@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "What the sfDesk window may do. sf commands are reached only through sfDesk's own named commands.",
+  "description": "What the sfDesk window may do. sf commands are reached only through sfDesk's own named commands. The Terminal page's shell is reached only through the terminal_* commands in src/terminal.rs.",
   "windows": ["main"],
   "permissions": [
     "core:default",

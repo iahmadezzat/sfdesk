@@ -1,5 +1,6 @@
 //! The only actions the UI can ask for. Each one builds a fixed sf command from
-//! validated values; there is no way to run an arbitrary command.
+//! validated values; there is no way to run an arbitrary command. What people type
+//! on the Terminal page runs in their own shell, apart from all this, in terminal.rs.
 
 use crate::guard;
 use crate::icon;

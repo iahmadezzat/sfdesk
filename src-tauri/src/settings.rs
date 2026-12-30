@@ -57,7 +57,78 @@ pub struct Settings {
     pub projects: BTreeMap<String, String>,
     /// The code editors' colors, one of CODE_THEMES.
     pub code_theme: String,
+    /// How the Terminal page looks, apart from the rest of the app.
+    pub terminal: TerminalLook,
 }
+
+/// How the terminal looks (src/lib/terminal-styles.ts).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct TerminalLook {
+    /// Its colors, one of TERMINAL_STYLES. "app" uses the code editors' colors.
+    pub style: String,
+    /// "app" (light or dark as the app is), "light" or "dark".
+    pub shade: String,
+    /// A font by name, empty for the usual one.
+    pub font: String,
+    pub size: u8,
+    /// "block", "bar" or "underline".
+    pub cursor: String,
+    pub blink: bool,
+}
+
+impl Default for TerminalLook {
+    fn default() -> Self {
+        TerminalLook {
+            style: "app".into(),
+            shade: "app".into(),
+            font: String::new(),
+            size: 13,
+            cursor: "block".into(),
+            blink: true,
+        }
+    }
+}
+
+impl TerminalLook {
+    fn sanitized(mut self) -> TerminalLook {
+        let usual = TerminalLook::default();
+        if !TERMINAL_STYLES.contains(&self.style.as_str()) {
+            self.style = usual.style;
+        }
+        if !["app", "light", "dark"].contains(&self.shade.as_str()) {
+            self.shade = usual.shade;
+        }
+        if !["block", "bar", "underline"].contains(&self.cursor.as_str()) {
+            self.cursor = usual.cursor;
+        }
+        // The name goes into the page's styles, so it holds words and nothing else.
+        let word = |c: char| c.is_alphanumeric() || " ._-".contains(c);
+        if self.font.chars().count() > 60 || !self.font.chars().all(word) {
+            self.font.clear();
+        }
+        self.size = self.size.clamp(9, 24);
+        self
+    }
+}
+
+/// The terminal's styles.
+pub const TERMINAL_STYLES: [&str; 14] = [
+    "app",
+    "classic",
+    "github",
+    "vscode",
+    "one",
+    "solarized",
+    "gruvbox",
+    "catppuccin",
+    "dracula",
+    "monokai",
+    "nord",
+    "tokyo-night",
+    "green",
+    "amber",
+];
 
 /// The code editors' color themes (src/lib/code-themes.ts).
 pub const CODE_THEMES: [&str; 10] = [
@@ -97,6 +168,7 @@ impl Default for Settings {
             page_shortcuts: Vec::new(),
             projects: BTreeMap::new(),
             code_theme: "sfdesk".into(),
+            terminal: TerminalLook::default(),
         }
     }
 }
@@ -174,6 +246,7 @@ impl Settings {
         if !CODE_THEMES.contains(&self.code_theme.as_str()) {
             self.code_theme = "sfdesk".into();
         }
+        self.terminal = self.terminal.sanitized();
         self.categories.retain(|_, v| v == "prod" || v == "dev");
         if !self
             .group_by
@@ -264,6 +337,23 @@ mod tests {
         assert!(!s.sidebar_collapsed);
         assert_eq!(s.expiry_reminder_days, 3);
         assert!(s.expiry_dismissed.is_empty());
+    }
+
+    #[test]
+    fn keeps_only_a_known_terminal_look() {
+        let s: Settings = serde_json::from_str("{\"accent\":\"rose\"}").unwrap();
+        assert_eq!(s.terminal, TerminalLook::default());
+        let picked = "{\"terminal\":{\"style\":\"nord\",\"shade\":\"dark\",\"font\":\"MesloLGS NF\",\"size\":15,\"cursor\":\"bar\",\"blink\":false}}";
+        let s: Settings = serde_json::from_str(picked).unwrap();
+        assert_eq!(s.terminal.clone().sanitized(), s.terminal);
+        assert_eq!(s.terminal.font, "MesloLGS NF");
+        let odd = "{\"terminal\":{\"style\":\"neon\",\"shade\":\"dim\",\"font\":\"x'; color: red\",\"size\":200,\"cursor\":\"cat\"}}";
+        let s: Settings = serde_json::from_str(odd).unwrap();
+        let usual = TerminalLook {
+            size: 24,
+            ..TerminalLook::default()
+        };
+        assert_eq!(s.sanitized().terminal, usual);
     }
 
     #[test]

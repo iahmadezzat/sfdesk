@@ -18,8 +18,9 @@ export const INSTALLER_BASE = 'https://developer.salesforce.com/media/salesforce
 export type FirstRun = 'checking' | 'missing' | 'locate' | 'installing' | 'browser' | 'done' | 'found';
 export type AddEnv = 'prod' | 'sandbox' | 'custom';
 export type Pop = 'picker' | 'upd' | 'settings' | 'recent' | 'saved' | null;
-export type View = 'connections' | 'schema' | 'query' | 'graphql' | 'data' | 'apex' | 'logs' | 'tests' | 'jobs' | 'deploy' | 'analyzer' | 'packages' | 'sandboxes' | 'users' | 'backup' | 'org';
-const VIEWS: readonly View[] = ['connections', 'schema', 'query', 'graphql', 'data', 'apex', 'logs', 'tests', 'jobs', 'deploy', 'analyzer', 'packages', 'sandboxes', 'users', 'backup', 'org'];
+export type SettingsTab = 'general' | 'appearance' | 'terminal' | 'shortcuts' | 'advanced';
+export type View = 'connections' | 'schema' | 'query' | 'graphql' | 'data' | 'apex' | 'logs' | 'tests' | 'jobs' | 'deploy' | 'analyzer' | 'packages' | 'sandboxes' | 'users' | 'backup' | 'terminal' | 'org';
+const VIEWS: readonly View[] = ['connections', 'schema', 'query', 'graphql', 'data', 'apex', 'logs', 'tests', 'jobs', 'deploy', 'analyzer', 'packages', 'sandboxes', 'users', 'backup', 'terminal', 'org'];
 
 export interface AppUpdState {
   /** store: installed from the Microsoft Store, which updates it. */
@@ -150,6 +151,8 @@ export interface State {
   /** The error is an earlier sign-in still waiting on the port, which Continue can stop. */
   addStop: boolean;
   pop: Pop;
+  /** The tab Settings opens on: the one used last, while sfDesk is open. */
+  settingsTab: SettingsTab;
   appUpd: AppUpdState;
   cliUpd: CliUpdState;
   bannerHidden: boolean;
@@ -205,6 +208,7 @@ const initial: State = {
   addError: null,
   addStop: false,
   pop: null,
+  settingsTab: 'general',
   appUpd: { state: 'idle' },
   cliUpd: { state: 'idle' },
   bannerHidden: false,

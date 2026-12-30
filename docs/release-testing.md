@@ -334,6 +334,34 @@ Needs two published releases, N and N+1.
   from `sf org list`. With the Dev Hub's connection removed, the dialog says to
   add it. When deleting the default org fails (a user without the permission), it is
   still the default org.
+- [ ] Terminal, on a real Mac and a real Windows PC (CI only tests the core there,
+  and the page has only been tried in the preview and a Linux build). It opens
+  in the active connection's project folder with your own prompt, aliases and
+  colors, `sf org list` draws a table without gaps, and accents, emoji and
+  Arabic look right. `git log`, `vim` or `top` fill the window and follow it
+  when it's resized. Hold a key, paste a long text and print a big file:
+  nothing is lost or out of order, and Ctrl+C stops it at once.
+  - macOS: ⌘T, ⌘W (closes the tab, not the window, also right after closing
+    another tab with its ✕ and while sfDesk asks about a running command), ⇧⌘], ⌃Tab, ⌘C, ⌘V, ⌘←, ⌘→
+    and ⌘⌫, ⌥← and ⌥→ go by word, an emoji picked with ⌃⌘Space shows once, and
+    right-click has Copy and Paste. ⌘K, ⌘1 and ⌘R still work.
+  - Windows: Ctrl+C copies a selection and otherwise stops the command. Ctrl+V,
+    Ctrl+Shift+C, Ctrl+Shift+T and Ctrl+Shift+W work, Ctrl+R searches the
+    history, and AltGr types @ and \. With PowerShell 7 installed that one opens.
+    Ctrl+Shift+R and Ctrl+F5 don't reload sfDesk. Closing a tab during
+    `Start-Sleep 100` asks first. Print long lines, then make the window narrower
+    and wider: none are doubled or misplaced (try Windows 10 too).
+    In the Microsoft Store copy the page says to install things elsewhere.
+  - ⌃` (Ctrl+` on Windows) opens it from Query with the caret in the editor, and
+    pressed again goes back to the editor. Try it on a keyboard that isn't US too.
+  - Settings, Terminal: each style shows at once in the open tabs, a light or dark
+    one stays when the system changes, a font that's installed is used and
+    `vim` still fills the window after the text size changes. All of it is
+    still there after a restart.
+  - Start `sf project deploy start` or `sleep 100`, visit another page and come
+    back: it's still going. Closing its tab asks first. Quit sfDesk with a
+    command running: it stops, and nothing is left in Activity Monitor or Task
+    Manager.
 - [ ] Settings: hiding Packages removes it from the sidebar and ⌘K, and the page
   shortcuts still match the sidebar. Hiding pools removes Pools and the "In pool"
   label from Connections.

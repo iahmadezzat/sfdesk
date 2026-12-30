@@ -25,6 +25,8 @@ export function onSelection(x: number, y: number, boxes: Iterable<{ left: number
 export function installWebMenu(): () => void {
   const onContextMenu = (e: MouseEvent) => {
     if (e.target instanceof Element && isTextField(e.target as HTMLInputElement)) return;
+    // A terminal puts its text field under the pointer now, so the menu opens on that.
+    if (e.target instanceof Element && e.target.closest('.xterm')) return;
     // macOS selects the word under the pointer before this runs, so Copy works there too.
     const sel = window.getSelection();
     if (sel && !sel.isCollapsed && sel.rangeCount && onSelection(e.clientX, e.clientY, sel.getRangeAt(0).getClientRects())) return;
