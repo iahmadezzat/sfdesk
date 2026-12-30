@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.6.0](https://github.com/iahmadezzat/sfdesk/compare/v1.5.2...v1.6.0) (2026-12-30)
+
+
+### Features
+
+* add a terminal page ([#86](https://github.com/iahmadezzat/sfdesk/issues/86)) ([f3636ca](https://github.com/iahmadezzat/sfdesk/commit/f3636ca34c17c52d35af8ace91b105d70fc7cb5d))
+
 ## [1.5.2](https://github.com/iahmadezzat/sfdesk/compare/v1.5.1...v1.5.2) (2026-12-28)
 
 
