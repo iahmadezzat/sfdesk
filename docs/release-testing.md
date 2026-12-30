@@ -351,6 +351,12 @@ Needs two published releases, N and N+1.
     `Start-Sleep 100` asks first. Print long lines, then make the window narrower
     and wider: none are doubled or misplaced (try Windows 10 too).
     In the Microsoft Store copy the page says to install things elsewhere.
+  - ⌃` (Ctrl+` on Windows) opens it from Query with the caret in the editor, and
+    pressed again goes back to the editor. Try it on a keyboard that isn't US too.
+  - Settings, Terminal: each style shows at once in the open tabs, a light or dark
+    one stays when the system changes, a font that's installed is used and
+    `vim` still fills the window after the text size changes. All of it is
+    still there after a restart.
   - Start `sf project deploy start` or `sleep 100`, visit another page and come
     back: it's still going. Closing its tab asks first. Quit sfDesk with a
     command running: it stops, and nothing is left in Activity Monitor or Task

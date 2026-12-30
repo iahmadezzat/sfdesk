@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PAGE_DIGITS, pageDigit, pageKeys, pageShortcut, pickPageKey, savedPageKeys } from './page-keys';
+import { PAGE_DIGITS, isTerminalShortcut, pageDigit, pageKeys, pageShortcut, pickPageKey, savedPageKeys } from './page-keys';
 
 const ALL = ['connections', 'schema', 'query', 'graphql', 'data', 'apex', 'tests', 'logs', 'jobs', 'packages', 'deploy', 'users'] as const;
 const SHOWN = ALL.filter((v) => v !== 'packages');
@@ -72,6 +72,28 @@ describe('pageShortcut', () => {
     expect(pageShortcut(false, DEFAULT, 'deploy')).toBe('Ctrl+0');
     expect(pageShortcut(true, DEFAULT, 'users')).toBeNull();
     expect(pageShortcut(true, pickPageKey(DEFAULT, 5, 'users'), 'users')).toBe('⌘6');
+  });
+
+  it('is the terminal’s own one until a digit opens it', () => {
+    const none = PAGE_DIGITS.map(() => '' as const);
+    expect(pageShortcut<string>(true, none, 'terminal')).toBe('⌃`');
+    expect(pageShortcut<string>(false, none, 'terminal')).toBe('Ctrl+`');
+    expect(pageShortcut<string>(true, pickPageKey<string>(none, 7, 'terminal'), 'terminal')).toBe('⌘8');
+  });
+});
+
+describe('isTerminalShortcut', () => {
+  const key = (code: string, k: string, mods = '') => ({ code, key: k, metaKey: mods.includes('m'), ctrlKey: mods.includes('c'), altKey: mods.includes('a'), shiftKey: mods.includes('s') });
+
+  it('is Control with the key left of the 1, whatever that types', () => {
+    expect(isTerminalShortcut(key('Backquote', '`', 'c'))).toBe(true);
+    expect(isTerminalShortcut(key('Backquote', 'ذ', 'c'))).toBe(true);
+    expect(isTerminalShortcut(key('IntlBackslash', '`', 'c'))).toBe(true);
+  });
+
+  it('leaves the other modifiers alone: ⌘` goes through the windows on a Mac', () => {
+    for (const mods of ['', 'm', 'mc', 'ca', 'cs']) expect(isTerminalShortcut(key('Backquote', '`', mods))).toBe(false);
+    expect(isTerminalShortcut(key('Digit1', '1', 'c'))).toBe(false);
   });
 });
 

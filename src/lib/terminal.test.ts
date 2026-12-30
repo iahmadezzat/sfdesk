@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { codePalette } from './code-themes';
-import { TerminalLink, cleanPaste, closeTab, loadTerminalPrefs, openTab, orgFlag, shellHasKeys, startFolders, stepTab, tabName, terminalColors, terminalKey, type TerminalCalls } from './terminal';
+import { TerminalLink, cleanPaste, closeTab, loadTerminalPrefs, openTab, orgFlag, shellHasKeys, startFolders, stepTab, tabName, terminalKey, type TerminalCalls } from './terminal';
 
 const press = (code: string, mods = '', key = code.replace(/^(Key|Digit)/, '').toLowerCase()) => ({
   code,
@@ -21,6 +20,12 @@ describe('terminalKey on macOS', () => {
     expect(key('ArrowLeft', 'a')).toBe('shell');
     expect(key('Tab')).toBe('shell');
     expect(key('Tab', 's')).toBe('shell');
+  });
+
+  it('leaves ⌃` to sfDesk, which goes back to the page before', () => {
+    expect(key('Backquote', 'c', false, '`')).toBe('app');
+    expect(key('Backquote', '', false, '`')).toBe('shell');
+    expect(terminalKey(press('Backquote', 'c', '`'), false, false)).toBe('app');
   });
 
   it('leaves ⌘ keys to sfDesk and the system', () => {
@@ -255,13 +260,5 @@ describe('loadTerminalPrefs', () => {
   it('takes only what it knows', () => {
     expect(loadTerminalPrefs(null)).toEqual({ recent: [], storeNoteRead: false });
     expect(loadTerminalPrefs({ recent: ['/a', 3], storeNoteRead: true })).toEqual({ recent: ['/a'], storeNoteRead: true });
-  });
-});
-
-describe('terminalColors', () => {
-  it('follows the code theme, and has colors when that has none', () => {
-    expect(terminalColors(codePalette('dracula', false))).toMatchObject({ background: '#282a36', foreground: '#f8f8f2' });
-    expect(terminalColors(codePalette('sfdesk', false)).background).toBe('#ffffff');
-    expect(terminalColors(codePalette('sfdesk', true)).background).toBe('#1b1c20');
   });
 });

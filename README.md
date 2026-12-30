@@ -242,7 +242,9 @@ Backups only read from the org; only a restore you confirm writes to it. Each ba
 - **Tabs.** Open as many as you need. They keep running while you're on another page, and closing one asks first if a command is still running. Quitting sfDesk closes them all.
 - **Insert connection** types `--target-org` and the active connection's name for you. Without it, `sf` runs on its own default org, as in any terminal, whatever connection is active in sfDesk.
 - **Shortcuts as you know them.** On macOS: ⌘T new terminal, ⌘W close, ⌃Tab or ⇧⌘] next, ⌘C and ⌘V. On Windows: Ctrl+Shift+T, Ctrl+Shift+W, Ctrl+Tab, and Ctrl+C copies when something is selected and stops the command when nothing is. There, Ctrl+R, Ctrl+K and Ctrl+B go to the shell while you type in it.
-- **Links** open with ⌘-click (Ctrl-click on Windows). Colors follow your code colors in Settings → Appearance.
+- **⌃\` opens it from any page** (Ctrl+\` on Windows), as in Visual Studio Code, and goes back to where you were when pressed again. To give it one of ⌘1 to ⌘0 as well, pick Terminal in Settings → Shortcuts.
+- **A look of its own.** Settings → Terminal has 14 styles, from Dracula, Nord and Solarized to a green or amber screen, plus the font, text size and cursor. It can stay dark while the app is light. Until you pick one, it matches the app and your code colors.
+- **Links** open with ⌘-click (Ctrl-click on Windows).
 
 ### Org Info
 
@@ -256,7 +258,7 @@ Backups only read from the org; only a restore you confirm writes to it. Each ba
 ### Everywhere
 
 - **⌘K** switches connection, opens an org, goes to a page, runs an action or loads something you saved.
-- **⌘1 to ⌘9 and ⌘0** (Ctrl on Windows) open the pages you choose in Settings → Shortcuts, from the number row or the number keypad.
+- **⌘1 to ⌘9 and ⌘0** (Ctrl on Windows) open the pages you choose in Settings → Shortcuts, from the number row or the number keypad. **⌃\`** (Ctrl+\`) opens the terminal and goes back.
 - **⌘R** (Ctrl+R or F5 on Windows) refreshes the page you're on, as in a browser: it presses the page's refresh button, or the record panel's when that's open.
 - **Code colors.** Every editor colors SOQL, Apex and GraphQL. Pick the colors in Settings → Appearance: sfDesk, Visual Studio Code, GitHub, One Light and One Dark, Xcode and Solarized follow light and dark mode; Dracula, Monokai, Nord and Tokyo Night stay dark.
 - **Saved queries and scripts.** Every editor has a **Saved** menu (⌘S saves), plus **Format** (⇧⌥F) and **Copy**. Saved items work on any org and stay on your computer.
@@ -446,7 +448,7 @@ Open **Org Info**, choose **Compare** and pick the second org. sfDesk reads both
 
 ### Use the terminal
 
-Open **Terminal** and type. It's your own shell, already in the active connection's project folder, so `git`, `npm` and any `sf` command work as they do elsewhere. Press **Insert connection** to add `--target-org` with the active connection to the command you're typing, and **+** for another tab.
+Open **Terminal** (⌃\`) and type. It's your own shell, already in the active connection's project folder, so `git`, `npm` and any `sf` command work as they do elsewhere. Press **Insert connection** to add `--target-org` with the active connection to the command you're typing, and **+** for another tab. The palette button changes its style, font and cursor.
 
 <p align="center">
   <img src="docs/screenshots/terminal-macos.webp" width="900" alt="The Terminal page on macOS: a zsh prompt in the dreamhouse project folder, the table that sf org list prints, and a finished deploy to acme-uat with 42 components and 64 passing tests. Tabs above, with buttons to open a terminal in another folder and to insert the active connection.">
@@ -457,7 +459,7 @@ Open **Terminal** and type. It's your own shell, already in the active connectio
 ⌘1 to ⌘9 and ⌘0 open the first ten pages in the sidebar. To change that, open **Settings** (⌘,), choose **Shortcuts** and pick a page for each key, or **No page** to leave one free. Picking a page that already has a shortcut swaps the two, and **Use the sidebar's order** puts everything back. The new keys show in the sidebar's tooltips and in ⌘K.
 
 <p align="center">
-  <img src="docs/screenshots/shortcuts-macos.webp" width="900" alt="The Shortcuts tab of Settings on macOS: a page picked for each of ⌘1 to ⌘9 and ⌘0, with Users on ⌘4 and Sandboxes on ⌘5, and a button to use the sidebar's order again.">
+  <img src="docs/screenshots/shortcuts-macos.webp" width="900" alt="The Shortcuts tab of Settings on macOS: a page picked for each of ⌘1 to ⌘9 and ⌘0, with Users on ⌘4 and Sandboxes on ⌘5, a button to use the sidebar's order again, and ⌃` for the terminal.">
 </p>
 
 ### Delete a scratch org
@@ -610,6 +612,7 @@ To work on the interface without building the app, run `npm run dev` and open ht
 | `?sandboxes=stopped` | Add a sandbox copy that Salesforce stopped |
 | `?templates=unlisted` | Salesforce won't list the org's sandbox templates, so New sandbox asks for a template ID |
 | `?active=acme-full` | Start with that connection active, by alias or username |
+| `?style=dracula` | Start with that terminal style |
 | `?terminal=fail` | The Terminal page can't start a shell |
 | `?port=signin` or `?port=app` | Browser sign-ins find port 1717 taken, by an earlier sign-in (which can be stopped) or by another app |
 
@@ -632,6 +635,7 @@ cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings &
 | `src/lib/soql-complete.ts`, `soql-lint.ts` | SOQL autocomplete, and the checks that underline mistakes as you type |
 | `src/lib/highlight.ts`, `code-themes.ts` | Code colors for Apex, SOQL and GraphQL, and the color themes |
 | `src/components/Terminal.tsx`, `src/lib/terminal.ts` | The Terminal page, and which keys go to the shell |
+| `src/components/TerminalSettings.tsx`, `src/lib/terminal-styles.ts` | Settings → Terminal, and the terminal's styles |
 | `src/lib/backend.ts` | The only place the interface talks to the Rust core |
 | `src-tauri/src/sf.rs` | Finds `sf`, runs it safely, removes secrets from its sign-in output |
 | `src-tauri/src/commands.rs` | The fixed list of actions the window may ask for |

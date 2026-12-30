@@ -26,6 +26,7 @@ import { mockUsersCalls } from './mock-users';
 import { MOCK_BACKUP_FOLDER, mockBackupCalls } from './mock-backup';
 import { mockOrgCopyCalls } from './mock-orgcopy';
 import { mockTerminalCalls } from './mock-terminal';
+import { isTerminalStyle, type TerminalStyleKey } from './terminal-styles';
 import { runLine } from './analyzer';
 import { shellArg } from './shell';
 import { mockBuildList, mockBuildReport, mockInstallReport, mockPackageList, mockPromote, mockStartBuild, mockStartInstall, mockVersions } from './mock-packages';
@@ -126,6 +127,8 @@ export function mockBackend(): Backend {
     accent: (p.get('accent') as Settings['accent']) || DEFAULT_SETTINGS.accent,
     showCommands: p.get('cmds') === '1',
     codeTheme: isCodeTheme(p.get('code')) ? (p.get('code') as CodeThemeKey) : DEFAULT_SETTINGS.codeTheme,
+    // ?style=dracula: the terminal's own style.
+    terminal: { ...DEFAULT_SETTINGS.terminal, ...(isTerminalStyle(p.get('style')) ? { style: p.get('style') as TerminalStyleKey } : {}) },
     groupBy: (['type', 'org', 'none'] as const).find((g) => g === p.get('group')) ?? DEFAULT_SETTINGS.groupBy,
     sidebarCollapsed: p.get('rail') === '1',
   };

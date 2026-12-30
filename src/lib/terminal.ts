@@ -1,10 +1,9 @@
 // The Terminal page's rules: which keys the shell gets and which stay sfDesk's, keeping
-// typed text in order on its way to the core, tab names, start folders and colors. The
-// page itself is components/Terminal.tsx.
+// typed text in order on its way to the core, tab names and start folders. The page
+// itself is components/Terminal.tsx, and its colors are in terminal-styles.ts.
 
 import { folderName } from './analyzer';
-import type { CodePalette } from './code-themes';
-import { pageDigit } from './page-keys';
+import { isTerminalShortcut, pageDigit } from './page-keys';
 import { isCommandsShortcut, isOpenOrgShortcut } from './palette';
 import { shellArg } from './shell';
 
@@ -127,6 +126,7 @@ export type TerminalKey = 'shell' | 'app' | 'copy' | 'paste' | 'new' | 'close' |
  */
 export function terminalKey(e: Keys, mac: boolean, selected: boolean): TerminalKey {
   if (e.code === 'Tab' && e.ctrlKey && !e.altKey && !e.metaKey) return e.shiftKey ? 'previous' : 'next';
+  if (isTerminalShortcut(e)) return 'app';
   if (mac) {
     if (!e.metaKey) return 'shell';
     if (e.ctrlKey || e.altKey) return 'app';
@@ -233,49 +233,4 @@ export function loadTerminalPrefs(raw: unknown): TerminalPrefs {
     recent: Array.isArray(r.recent) ? r.recent.filter((x): x is string => typeof x === 'string').slice(0, 8) : [],
     storeNoteRead: r.storeNoteRead === true,
   };
-}
-
-const LIGHT = {
-  black: '#24292f',
-  red: '#cf222e',
-  green: '#116329',
-  yellow: '#7d4e00',
-  blue: '#0969da',
-  magenta: '#8250df',
-  cyan: '#1b7c83',
-  white: '#6e7781',
-  brightBlack: '#57606a',
-  brightRed: '#a40e26',
-  brightGreen: '#1a7f37',
-  brightYellow: '#9a6700',
-  brightBlue: '#218bff',
-  brightMagenta: '#a475f9',
-  brightCyan: '#3192aa',
-  brightWhite: '#8c959f',
-};
-
-const DARK = {
-  black: '#484f58',
-  red: '#ff7b72',
-  green: '#3fb950',
-  yellow: '#d29922',
-  blue: '#58a6ff',
-  magenta: '#bc8cff',
-  cyan: '#39c5cf',
-  white: '#b1bac4',
-  brightBlack: '#6e7681',
-  brightRed: '#ffa198',
-  brightGreen: '#56d364',
-  brightYellow: '#e3b341',
-  brightBlue: '#79c0ff',
-  brightMagenta: '#d2a8ff',
-  brightCyan: '#56d4dd',
-  brightWhite: '#ffffff',
-};
-
-/** The terminal's colors: the background and text of the code theme, with the sixteen colors programs pick from. */
-export function terminalColors(pal: CodePalette) {
-  const background = pal.bg ?? (pal.dark ? '#1b1c20' : '#ffffff');
-  const foreground = pal.fg ?? (pal.dark ? '#e6e7ea' : '#1f2328');
-  return { background, foreground, cursor: foreground, cursorAccent: background, selectionBackground: pal.selection, ...(pal.dark ? DARK : LIGHT) };
 }

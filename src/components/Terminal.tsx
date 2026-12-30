@@ -7,12 +7,12 @@ import { FitAddon } from '@xterm/addon-fit';
 import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { Terminal as Xterm } from '@xterm/xterm';
-import { AtSign, FolderOpen, Plus, SquareTerminal, X } from 'lucide-react';
+import { AtSign, FolderOpen, Palette, Plus, SquareTerminal, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { rememberProject } from '../lib/analyzer';
 import { getBackend } from '../lib/backend';
-import { codePalette } from '../lib/code-themes';
-import { TerminalLink, cleanPaste, closeTab, loadTerminalPrefs, openTab, orgFlag, startFolders, stepTab, tabName, terminalColors, terminalKey, type Tabs } from '../lib/terminal';
+import { TerminalLink, cleanPaste, closeTab, loadTerminalPrefs, openTab, orgFlag, startFolders, stepTab, tabName, terminalKey, type Tabs } from '../lib/terminal';
+import { terminalColors, terminalFont } from '../lib/terminal-styles';
 import { errorText } from '../lib/types';
 import { useLinkedProject, useStore } from '../state/store';
 import { useUi } from '../theme/theme';
@@ -43,7 +43,7 @@ interface Pane {
 let lastTab = 0;
 
 export function TerminalView({ visible }: { visible: boolean }) {
-  const { s } = useStore();
+  const { s, act } = useStore();
   const { t, mac } = useUi();
   const [prefs, savePrefs] = useRemembered('sfdesk.terminal', loadTerminalPrefs);
   const active = s.orgs.find((o) => o.username === s.settings.activeUsername) ?? null;
@@ -205,6 +205,9 @@ export function TerminalView({ visible }: { visible: boolean }) {
           <Plus size={16} strokeWidth={2} aria-hidden />
         </button>
         <span style={{ flex: 1 }} />
+        <button type="button" className="od-act" onClick={() => act.set({ pop: 'settings', settingsTab: 'terminal' })} aria-label="Terminal appearance" title="Style, font and cursor" style={{ flex: '0 0 auto', width: 30, height: 30, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', border: 0, borderRadius: t.btnRadius, background: 'transparent', color: t.text2 }}>
+          <Palette size={16} strokeWidth={1.9} aria-hidden />
+        </button>
         <MenuButton Icon={FolderOpen} label="Open in" groups={groups} />
         <ToolButton
           Icon={AtSign}
@@ -272,9 +275,21 @@ function TerminalPane({ tab, visible, panes, browsing, onStart }: { tab: Tab; vi
   const { s, act } = useStore();
   const { t, mac, dark } = useUi();
   const host = useRef<HTMLDivElement>(null);
-  const colors = useMemo(() => terminalColors(codePalette(s.settings.codeTheme, dark)), [s.settings.codeTheme, dark]);
+  const { codeTheme, terminal: look } = s.settings;
+  const { style, shade } = look;
+  const colors = useMemo(() => terminalColors({ style, shade }, { codeTheme, dark }), [style, shade, codeTheme, dark]);
+  const looks = useMemo(
+    () => ({
+      theme: colors,
+      fontFamily: terminalFont(look.font, mac),
+      fontSize: look.size,
+      cursorStyle: look.cursor,
+      cursorBlink: look.blink && !window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+    }),
+    [colors, look, mac],
+  );
   const xterm = useRef<{ term: Xterm; fit: () => void } | null>(null);
-  const first = useRef({ colors, folder: tab.folder });
+  const first = useRef({ looks, folder: tab.folder });
 
   useEffect(() => {
     const el = host.current;
@@ -282,14 +297,10 @@ function TerminalPane({ tab, visible, panes, browsing, onStart }: { tab: Tab; vi
     const term = new Xterm({
       // The unicode addon needs it.
       allowProposedApi: true,
-      cursorBlink: !window.matchMedia('(prefers-reduced-motion: reduce)').matches,
-      // Menlo first on a Mac: its lines and corners join up, so sf's tables have no gaps.
-      fontFamily: mac ? "Menlo, 'SF Mono', Monaco, monospace" : "'Cascadia Mono', Consolas, 'DejaVu Sans Mono', monospace",
-      fontSize: 13,
+      ...first.current.looks,
       // Programs pick colors for a black screen. This keeps them readable on a white one.
       minimumContrastRatio: 4.5,
       scrollback: 10000,
-      theme: first.current.colors,
       linkHandler: { activate: (e, url) => openLink(e, url), hover: (_, url) => linkTip(url), leave: () => linkTip(null) },
     });
     // With the address, as a program can print a link that says another one.
@@ -435,8 +446,11 @@ function TerminalPane({ tab, visible, panes, browsing, onStart }: { tab: Tab; vi
   }, [tab.id, mac, panes, onStart, act]);
 
   useEffect(() => {
-    if (xterm.current) xterm.current.term.options.theme = colors;
-  }, [colors]);
+    if (!xterm.current) return;
+    Object.assign(xterm.current.term.options, looks);
+    // Another font or size fits other rows and columns.
+    xterm.current.fit();
+  }, [looks]);
 
   // Ready to type in as soon as it shows, unless something is open over it.
   useEffect(() => {

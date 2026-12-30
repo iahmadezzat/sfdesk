@@ -2,17 +2,18 @@ import { Check, ChevronDown, ChevronUp, CircleAlert, Copy, ExternalLink, KeyRoun
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { canSignInAgain, isLiveScratch, KINDS, pickerGroups, recentOrgs, relTime, type PickerRow } from '../lib/orgs';
 import { commandsShortcut, highlightParts, openPickedShortcut } from '../lib/palette';
-import { useStore } from '../state/store';
+import { useStore, type SettingsTab } from '../state/store';
 import { ACCENTS, type AccentKey } from '../theme/tokens';
 import { CODE_THEME_KEYS, codePalette, codeThemeLabel, codeVars, type CodeThemeKey } from '../lib/code-themes';
 import { highlightHtml } from '../lib/highlight';
 import { useCopy } from './Page';
 import { Select, Tabs } from './Panels';
 import { useUi } from '../theme/theme';
-import { digitShortcut, PAGE_DIGITS, pickPageKey, savedPageKeys } from '../lib/page-keys';
+import { digitShortcut, PAGE_DIGITS, pickPageKey, savedPageKeys, terminalShortcut } from '../lib/page-keys';
 import { ConnectionMenu } from './ConnectionMenu';
 import { Keys } from './Palette';
 import { PAGES, shownPageKeys, shownPages, sidebarPopLeft } from './Sidebar';
+import { TerminalSettings } from './TerminalSettings';
 import { APP_ICONS, AppIcon, ErrorDetails, KindAvatar, PopHeader, Popover, SecondaryButton, Spinner, srOnly, StatusDot, Switch } from './ui';
 import { REMINDER_CHOICES } from '../lib/reminders';
 
@@ -617,15 +618,13 @@ function CodeColors() {
   );
 }
 
-type SettingsTab = 'general' | 'appearance' | 'shortcuts' | 'advanced';
 const SETTINGS_TABS: { key: SettingsTab; label: string }[] = [
   { key: 'general', label: 'General' },
   { key: 'appearance', label: 'Appearance' },
+  { key: 'terminal', label: 'Terminal' },
   { key: 'shortcuts', label: 'Shortcuts' },
   { key: 'advanced', label: 'Advanced' },
 ];
-/** The tab Settings opens on: the one used last, while sfDesk is open. */
-let lastSettingsTab: SettingsTab = 'general';
 
 /** A titled group of settings. */
 function SettingGroup({ title, id, divider, children }: { title: string; id?: string; divider?: boolean; children: ReactNode }) {
@@ -703,12 +702,9 @@ function PageShortcuts() {
 export function SettingsPopover() {
   const { s, act } = useStore();
   const { t, seg, dark, mac } = useUi();
-  const [tab, setTab] = useState<SettingsTab>(lastSettingsTab);
   if (s.pop !== 'settings') return null;
-  const pick = (k: SettingsTab) => {
-    lastSettingsTab = k;
-    setTab(k);
-  };
+  const tab = s.settingsTab;
+  const pick = (settingsTab: SettingsTab) => act.set({ settingsTab });
   const themes = [
     { key: 'system', label: 'Match system' },
     { key: 'light', label: 'Light' },
@@ -801,7 +797,20 @@ export function SettingsPopover() {
         </SettingGroup>
       </>
     ),
-    shortcuts: <PageShortcuts />,
+    terminal: <TerminalSettings />,
+    shortcuts: (
+      <>
+        <PageShortcuts />
+        <SettingGroup title="Terminal" divider>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13 }}>
+            <span style={{ flex: `0 0 ${mac ? 32 : 50}px`, display: 'inline-flex' }}>
+              <Keys keys={terminalShortcut(mac)} />
+            </span>
+            Opens it, and goes back when pressed again
+          </div>
+        </SettingGroup>
+      </>
+    ),
     advanced: (
       <>
         <SettingGroup title="Commands">
@@ -827,7 +836,7 @@ export function SettingsPopover() {
     ),
   };
   return (
-    <Popover label="Settings" style={{ width: 384, left: sidebarPopLeft(mac, s.settings.sidebarCollapsed, s.buttons), bottom: 16, gap: 12, maxHeight: 'calc(100% - 32px)', overflow: 'hidden' }}>
+    <Popover label="Settings" style={{ width: 440, left: sidebarPopLeft(mac, s.settings.sidebarCollapsed, s.buttons), bottom: 16, gap: 12, maxHeight: 'calc(100% - 32px)', overflow: 'hidden' }}>
       <PopHeader title="Settings" onClose={() => act.set({ pop: null })} />
       <Tabs items={SETTINGS_TABS} value={tab} onChange={pick} label="Settings sections" style={{ alignSelf: 'flex-start' }} />
       {/* Every tab sits in the same grid cell, so the popover keeps the tallest
