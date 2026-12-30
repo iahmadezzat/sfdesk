@@ -42,6 +42,9 @@ interface Pane {
 
 let lastTab = 0;
 
+/** A dialog open over this page. One left open on another page is there too, but hidden. */
+const dialogShows = () => [...document.querySelectorAll('[aria-modal="true"]')].some((d) => d.getClientRects().length > 0);
+
 export function TerminalView({ visible }: { visible: boolean }) {
   const { s, act } = useStore();
   const { t, mac } = useUi();
@@ -105,7 +108,7 @@ export function TerminalView({ visible }: { visible: boolean }) {
       // is still held down from closing the last one.
       if (k === 'close' && !now.tab && !e.repeat) return;
       e.preventDefault();
-      if (document.querySelector('[aria-modal="true"]')) return;
+      if (dialogShows()) return;
       if (k === 'next' || k === 'previous') setTabs((s) => stepTab(s, k === 'next' ? 1 : -1));
       else if (e.repeat) return;
       else if (k === 'new') now.add(now.linked);
@@ -462,17 +465,20 @@ function TerminalPane({ tab, visible, panes, browsing, onStart }: { tab: Tab; vi
 
   useEffect(() => {
     if (!xterm.current) return;
-    Object.assign(xterm.current.term.options, looks);
+    const { fontFamily, fontSize, ...rest } = looks;
+    // A hidden tab gets a new font or size once it shows: xterm.js measures the letters
+    // when that changes, and on an older macOS it can't while they are hidden.
+    Object.assign(xterm.current.term.options, visible ? looks : rest);
     // Another font or size fits other rows and columns.
     xterm.current.fit();
-  }, [looks]);
+  }, [looks, visible]);
 
   // Ready to type in as soon as it shows, unless something is open over it.
   useEffect(() => {
     if (!visible || !xterm.current) return;
     xterm.current.fit();
     if (browsing.current) browsing.current = false;
-    else if (!document.querySelector('[aria-modal="true"]')) xterm.current.term.focus();
+    else if (!dialogShows()) xterm.current.term.focus();
   }, [visible, browsing]);
 
   return (

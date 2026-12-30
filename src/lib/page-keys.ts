@@ -39,11 +39,12 @@ export const terminalShortcut = (mac: boolean) => (mac ? '⌃`' : 'Ctrl+`');
 
 /**
  * Control-backquote, as in Visual Studio Code: opens the terminal, and goes back from it.
- * By the key's place, left of the 1, or by what it types: keyboards with one more key
- * have the backquote elsewhere.
+ * By the key's place, left of the 1, or by what it types. On a Mac, keyboards with a key
+ * between the left Shift and the Z call that one Backquote and the one left of the 1
+ * IntlBackslash, so there both work.
  */
-export function isTerminalShortcut(e: Keys): boolean {
-  return e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && (e.code === 'Backquote' || e.key === '`');
+export function isTerminalShortcut(e: Keys, mac: boolean): boolean {
+  return e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && (e.code === 'Backquote' || e.key === '`' || (mac && e.code === 'IntlBackslash'));
 }
 
 /**

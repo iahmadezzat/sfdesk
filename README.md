@@ -242,7 +242,7 @@ Backups only read from the org; only a restore you confirm writes to it. Each ba
 - **Tabs.** Open as many as you need. They keep running while you're on another page, and closing one asks first if a command is still running. Quitting sfDesk closes them all.
 - **Insert connection** types `--target-org` and the active connection's name for you. Without it, `sf` runs on its own default org, as in any terminal, whatever connection is active in sfDesk.
 - **Shortcuts as you know them.** On macOS: ⌘T new terminal, ⌘W close, ⌃Tab or ⇧⌘] next, ⌘C and ⌘V. On Windows: Ctrl+Shift+T, Ctrl+Shift+W, Ctrl+Tab, and Ctrl+C copies when something is selected and stops the command when nothing is. There, Ctrl+R, Ctrl+K and Ctrl+B go to the shell while you type in it.
-- **⌃\` opens it from any page** (Ctrl+\` on Windows), as in Visual Studio Code, and goes back to where you were when pressed again. To give it one of ⌘1 to ⌘0 as well, pick Terminal in Settings → Shortcuts.
+- **⌃\` opens it from any page** (Ctrl+\` on Windows, the key left of the 1), as in Visual Studio Code, and goes back to where you were when pressed again. To give it one of ⌘1 to ⌘0 as well, pick Terminal in Settings → Shortcuts.
 - **A look of its own.** Settings → Terminal has 14 styles, from Dracula, Nord and Solarized to a green or amber screen, plus the font, text size and cursor. It can stay dark while the app is light. Until you pick one, it matches the app and your code colors.
 - **Links** open with ⌘-click (Ctrl-click on Windows).
 

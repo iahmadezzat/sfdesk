@@ -135,7 +135,7 @@ export type TerminalKey = 'shell' | 'app' | 'copy' | 'paste' | 'new' | 'close' |
  */
 export function terminalKey(e: Keys, mac: boolean, selected: boolean): TerminalKey {
   if (e.code === 'Tab' && e.ctrlKey && !e.altKey && !e.metaKey) return e.shiftKey ? 'previous' : 'next';
-  if (isTerminalShortcut(e)) return 'app';
+  if (isTerminalShortcut(e, mac)) return 'app';
   if (mac) {
     // By word, as Terminal does it. Shells don't know the codes xterm sends for these.
     if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {

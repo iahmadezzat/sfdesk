@@ -115,7 +115,7 @@ function Shell() {
   useEffect(() => {
     if (s.firstRun) return;
     const onKey = (e: KeyboardEvent) => {
-      if (isTerminalShortcut(e)) {
+      if (isTerminalShortcut(e, mac)) {
         e.preventDefault();
         if (e.repeat || s.dialog) return;
         const back = beforeTerminal.current;

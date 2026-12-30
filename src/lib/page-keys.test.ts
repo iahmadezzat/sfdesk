@@ -86,14 +86,23 @@ describe('isTerminalShortcut', () => {
   const key = (code: string, k: string, mods = '') => ({ code, key: k, metaKey: mods.includes('m'), ctrlKey: mods.includes('c'), altKey: mods.includes('a'), shiftKey: mods.includes('s') });
 
   it('is Control with the key left of the 1, whatever that types', () => {
-    expect(isTerminalShortcut(key('Backquote', '`', 'c'))).toBe(true);
-    expect(isTerminalShortcut(key('Backquote', 'ذ', 'c'))).toBe(true);
-    expect(isTerminalShortcut(key('IntlBackslash', '`', 'c'))).toBe(true);
+    for (const mac of [true, false]) {
+      expect(isTerminalShortcut(key('Backquote', '`', 'c'), mac)).toBe(true);
+      expect(isTerminalShortcut(key('Backquote', 'ذ', 'c'), mac)).toBe(true);
+      expect(isTerminalShortcut(key('IntlBackslash', '`', 'c'), mac)).toBe(true);
+    }
+  });
+
+  it('finds that key on a European Mac keyboard, where it has another name', () => {
+    expect(isTerminalShortcut(key('IntlBackslash', '^', 'c'), true)).toBe(true);
+    expect(isTerminalShortcut(key('IntlBackslash', '§', 'c'), true)).toBe(true);
+    // On Windows that name is the key next to the left Shift.
+    expect(isTerminalShortcut(key('IntlBackslash', '<', 'c'), false)).toBe(false);
   });
 
   it('leaves the other modifiers alone: ⌘` goes through the windows on a Mac', () => {
-    for (const mods of ['', 'm', 'mc', 'ca', 'cs']) expect(isTerminalShortcut(key('Backquote', '`', mods))).toBe(false);
-    expect(isTerminalShortcut(key('Digit1', '1', 'c'))).toBe(false);
+    for (const mods of ['', 'm', 'mc', 'ca', 'cs']) expect(isTerminalShortcut(key('Backquote', '`', mods), true)).toBe(false);
+    expect(isTerminalShortcut(key('Digit1', '1', 'c'), true)).toBe(false);
   });
 });
 
