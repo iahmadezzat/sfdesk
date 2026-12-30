@@ -66,7 +66,7 @@ The Mac app is signed and notarized, so it opens without a warning. The Windows 
 
 The app updates itself: it checks once a day, or whenever you press **Check for updates** in the About window (ⓘ in the sidebar) or ⌘K. That includes copies installed with Homebrew, so `brew upgrade` leaves sfDesk alone. The Microsoft Store updates the Store copy itself.
 
-The Store copy works like the others, with one difference: to update the Salesforce CLI or install Code Analyzer, it shows the command to run in a terminal and a Copy button, instead of running it. Windows keeps a Store app's own changes to AppData apart from the rest of the system, so a CLI update made from inside it would reach only sfDesk. Your sign-ins aren't affected: they're shared with the terminal as usual.
+The Store copy works like the others, with one difference: to update the Salesforce CLI or install Code Analyzer, it shows the command to run in a terminal and a Copy button, instead of running it. Windows keeps a Store app's own changes to AppData apart from the rest of the system, so a CLI update made from inside it would reach only sfDesk. The same goes for anything you install from its Terminal page, so use Windows Terminal for that. Your sign-ins aren't affected: they're shared with the terminal as usual.
 
 ## What it does
 
@@ -89,6 +89,7 @@ sfDesk shows every Salesforce org your computer is signed in to, and gives you a
 | **Sandboxes** | Create, clone, refresh and delete sandboxes, and follow each copy | |
 | **Users** | Find a user, edit their fields, reset their password, freeze them, log in as them and manage their permission sets | |
 | **Backup** | Back up an org's records, and if you like its files and metadata, to a folder, now or every day or week, and put deleted or changed records back from a backup | |
+| **Terminal** | Type commands in your own shell, in tabs, starting in your project folder | |
 | **Org Info** | Check security health, limits, storage, licenses and installed packages, or compare two orgs | |
 
 Shortcuts are shown for macOS. On Windows, use Ctrl for ⌘, Alt for ⌥ and Enter for ↵. The page shortcuts follow the sidebar's order until you [pick your own](#make-the-shortcuts-yours) in Settings → Shortcuts.
@@ -233,6 +234,15 @@ Every change asks first. On production, sfDesk checks with the org itself and sa
   A backup of changes is restored together with the full backup before it. Production asks first. Each restore writes a log next to the backup: a CSV per object with every record's old Id, new Id and what happened.
 
 Backups only read from the org; only a restore you confirm writes to it. Each backup has a `backup.json` describing what it holds, so it explains itself later.
+
+### Terminal
+
+- **Your own shell**, for whatever has no button yet: zsh or the shell you use on macOS, PowerShell on Windows, with your own settings, aliases and history. Programs that take over the screen, such as `vim` or `top`, work too.
+- **Starts in your project.** A new terminal opens in the active connection's project folder, or your home folder if it has none. **Open in** starts one in another project or any folder you choose.
+- **Tabs.** Open as many as you need. They keep running while you're on another page, and closing one asks first if a command is still running. Quitting sfDesk closes them all.
+- **Insert connection** types `--target-org` and the active connection's name for you. Without it, `sf` runs on its own default org, as in any terminal, whatever connection is active in sfDesk.
+- **Shortcuts as you know them.** On macOS: ⌘T new terminal, ⌘W close, ⌃Tab or ⇧⌘] next, ⌘C and ⌘V. On Windows: Ctrl+Shift+T, Ctrl+Shift+W, Ctrl+Tab, and Ctrl+C copies when something is selected and stops the command when nothing is. There, Ctrl+R, Ctrl+K and Ctrl+B go to the shell while you type in it.
+- **Links** open with ⌘-click (Ctrl-click on Windows). Colors follow your code colors in Settings → Appearance.
 
 ### Org Info
 
@@ -434,6 +444,14 @@ Open **Org Info**, choose **Compare** and pick the second org. sfDesk reads both
   <img src="docs/screenshots/compare-macos.webp" width="900" alt="The Compare tab of Org Info on macOS: a production org next to its sandbox, with org-wide coverage of 78% against 82%, the 4 details that differ, such as release and instance, and Apex classes whose coverage changed or that only one org has.">
 </p>
 
+### Use the terminal
+
+Open **Terminal** and type. It's your own shell, already in the active connection's project folder, so `git`, `npm` and any `sf` command work as they do elsewhere. Press **Insert connection** to add `--target-org` with the active connection to the command you're typing, and **+** for another tab.
+
+<p align="center">
+  <img src="docs/screenshots/terminal-macos.webp" width="900" alt="The Terminal page on macOS: a zsh prompt in the dreamhouse project folder, the table that sf org list prints, and a finished deploy to acme-uat with 42 components and 64 passing tests. Tabs above, with buttons to open a terminal in another folder and to insert the active connection.">
+</p>
+
 ### Make the shortcuts yours
 
 ⌘1 to ⌘9 and ⌘0 open the first ten pages in the sidebar. To change that, open **Settings** (⌘,), choose **Shortcuts** and pick a page for each key, or **No page** to leave one free. Picking a page that already has a shortcut swaps the two, and **Use the sidebar's order** puts everything back. The new keys show in the sidebar's tooltips and in ⌘K.
@@ -463,7 +481,8 @@ The same app follows Windows 11's design: Mica, Fluent controls and the standard
 sfDesk is a thin, friendly layer over the official [Salesforce CLI](https://developer.salesforce.com/tools/salesforcecli). Every action runs a real `sf` command on your computer.
 
 - **No passwords or tokens are stored by sfDesk.** The Salesforce CLI keeps your sign-ins, encrypted, exactly as it does when you use it in Terminal. sfDesk removes tokens from sf's sign-in details before the window ever sees them.
-- **Only a fixed list of commands can run.** The window can't ask for arbitrary commands; every button maps to one named action, and every value (aliases, usernames, sign-in addresses, object names, queries, scripts) is checked first. Commands run directly, never through a shell.
+- **Buttons run only a fixed list of commands.** Every button maps to one named action, and every value (aliases, usernames, sign-in addresses, object names, queries, scripts) is checked first. Commands run directly, never through a shell.
+- **The Terminal page is the one exception.** It's your own shell and runs what you type, with your account's rights, like any other terminal app. Nothing opens one or types in it but you.
 - **Sign-in happens in your browser**, on Salesforce's own page.
 - **Sign-ins leave the Salesforce CLI only when you ask.** An export with sign-ins is locked with your password (Argon2id and XChaCha20-Poly1305), and nothing in it, not even the usernames, can be read without it. sfDesk never keeps the password.
 - **Nothing is sent anywhere else.** The only network calls sfDesk makes itself are the update checks (GitHub for sfDesk, and Salesforce's download site for the CLI version, or the npm registry if you installed the CLI with npm or that site doesn't answer) and the CLI installer from Salesforce's download site when you choose to install the CLI.
@@ -512,6 +531,10 @@ Workbench and Salesforce Inspector work in a browser session for one org, and th
 ### Can sfDesk back up my org?
 
 Yes. The Backup page copies every record of an org to a folder on your computer as CSV files, with the Bulk API, and can add attachments and files and the org's metadata. It can run every day or week while sfDesk is open, copy only what changed since the last backup, and keep only the newest few. It restores too: it compares a backup with the org, then puts back deleted records (undeleting them, or inserting them again with their files and lookups) and rolls changed ones back to the backup's values, as you pick. The metadata folder deploys back with Deploy & Retrieve or `sf project deploy start --metadata-dir`.
+
+### Does sfDesk have a terminal?
+
+Yes. The Terminal page opens your own shell (zsh or whatever you use on macOS, PowerShell on Windows) in tabs, starting in the active connection's project folder. Use it for `git`, `npm` or `sf` commands sfDesk has no button for. `sf` uses its own default org there unless you name one, and **Insert connection** adds the active connection to your command.
 
 ### Can I copy data from production to a sandbox?
 
@@ -573,7 +596,7 @@ To work on the interface without building the app, run `npm run dev` and open ht
 
 | Option | Effect |
 | --- | --- |
-| `?view=query` | Open that page (`connections`, `schema`, `query`, `graphql`, `data`, `apex`, `tests`, `logs`, `jobs`, `deploy`, `analyzer`, `packages`, `sandboxes`, `users` or `org`) |
+| `?view=query` | Open that page (`connections`, `schema`, `query`, `graphql`, `data`, `apex`, `tests`, `logs`, `jobs`, `deploy`, `analyzer`, `packages`, `sandboxes`, `users`, `backup`, `terminal` or `org`) |
 | `?platform=mac` or `?platform=windows` | Show that platform's look |
 | `?theme=light`, `dark` or `colorful` | Start in that theme |
 | `?accent=grape` | Start with that accent color |
@@ -587,6 +610,7 @@ To work on the interface without building the app, run `npm run dev` and open ht
 | `?sandboxes=stopped` | Add a sandbox copy that Salesforce stopped |
 | `?templates=unlisted` | Salesforce won't list the org's sandbox templates, so New sandbox asks for a template ID |
 | `?active=acme-full` | Start with that connection active, by alias or username |
+| `?terminal=fail` | The Terminal page can't start a shell |
 | `?port=signin` or `?port=app` | Browser sign-ins find port 1717 taken, by an earlier sign-in (which can be stopped) or by another app |
 
 Checks:
@@ -607,9 +631,11 @@ cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings &
 | `src/lib/orgs.ts` | Turns `sf org list` output into what the app shows |
 | `src/lib/soql-complete.ts`, `soql-lint.ts` | SOQL autocomplete, and the checks that underline mistakes as you type |
 | `src/lib/highlight.ts`, `code-themes.ts` | Code colors for Apex, SOQL and GraphQL, and the color themes |
+| `src/components/Terminal.tsx`, `src/lib/terminal.ts` | The Terminal page, and which keys go to the shell |
 | `src/lib/backend.ts` | The only place the interface talks to the Rust core |
 | `src-tauri/src/sf.rs` | Finds `sf`, runs it safely, removes secrets from its sign-in output |
 | `src-tauri/src/commands.rs` | The fixed list of actions the window may ask for |
+| `src-tauri/src/terminal.rs` | The Terminal page's shells: starting them, passing text both ways and closing them |
 | `src-tauri/src/pools.rs` | Scratch org pools: filling them and handing out orgs |
 | `src-tauri/src/transfer.rs` | The connections file for export and import, and its password lock |
 | `src-tauri/src/devtools.rs` | Debug logs, trace flags, Apex test runs and code coverage |

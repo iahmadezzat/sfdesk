@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
-import { ArrowDownUp, Boxes, CalendarClock, DatabaseBackup, ChevronsUpDown, Cloud, CloudUpload, Download, ExternalLink, Gauge, Info, Menu, Network, Package, PanelLeft, ScanSearch, ScrollText, Settings as Gear, SquareCode, Table2, TestTubes, UserCog } from 'lucide-react';
+import { ArrowDownUp, Boxes, CalendarClock, DatabaseBackup, ChevronsUpDown, Cloud, CloudUpload, Download, ExternalLink, Gauge, Info, Menu, Network, Package, PanelLeft, ScanSearch, ScrollText, Settings as Gear, SquareCode, SquareTerminal, Table2, TestTubes, UserCog } from 'lucide-react';
 import { GraphqlIcon } from './icons';
 import { useStore, type View } from '../state/store';
 import { useUi } from '../theme/theme';
@@ -30,6 +30,7 @@ export const PAGES: { view: View; label: string; Icon: typeof Table2; keywords?:
   { view: 'sandboxes', label: 'Sandboxes', Icon: Boxes, keywords: 'sandbox create clone refresh copy activate environment' },
   { view: 'users', label: 'Users', Icon: UserCog, keywords: 'permission sets groups password reset freeze unfreeze unlock locked out log in as login history profile' },
   { view: 'backup', label: 'Backup', Icon: DatabaseBackup, keywords: 'backup back up export all data records attachments files documents metadata snapshot schedule daily weekly archive restore copy' },
+  { view: 'terminal', label: 'Terminal', Icon: SquareTerminal, keywords: 'shell console command line cli prompt zsh bash powershell sf' },
   { view: 'org', label: 'Org Info', Icon: Gauge },
 ];
 

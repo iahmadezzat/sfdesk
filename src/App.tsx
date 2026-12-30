@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Header, Filters, ExpiredBanner, OrgTable } from './components/Connections';
 import { AboutDialog, AddDialog, DeleteScratchDialog, RemoveDialog, ScratchDialog } from './components/Dialogs';
 import { ExportDialog, ImportDialog } from './components/Transfer';
@@ -29,10 +29,14 @@ import { AppIcon } from './components/ui';
 import { getBackend } from './lib/backend';
 import { installScrollbars } from './lib/scrollbars';
 import { installWebMenu } from './lib/webmenu';
+import { shellHasKeys } from './lib/terminal';
 import { StoreProvider, useStore } from './state/store';
 import { PoolsProvider } from './state/pools';
 import { detectPlatform, type Platform } from './theme/tokens';
 import { UiProvider, makeUi, useResolvedTheme } from './theme/theme';
+
+/** Loaded when it first shows: its terminal emulator is most of the page. */
+const TerminalView = lazy(() => import('./components/Terminal').then((m) => ({ default: m.TerminalView })));
 
 /**
  * Whether the OS paints a translucent backdrop behind the window. macOS always
@@ -143,7 +147,8 @@ function Shell() {
   useEffect(() => {
     if (s.firstRun) return;
     const onKey = (e: KeyboardEvent) => {
-      if (isPaletteShortcut(e, mac)) {
+      // A Windows shell has its own use for Ctrl+K.
+      if (isPaletteShortcut(e, mac) && !shellHasKeys(e.target, mac)) {
         e.preventDefault();
         if (palette) setPalette(null);
         // Not over another dialog: that one finishes first.
@@ -179,7 +184,8 @@ function Shell() {
   // gets these keys: on Windows it would reload sfDesk itself.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!isRefreshShortcut(e, mac)) return;
+      // Except a Windows shell, where Ctrl+R searches the history.
+      if (!isRefreshShortcut(e, mac) || shellHasKeys(e.target, mac)) return;
       e.preventDefault();
       if (e.repeat) return;
       const b = refreshButton();
@@ -343,6 +349,11 @@ function Shell() {
                 {opened.current.has('sandboxes') && <SandboxesView visible={s.view === 'sandboxes'} />}
                 {opened.current.has('users') && <UsersView visible={s.view === 'users'} />}
                 {opened.current.has('backup') && <BackupView visible={s.view === 'backup'} />}
+                {opened.current.has('terminal') && (
+                  <Suspense fallback={null}>
+                    <TerminalView visible={s.view === 'terminal'} />
+                  </Suspense>
+                )}
                 {opened.current.has('org') && <OrgInfoView visible={s.view === 'org'} />}
                 <LastCommand />
                 {onConnections && <BulkBar />}

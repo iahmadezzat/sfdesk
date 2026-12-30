@@ -144,6 +144,7 @@ export function structuredData(values, faq) {
       'Users: permission sets and groups, password resets, freeze, unlock and log in as',
       'Org backups of records, files and metadata, scheduled daily or weekly, with changes-only backups and history',
       'Org health check, limits, licenses and org comparison',
+      'A built-in terminal with tabs that starts in your project folder',
     ],
   };
   const source = {

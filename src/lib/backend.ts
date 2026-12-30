@@ -1,6 +1,7 @@
 // The one place the UI talks to the Rust core. Each call maps to a named
 // command in src-tauri/src/commands.rs; there is no way to run arbitrary sf
-// commands from here. Outside Tauri (a plain browser, for UI work and
+// commands from here. The Terminal page is the exception: it types into the
+// person's own shell (src-tauri/src/terminal.rs). Outside Tauri (a plain browser, for UI work and
 // screenshots) the same calls go to an in-memory mock.
 
 import type { AppUpdate, CliInfo, Ran, Settings, WindowButtons } from './types';
@@ -16,10 +17,11 @@ import type { OpenPage } from './orgs';
 import type { BackupPick, BackupPlan, BackupStatus } from './backup';
 import type { CopyChoice, CopyInput, CopyStatus } from './orgcopy';
 import type { RestoreChoice, RestoreStatus } from './restore';
+import type { OpenedTerminal, TerminalCalls, TerminalEvents } from './terminal';
 
 export type SaveKind = 'csv' | 'json' | 'log' | 'svg';
 
-export interface Backend {
+export interface Backend extends TerminalCalls {
   native: boolean;
   /** Installed from the Microsoft Store, which updates it: the app's own updater stays off. */
   appFromStore: boolean;
@@ -189,6 +191,11 @@ export interface Backend {
   poolDeleteOrg(id: string, username: string): Promise<Ran>;
   /** A system notification about scratch orgs that expire soon. The core writes the text. */
   expiryNotify(orgs: { name: string; daysLeft: number }[]): Promise<void>;
+
+  /** Starts the person's shell in a new terminal, in `folder` or the home folder. */
+  terminalOpen(input: { cols: number; rows: number; folder: string | null }, on: TerminalEvents): Promise<OpenedTerminal>;
+  /** Whether a command is running in it, so closing would stop one. */
+  terminalBusy(id: number): Promise<boolean>;
 
   /** The home folder, to read paths typed with ~. */
   homeDir(): Promise<string | null>;
@@ -483,7 +490,7 @@ export interface SourceLines {
 export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 
 async function tauriBackend(): Promise<Backend> {
-  const { invoke } = await import('@tauri-apps/api/core');
+  const { Channel, invoke } = await import('@tauri-apps/api/core');
   const { listen } = await import('@tauri-apps/api/event');
   const { getVersion } = await import('@tauri-apps/api/app');
   const { getCurrentWindow } = await import('@tauri-apps/api/window');
@@ -635,6 +642,17 @@ async function tauriBackend(): Promise<Backend> {
     poolFillStop: () => invoke('pool_fill_stop'),
     poolDeleteOrg: (id, username) => invoke('pool_delete_org', { id, username }),
     expiryNotify: (orgs) => invoke('expiry_notify', { orgs }),
+
+    async terminalOpen(input, on) {
+      const events = new Channel<ArrayBuffer | { exit: number | null }>();
+      events.onmessage = (m) => (m instanceof ArrayBuffer ? on.output(new Uint8Array(m)) : on.exit(m.exit));
+      return invoke('terminal_open', { ...input, events });
+    },
+    terminalWrite: (id, data) => invoke('terminal_write', { id, data }),
+    terminalResize: (id, cols, rows) => invoke('terminal_resize', { id, cols, rows }),
+    terminalSeen: (id, bytes) => invoke('terminal_seen', { id, bytes }),
+    terminalBusy: (id) => invoke('terminal_busy', { id }),
+    terminalClose: (id) => invoke('terminal_close', { id }),
 
     homeDir: async () => {
       const { homeDir } = await import('@tauri-apps/api/path');

@@ -25,6 +25,7 @@ import { mockSandboxes } from './mock-sandboxes';
 import { mockUsersCalls } from './mock-users';
 import { MOCK_BACKUP_FOLDER, mockBackupCalls } from './mock-backup';
 import { mockOrgCopyCalls } from './mock-orgcopy';
+import { mockTerminalCalls } from './mock-terminal';
 import { runLine } from './analyzer';
 import { shellArg } from './shell';
 import { mockBuildList, mockBuildReport, mockInstallReport, mockPackageList, mockPromote, mockStartBuild, mockStartInstall, mockVersions } from './mock-packages';
@@ -36,6 +37,7 @@ import { oneLine, parseSelect } from './soql';
 import type { ImportItem } from './transfer';
 import { DEFAULT_SETTINGS, type CliInfo, type Ran, type SfError, type Settings } from './types';
 import { isCodeTheme, type CodeThemeKey } from './code-themes';
+import { detectPlatform } from '../theme/tokens';
 
 const LATEST_CLI = '2.159.7';
 const APP_VERSION = '0.1.0';
@@ -933,6 +935,7 @@ export function mockBackend(): Backend {
     ...userCalls,
     ...backupCalls,
     ...orgCopyCalls,
+    ...mockTerminalCalls(MOCK_HOME, detectPlatform() === 'windows'),
 
     homeDir: async () => MOCK_HOME,
     async pickFolder(title) {

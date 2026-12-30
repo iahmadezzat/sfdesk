@@ -35,6 +35,7 @@ mod settings;
 mod sf;
 mod snippets;
 mod store;
+mod terminal;
 mod transfer;
 mod users;
 mod xlsx;
@@ -62,9 +63,18 @@ pub fn run() {
                 icon::apply(app.handle(), &settings.app_icon);
             }
             app.manage(AppState::new(dir, settings));
+            app.manage(terminal::Terminals::default());
             // Scheduled backups run while the app is open.
             backup_plan::start_clock(app.handle().clone());
             Ok(())
+        })
+        // A page that loads again has no terminals, so the shells of the last one end.
+        .on_page_load(|webview, page| {
+            if page.event() == tauri::webview::PageLoadEvent::Started {
+                if let Some(open) = webview.try_state::<terminal::Terminals>() {
+                    open.close_all();
+                }
+            }
         })
         .invoke_handler(tauri::generate_handler![
             store::app_from_store,
@@ -242,6 +252,12 @@ pub fn run() {
             users::user_login_set,
             users::user_password_reset,
             users::user_open,
+            terminal::terminal_open,
+            terminal::terminal_write,
+            terminal::terminal_resize,
+            terminal::terminal_seen,
+            terminal::terminal_busy,
+            terminal::terminal_close,
             commands::settings_get,
             commands::settings_set,
         ])

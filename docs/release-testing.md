@@ -334,6 +334,23 @@ Needs two published releases, N and N+1.
   from `sf org list`. With the Dev Hub's connection removed, the dialog says to
   add it. When deleting the default org fails (a user without the permission), it is
   still the default org.
+- [ ] Terminal, on a real Mac and a real Windows PC (CI only tests the core there,
+  and the page has only been tried in the preview and a Linux build). It opens
+  in the active connection's project folder with your own prompt, aliases and
+  colors, `sf org list` draws a table without gaps, and accents, emoji and
+  Arabic look right. `git log`, `vim` or `top` fill the window and follow it
+  when it's resized. Hold a key, paste a long text and print a big file:
+  nothing is lost or out of order, and Ctrl+C stops it at once.
+  - macOS: ⌘T, ⌘W (closes the tab, not the window), ⇧⌘], ⌃Tab, ⌘C, ⌘V, ⌘←, ⌘→
+    and ⌘⌫, and right-click has Copy and Paste. ⌘K, ⌘1 and ⌘R still work.
+  - Windows: Ctrl+C copies a selection and otherwise stops the command. Ctrl+V,
+    Ctrl+Shift+C, Ctrl+Shift+T and Ctrl+Shift+W work, Ctrl+R searches the
+    history, and AltGr types @ and \. With PowerShell 7 installed that one opens.
+    In the Microsoft Store copy the page says to install things elsewhere.
+  - Start `sf project deploy start` or `sleep 100`, visit another page and come
+    back: it's still going. Closing its tab asks first. Quit sfDesk with a
+    command running: it stops, and nothing is left in Activity Monitor or Task
+    Manager.
 - [ ] Settings: hiding Packages removes it from the sidebar and ⌘K, and the page
   shortcuts still match the sidebar. Hiding pools removes Pools and the "In pool"
   label from Connections.
