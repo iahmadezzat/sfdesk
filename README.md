@@ -454,6 +454,10 @@ Open **Terminal** (⌃\`) and type. It's your own shell, already in the active c
   <img src="docs/screenshots/terminal-macos.webp" width="900" alt="The Terminal page on macOS: a zsh prompt in the dreamhouse project folder, the table that sf org list prints, and a finished deploy to acme-uat with 42 components and 64 passing tests. Tabs above, with buttons to open a terminal in another folder and to insert the active connection.">
 </p>
 
+<p align="center">
+  <img src="docs/screenshots/terminal-settings-macos.webp" width="900" alt="The Terminal tab of Settings on macOS: 14 styles as tiles with Dracula picked, light or dark, the font, text size and cursor, and a sample. Behind it, the terminal is dark while the rest of the app is light.">
+</p>
+
 ### Make the shortcuts yours
 
 ⌘1 to ⌘9 and ⌘0 open the first ten pages in the sidebar. To change that, open **Settings** (⌘,), choose **Shortcuts** and pick a page for each key, or **No page** to leave one free. Picking a page that already has a shortcut swaps the two, and **Use the sidebar's order** puts everything back. The new keys show in the sidebar's tooltips and in ⌘K.
