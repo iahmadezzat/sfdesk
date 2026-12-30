@@ -343,7 +343,8 @@ Needs two published releases, N and N+1.
   nothing is lost or out of order, and Ctrl+C stops it at once.
   - macOS: ⌘T, ⌘W (closes the tab, not the window, also right after closing
     another tab with its ✕ and while sfDesk asks about a running command), ⇧⌘], ⌃Tab, ⌘C, ⌘V, ⌘←, ⌘→
-    and ⌘⌫, and right-click has Copy and Paste. ⌘K, ⌘1 and ⌘R still work.
+    and ⌘⌫, ⌥← and ⌥→ go by word, an emoji picked with ⌃⌘Space shows once, and
+    right-click has Copy and Paste. ⌘K, ⌘1 and ⌘R still work.
   - Windows: Ctrl+C copies a selection and otherwise stops the command. Ctrl+V,
     Ctrl+Shift+C, Ctrl+Shift+T and Ctrl+Shift+W work, Ctrl+R searches the
     history, and AltGr types @ and \. With PowerShell 7 installed that one opens.

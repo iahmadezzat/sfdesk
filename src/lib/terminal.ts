@@ -48,6 +48,8 @@ export class TerminalLink {
   private closed = false;
   private busy = false;
   private typed: { text: string; raw: boolean }[] = [];
+  /** The first half of a character that comes in two, like an emoji. */
+  private half = '';
   private size: [number, number] | null = null;
   private drawn = 0;
 
@@ -63,7 +65,14 @@ export class TerminalLink {
     void this.flush();
   }
 
-  type(text: string, raw = false) {
+  type(typed: string, raw = false) {
+    let text = typed;
+    if (!raw) {
+      // Halves sent apart would each reach the shell as garbage.
+      text = this.half + text;
+      this.half = /[\uD800-\uDBFF]$/.exec(text)?.[0] ?? '';
+      if (this.half) text = text.slice(0, -1);
+    }
     if (this.closed || !text) return;
     const last = this.typed.at(-1);
     if (last?.raw === raw) last.text += text;
@@ -128,6 +137,12 @@ export function terminalKey(e: Keys, mac: boolean, selected: boolean): TerminalK
   if (e.code === 'Tab' && e.ctrlKey && !e.altKey && !e.metaKey) return e.shiftKey ? 'previous' : 'next';
   if (isTerminalShortcut(e)) return 'app';
   if (mac) {
+    // By word, as Terminal does it. Shells don't know the codes xterm sends for these.
+    if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+      if (e.code === 'ArrowLeft') return { type: '\x1bb' };
+      if (e.code === 'ArrowRight') return { type: '\x1bf' };
+      if (e.code === 'Delete') return { type: '\x1bd' };
+    }
     if (!e.metaKey) return 'shell';
     if (e.ctrlKey || e.altKey) return 'app';
     if (e.shiftKey) return e.code === 'BracketRight' ? 'next' : e.code === 'BracketLeft' ? 'previous' : 'app';
@@ -160,6 +175,15 @@ export function terminalKey(e: Keys, mac: boolean, selected: boolean): TerminalK
   if (e.shiftKey && k === 'w') return 'close';
   if (pageDigit(e, mac) !== null || e.code === 'Comma' || isOpenOrgShortcut(e, mac) || isCommandsShortcut(e, mac)) return 'app';
   return 'shell';
+}
+
+/**
+ * Whether text has an emoji or another character of more than 16 bits. xterm.js cuts one
+ * down to a wrong character when it comes as a key, and drops one picked from the system's
+ * emoji list while it thinks a key is still down.
+ */
+export function hasEmoji(text: string): boolean {
+  return /[\u{10000}-\u{10FFFF}\uFE0F\u20E3]/u.test(text);
 }
 
 /** The Latin letter of a key: what it types, or its place on keyboards that type another alphabet. */

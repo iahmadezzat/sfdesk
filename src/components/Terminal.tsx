@@ -11,7 +11,7 @@ import { AtSign, FolderOpen, Palette, Plus, SquareTerminal, X } from 'lucide-rea
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { rememberProject } from '../lib/analyzer';
 import { getBackend } from '../lib/backend';
-import { TerminalLink, cleanPaste, closeTab, loadTerminalPrefs, openTab, orgFlag, startFolders, stepTab, tabName, terminalKey, type Tabs } from '../lib/terminal';
+import { TerminalLink, cleanPaste, closeTab, hasEmoji, loadTerminalPrefs, openTab, orgFlag, startFolders, stepTab, tabName, terminalKey, type Tabs } from '../lib/terminal';
 import { terminalColors, terminalFont } from '../lib/terminal-styles';
 import { errorText } from '../lib/types';
 import { useLinkedProject, useStore } from '../state/store';
@@ -384,8 +384,15 @@ function TerminalPane({ tab, visible, panes, browsing, onStart }: { tab: Tab; vi
     term.onBinary((data) => !ended && link?.type(data, true));
     term.onResize(({ cols, rows }) => link?.resize(cols, rows));
 
+    // An input method has this key, and xterm.js reads what it typed from its text field.
+    let method = false;
     term.attachCustomKeyEventHandler((e) => {
+      if (e.type === 'keypress') return !hasEmoji(e.key);
       if (e.type !== 'keydown') return true;
+      if (e.keyCode === 229) {
+        method = true;
+        setTimeout(() => (method = false), 0);
+      }
       const k = terminalKey(e, mac, term.hasSelection());
       if (k === 'shell') return true;
       // The app's shortcuts go on to the app and the tabs' to the page, and a paste comes back as one.
@@ -400,6 +407,13 @@ function TerminalPane({ tab, visible, panes, browsing, onStart }: { tab: Tab; vi
       }
       return false;
     });
+    const onInput = (e: Event) => {
+      const { data, inputType, isComposing } = e as InputEvent;
+      if (method || isComposing || inputType !== 'insertText' || !data || !hasEmoji(data)) return;
+      e.stopPropagation();
+      term.input(data);
+    };
+    el.addEventListener('input', onInput, true);
     const onPaste = (e: ClipboardEvent) => {
       e.preventDefault();
       e.stopPropagation();
@@ -438,6 +452,7 @@ function TerminalPane({ tab, visible, panes, browsing, onStart }: { tab: Tab; vi
       panes.delete(tab.id);
       cancelAnimationFrame(frame);
       sizes.disconnect();
+      el.removeEventListener('input', onInput, true);
       el.removeEventListener('paste', onPaste, true);
       link?.close();
       xterm.current = null;

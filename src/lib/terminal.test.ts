@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { TerminalLink, cleanPaste, closeTab, loadTerminalPrefs, openTab, orgFlag, shellHasKeys, startFolders, stepTab, tabName, terminalKey, type TerminalCalls } from './terminal';
+import { TerminalLink, cleanPaste, closeTab, hasEmoji, loadTerminalPrefs, openTab, orgFlag, shellHasKeys, startFolders, stepTab, tabName, terminalKey, type TerminalCalls } from './terminal';
 
 const press = (code: string, mods = '', key = code.replace(/^(Key|Digit)/, '').toLowerCase()) => ({
   code,
@@ -17,9 +17,18 @@ describe('terminalKey on macOS', () => {
     expect(key('KeyA')).toBe('shell');
     expect(key('KeyC', 'c')).toBe('shell');
     expect(key('KeyR', 'c')).toBe('shell');
-    expect(key('ArrowLeft', 'a')).toBe('shell');
+    expect(key('ArrowLeft', 'c')).toBe('shell');
     expect(key('Tab')).toBe('shell');
     expect(key('Tab', 's')).toBe('shell');
+  });
+
+  it('moves and deletes by word with ⌥', () => {
+    expect(key('ArrowLeft', 'a')).toEqual({ type: '\x1bb' });
+    expect(key('ArrowRight', 'a')).toEqual({ type: '\x1bf' });
+    expect(key('Delete', 'a')).toEqual({ type: '\x1bd' });
+    expect(key('Backspace', 'a')).toBe('shell');
+    expect(key('KeyB', 'a', false, '∫')).toBe('shell');
+    expect(terminalKey(press('ArrowLeft', 'a'), false, false)).toBe('shell');
   });
 
   it('leaves ⌃` to sfDesk, which goes back to the page before', () => {
@@ -125,6 +134,13 @@ function slowCore() {
   return { core, sent, answer };
 }
 
+describe('hasEmoji', () => {
+  it('knows the characters xterm.js gets wrong as keys', () => {
+    for (const c of ['😀', '👩🏽‍💻', '❤️', '1️⃣', '𝒜']) expect(hasEmoji(c)).toBe(true);
+    for (const c of ['a', 'é', 'ع', '日本', '☺', '\ud83d', '']) expect(hasEmoji(c)).toBe(false);
+  });
+});
+
 describe('TerminalLink', () => {
   it('sends what is typed in order, one call at a time', async () => {
     const { core, sent, answer } = slowCore();
@@ -157,6 +173,19 @@ describe('TerminalLink', () => {
     link.opened(1);
     for (let i = 0; i < 3; i++) await answer();
     expect(sent).toEqual(['1 types ab', '1 clicks \x98!', '1 types c']);
+  });
+
+  it('joins an emoji whose halves come apart', async () => {
+    const { core, sent, answer } = slowCore();
+    const link = new TerminalLink(core);
+    link.opened(1);
+    link.type('\ud83d');
+    expect(sent).toEqual([]);
+    link.type('\ude00');
+    expect(sent).toEqual(['1 types 😀']);
+    await answer();
+    link.type('👍');
+    expect(sent.at(-1)).toBe('1 types 👍');
   });
 
   it('goes on after a call fails', async () => {
