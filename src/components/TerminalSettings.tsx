@@ -6,7 +6,7 @@ import { COMMON_FONTS, DEFAULT_LOOK, SIZES, TERMINAL_STYLES, cleanFont, hasFont,
 import { useStore } from '../state/store';
 import { useUi } from '../theme/theme';
 import { Select } from './Panels';
-import { Switch } from './ui';
+import { SecondaryButton, Switch } from './ui';
 
 /** The width of text in a font, to tell installed fonts from missing ones. */
 function measure(): (font: string) => number {
@@ -164,24 +164,26 @@ export function TerminalSettings() {
         )}
         <Switch on={look.blink} onClick={() => change({ blink: !look.blink })} title="Blinking cursor" />
       </div>
-      <pre aria-hidden style={{ margin: 0, padding: '8px 10px', borderRadius: t.fieldRadius, border: `1px solid ${t.divider}`, background: now.background, color: now.foreground, fontFamily: terminalFont(look.font, mac), fontSize: look.size, lineHeight: 1.25, whiteSpace: 'pre', overflow: 'hidden' }}>
-        {mac ? (
-          <>
-            <span style={{ color: now.green }}>~</span> <span style={{ color: now.blue }}>dreamhouse</span> % sf org list
-          </>
-        ) : (
-          <>
-            PS <span style={{ color: now.blue }}>dreamhouse</span>&gt; <span style={{ color: now.yellow }}>sf</span> org list
-          </>
-        )}
-        {'\n'}
-        <span style={{ color: now.green }}>✔</span> acme-prod <span style={{ color: now.yellow }}>acme-uat</span>
-      </pre>
-      {custom && (
-        <button type="button" onClick={() => change(DEFAULT_LOOK)} style={{ alignSelf: 'flex-start', padding: 0, border: 0, background: 'transparent', color: t.accentText, fontSize: 12.5 }}>
-          Back to the usual look
-        </button>
-      )}
+      {/* As tall as the biggest text needs, so the buttons above stay under the pointer. */}
+      <div aria-hidden style={{ display: 'flex', alignItems: 'center', height: 62, padding: '8px 10px', overflow: 'hidden', borderRadius: t.fieldRadius, border: `1px solid ${t.divider}`, background: now.background, color: now.foreground }}>
+        <pre style={{ margin: 0, fontFamily: terminalFont(look.font, mac), fontSize: look.size, lineHeight: 1.25, whiteSpace: 'pre' }}>
+          {mac ? (
+            <>
+              <span style={{ color: now.green }}>~</span> <span style={{ color: now.blue }}>dreamhouse</span> % sf org list
+            </>
+          ) : (
+            <>
+              PS <span style={{ color: now.blue }}>dreamhouse</span>&gt; <span style={{ color: now.yellow }}>sf</span> org list
+            </>
+          )}
+          {'\n'}
+          <span style={{ color: now.green }}>✔</span> acme-prod <span style={{ color: now.yellow }}>acme-uat</span>
+        </pre>
+      </div>
+      {/* Always there, so the panel doesn't move under the pointer when a style is picked. */}
+      <SecondaryButton disabled={!custom} onClick={() => change(DEFAULT_LOOK)} style={{ alignSelf: 'flex-start', height: 28, padding: '0 12px', fontSize: 12.5 }}>
+        Back to the usual look
+      </SecondaryButton>
     </>
   );
 }
