@@ -104,14 +104,14 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           pattern: coverage-*
-      - uses: codecov/codecov-action@v7.1.1
+      - uses: codecov/codecov-action@v7.2.0
         with:
           files: coverage-interface/lcov.info
           flags: interface
           disable_search: true
           # Pull requests from forks get no OIDC token and upload without one.
           use_oidc: ${{ !github.event.pull_request.head.repo.fork }}
-      - uses: codecov/codecov-action@v7.1.1
+      - uses: codecov/codecov-action@v7.2.0
         with:
           files: coverage-core/lcov.info
           flags: core
